@@ -67,8 +67,18 @@ impl MockAlpaca {
                         r.2 -= 1;
                         Some(r.3)
                     });
+                    let reply = match injected {
+                        Some(_) => None,
+                        None => st
+                            .replies
+                            .iter()
+                            .position(|r| r.0 == rec.method && rec.path.starts_with(r.1.as_str()))
+                            .map(|i| st.replies.remove(i)),
+                    };
                     let (status, text) = if let Some(code) = injected {
                         (code, r#"{"message":"injected failure"}"#.to_string())
+                    } else if let Some((_, _, code, body)) = reply {
+                        (code, body)
                     } else if authed {
                         routes::respond(&rec, &mut st)
                     } else {
@@ -316,6 +326,22 @@ impl MockAlpaca {
             st.reject_routes
                 .push((method.to_string(), path.to_string(), n, status));
         }
+    }
+
+    /// Answer the next request with this `method` whose path starts with `path`
+    /// with `status` and exactly `body`; it is still recorded and changes no other
+    /// state. Several matching replies are used in the order they were added.
+    pub fn reply_next(&self, method: &str, path: &str, status: u16, body: &str) {
+        self.state
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .replies
+            .push((
+                method.to_string(),
+                path.to_string(),
+                status,
+                body.to_string(),
+            ));
     }
 
     /// Answer the next order POST with `status` but still hold the order, as a
