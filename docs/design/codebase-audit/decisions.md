@@ -106,3 +106,53 @@ Answer: yes, both are exempt, as `redact` is (Q8). The architecture fixes both s
 - `MockAlpaca::reply_next(method: &str, path: &str, status, body)` is a test helper.
 
 Standards section 5.2 lists both. Neither signature changes.
+
+## Revision 2026-12-01: close the wave-3 requirement gaps
+
+Goal: close the requirement gaps logged in `.devteam/state/gaps/codebase-audit.md` by chains `mock-faults`, `redact`, `alpaca-timeout`, `gate-doors`, `store-atomic` and `ops-alerts` (15 lines). Answered by the owner on 2026-12-01.
+
+**Q11. Does this revision fix the per-position overflow in `status_json`?**
+Answer: fix `status_json` only.
+- The problem: `crates/ops/src/report.rs` computes each position value with `Price::notional`, a plain `Decimal * Decimal`, which panics when the product exceeds `Decimal::MAX`.
+- The fix: a position whose value overflows gets `value: null`, and `gross_exposure` is `null`. R-606 gains this clause. One new source step in an ops chain, plus a pin.
+- Not changed: `Price::notional` and its four other call sites (`crates/engine/src/book.rs`, `simulate.rs`, `cost.rs`, `crates/shadow/src/daily.rs`). Whether real inputs can reach them has not been examined.
+
+### Assumptions (stated by the architect, not challenged by the owner)
+
+**Gaps already closed on the reviewed chains.** Each requirement cell is reworded to match the built test. No new step.
+- D44 / R-596: no `order_events` accessor is added. The check reads `order_events` on a file-backed store through a second `rusqlite::Connection`, the existing pattern.
+- Q19 / R-607: "blocked alerts" is the `block_alerts` trigger with `RAISE(ABORT, 'blocked')`, as `requirements.md` "Reading an acceptance check" defines it. The R-607 cell points to that definition.
+- D45 / R-597:
+  - `at` is stored truncated to the second (12:00:05.678 is stored as `2024-02-01T12:00:05Z`).
+  - Empty equity with a NaN Sharpe gives `Err`, with no run row and no trial.
+- E37 / R-572: the edge rows become
+  - page token `xé` is sent as `page_token=x%C3%A9` through `daily_bars`;
+  - `order_by_client_id("")` sends an empty `client_order_id=`.
+  - `percent_encode` stays `pub(crate)`.
+- F17 / R-578: `reply_next` matches "a path that starts with `path`", compared against the path without its query.
+- F18 / R-579: the signature `reject_nth(&self, k: u32, status: u16)` is fixed by architecture 6.1.
+- N21 / R-554: already-sent is checked before the id prefix, as built and tested. With `first_order_already_sent` set and a wrong-prefix id, the result is `FirstOrderAlreadySent`.
+
+**Behaviour pinned as built by new tests-only steps.**
+- Mock hook precedence:
+  - One request is answered by the first of `fail_next`, `reject_nth`, `reject_next`, `reply_next`, the auth check, then the normal route.
+  - A hook that loses is not used up, except the `reject_nth` countdown, which decrements on every request. When its firing request is also answered by `fail_next`, the `fail_next` status is sent and the `reject_nth` is spent.
+- `reply_next` answers a request without the key headers, as `fail_next` and `reject_next` do.
+- Every recorded request counts toward `k` for `reject_nth`, on any route, including unauthorised requests and requests answered by another hook.
+- D45 trial hash: the run and the trial are each stored as given; the two hashes are not compared. The only production caller derives both from the same values.
+- D45 NaN Sharpe gives `Err(StoreError::Sql(_))`. Only the variant is pinned, not the message text.
+- Q20 missing bar: the position entry is kept with `symbol`, `qty` and `value: null`, and `gross_exposure` is `null`.
+- Q20 sum overflow: `gross_exposure` is `null`.
+
+**The N20 outside-scope line.**
+- R-563 (step O86, chain `live-killswitch-intents`) covers it.
+- `live-killswitch-intents` gains `gate-doors` in its After column.
+- Until that chain lands, `submit_planned` fails closed at a `pt-flatten-` Intent row. This is accepted.
+
+**Structure of the revision.**
+- Landed and reviewed chains get no new step.
+- New chains:
+  - `mock-pins`: After `skeleton`, `mock-faults`.
+  - `store-pins`: After `skeleton`, `store-atomic`.
+  - `ops-overflow`: After `skeleton`, `ops-alerts`; one source step plus the pin.
+- New IDs start at R-638, D-78, F21, D47 and Q21.
