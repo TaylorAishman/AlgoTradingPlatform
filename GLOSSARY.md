@@ -1,39 +1,65 @@
 # Glossary
 
-Terms from the reference digest (`docs/reference/digest/`). Each entry cites its definition item.
+Terms defined in the reference digest (`docs/reference/digest/`). The item ID after each definition points to its source row.
 
-**Efficient markets (weak, semi-strong, strong)**: Fama (1970) defines weak, semi-strong and strong efficiency; the null hypothesis every signal has to beat (S1-D1).
-**Three-factor model**: Fama and French (1993): market, size, value; baseline regression for return attribution (S1-D3).
-**Four-factor model**: Carhart (1997) adds momentum as a fourth factor to the three-factor model; standard four-factor attribution (S1-D4).
-**Value and cross-sectional momentum**: Both premia show up across asset classes and are negatively correlated with each other, so they combine well (S1-D5).
-**Carry**: Carry predicts returns in equities, bonds, currencies and commodities (Koijen, Moskowitz, Pedersen and Vrugt 2018) (S1-D6).
-**Pairs trading**: Distance-matched pairs earned excess returns, shrinking over the sample (Gatev, Goetzmann and Rouwenhorst 2006) (S1-D7).
-**Betting against beta (low risk)**: Leveraged low-beta assets beat high-beta assets on a risk-adjusted basis (Frazzini and Pedersen 2014) (S1-D8).
-**Volatility-managed portfolio**: Scaling exposure down when recent variance is high raises Sharpe ratios (Moreira and Muir 2017) (S1-D9, S2-D08).
-**Time-series momentum**: An instrument's own past 12-month excess return predicts its next-month return; positions go long on a positive trend and short on a negative one, and are scaled by ex ante volatility (S2-D04).
-**Ex ante volatility**: An exponentially weighted average of squared daily returns with a 60-day center of mass, annualized with 261 (S2-D05).
-**Price impact (Kyle)**: Price impact arises because order flow carries information, so impact grows with order size (S1-D11).
-**Bid-ask spread (Glosten-Milgrom)**: The spread compensates dealers for trading against informed flow (S1-D12).
-**Optimal liquidation (Almgren-Chriss)**: A liquidation schedule trading off impact cost against volatility risk; template for order-slicing logic (S1-D13).
-**Order flow imbalance**: Explains short-horizon price moves almost linearly (Cont, Kukanov and Stoikov 2014); the basic intraday feature (S1-D15).
-**Mean-variance portfolio choice**: Markowitz (1952): portfolio choice as a trade-off between expected return and variance (S1-D17).
-**Kelly criterion**: Bet size that maximizes long-run growth; upper bound on leverage; most practitioners run a fraction of it (S1-D18).
-**Hierarchical Risk Parity**: Allocate down a correlation tree, no matrix inversion (Lopez de Prado 2016) (S1-D19).
-**ARCH / GARCH**: Models in which volatility clusters and is forecastable; baseline daily volatility forecast (S1-D28).
-**Realized volatility**: Volatility computed from intraday returns; a better volatility input than daily closes (S1-D29).
-**Conditional Value-at-Risk**: A tail-risk measure that can be minimized by linear programming (Rockafellar and Uryasev 2000) (S1-D30).
-**Deep hedging**: Neural-network hedging strategies under transaction costs and risk limits (S1-D31).
-**Deflated Sharpe Ratio**: Corrects a Sharpe ratio for the number of trials and for non-normal returns (S1-D34, S2-D09).
-**Probability of Backtest Overfitting**: Estimated by combinatorially symmetric cross-validation (S1-D35, S2-D10).
-**Reality Check**: White (2000): tests the best of many rules against chance; the original multiple-testing correction for trading rules (S1-D33).
-**Look-ahead (LLM evaluation)**: A model trained on text from the test period already knows what happened (S1-D42).
-**Survivorship bias**: Free price histories that drop delisted stocks overstate equity strategy returns (S1-D69).
-**Black-Scholes-Merton**: Option value by continuous hedging with the underlying, no expected return needed (S1-D23).
-**Binomial tree (Cox-Ross-Rubinstein)**: The discrete version of the Black-Scholes argument; simplest pricer to implement and test against (S1-D24).
-**Heston model**: Stochastic volatility with a closed-form price; standard model for the volatility smile (S1-D25).
-**Local volatility (Dupire)**: Local volatility that fits every listed option price (S1-D26).
-**Longstaff-Schwartz**: American options by Monte Carlo with least-squares regression for the continuation value (S1-D27).
-**Alpaca paper trading**: Real-time simulation, same as live end to end except orders are not routed to an exchange (S2-D13).
-**OPENED**: Confidence label: the page was fetched and read (S2-D17).
-**LISTING**: Confidence label: confirmed through a search listing or abstract only (S2-D18).
-**MEMORY**: Confidence label: cited from memory and should be checked (S2-D19).
+**Market efficiency as the null**: Every strategy is a bet against some form of market efficiency, so the first reading is about what efficiency does and does not rule out (S1-D54)
+**Edge**: Prices absorb most public information, but information is costly to gather, which leaves small, competed-for edges; factor models tell you how much of a backtest's return is a known premium and how much is new (S1-D01)
+**Weak, semi-strong and strong efficiency**: Fama (1970), "Efficient Capital Markets": the null hypothesis every signal has to beat (S1-D02)
+**Grossman-Stiglitz paradox**: Perfect efficiency is impossible when information costs money; explains why edges exist and why they are small (S1-D03)
+**Value and cross-sectional momentum**: Both premia show up across asset classes and are negatively correlated with each other, so they combine well (Asness, Moskowitz and Pedersen 2013) (S1-D04)
+**Carry**: Carry predicts returns in equities, bonds, currencies and commodities (Koijen, Moskowitz, Pedersen and Vrugt 2018) (S1-D05)
+**Pairs trading**: Distance-matched pairs earned excess returns, shrinking over the sample (Gatev, Goetzmann and Rouwenhorst 2006) (S1-D06)
+**Low risk (Betting Against Beta)**: Leveraged low-beta assets beat high-beta assets on a risk-adjusted basis (Frazzini and Pedersen 2014) (S1-D07)
+**Kyle price impact**: Price impact arises because order flow carries information; why impact grows with order size (Kyle 1985) (S1-D08)
+**Bid-ask spread (Glosten-Milgrom)**: The bid-ask spread compensates dealers for trading against informed flow (Glosten and Milgrom 1985) (S1-D09)
+**Avellaneda-Stoikov market making**: Optimal bid and ask quotes for a dealer with inventory risk (S1-D10)
+**Order flow imbalance**: Order flow imbalance explains short-horizon price moves almost linearly; the basic intraday feature (Cont, Kukanov and Stoikov 2014) (S1-D11)
+**Securities Trading: Principles and Procedures**: Hasbrouck's free text on order types, auctions and US market structure, the best open text for institutional detail (S1-D12, S1-D38)
+**Markowitz portfolio selection**: Portfolio choice as a trade-off between expected return and variance; the base formulation everything else modifies (S1-D13)
+**Portfolio construction arc**: From Markowitz's optimizer, through evidence that naive optimization is fragile, to modern convex formulations that handle costs and constraints directly (S1-D55)
+**Black-Scholes-Merton**: Option value by continuous hedging with the underlying, no expected return needed; used for implied volatility and greeks (S1-D14)
+**Binomial tree (Cox-Ross-Rubinstein)**: The discrete version of the Black-Scholes argument; simplest pricer to implement and test against (S1-D15)
+**Heston model**: Stochastic volatility with a closed-form price; standard model for the volatility smile (S1-D16)
+**Local volatility (Dupire)**: Local volatility that fits every listed option price; consistent pricing across strikes and expiries (S1-D17)
+**Longstaff-Schwartz**: American options by Monte Carlo with least-squares regression for the continuation value (S1-D18)
+**Conditional Value-at-Risk (CVaR)**: Can be minimized by linear programming; a tail-risk objective or constraint in the portfolio optimizer (Rockafellar and Uryasev 2000) (S1-D19)
+**Deep Hedging**: Neural-network hedging strategies under transaction costs and risk limits (Buehler, Gonon, Teichmann and Wood 2018) (S1-D20)
+**Notes on Stochastic Finance**: Privault's free notes on the mathematics behind the quantitative finance table, from Brownian motion through Black-Scholes, exotic and American options (S1-D21)
+**Reality Check for Data Snooping**: Tests the best of many rules against chance; the original multiple-testing correction for trading rules (White 2000) (S1-D22)
+**Over-parameterized market timing**: Argument that heavily over-parameterized models improve market-timing (Kelly, Malamud and Zhou 2024) (S1-D23)
+**DeepLOB**: CNN plus LSTM that predicts short-horizon moves from the order book and transfers to unseen stocks (Zhang, Zohren and Roberts 2019) (S1-D24)
+**Deep momentum networks**: Networks trained directly on Sharpe ratio learn trend and sizing together (Lim, Zohren and Roberts 2019) (S1-D25)
+**Qlib**: Microsoft's open ML research platform for equities (datasets, model zoo, evaluation); a research loop for ML signals, not an execution system (S1-D26, S1-D48)
+**LLM news sentiment**: ChatGPT scores of news headlines predict next-day stock returns, more for small stocks and bad news; strategy returns fall as LLM adoption rises (Lopez-Lira and Tang) (S1-D27)
+**TradingAgents**: Multi-agent LLM framework with analyst, bull and bear researcher, trader and risk roles (Xiao et al. 2024) (S1-D28)
+**Agentic trading survey**: Survey of the LLM agent literature that treats look-ahead and timestamp leakage as the field's central methodological risk (S1-D29)
+**Look-Ahead-Bench**: Proposed standard benchmark for measuring look-ahead bias in point-in-time financial LLMs (S1-D30)
+**Blindfolded LLM test**: Anonymizes tickers and dates to test whether agent signals survive without memorized associations (S1-D31)
+**R&D-Agent-Quant**: LLM agents that propose and test factors and models inside a fixed research pipeline (S1-D32)
+**Time series foundation models in finance**: Off-the-shelf pretrained models do poorly on return forecasting; models pretrained from scratch on financial data do much better (Rahimikia et al. 2025) (S1-D33)
+**Tidy Finance with Python**: Open book on empirical asset pricing from raw data, with code (S1-D34)
+**Machine Learning for Factor Investing**: Open book by Coqueret and Guida on ML for equity factors (S1-D35)
+**Financial Machine Learning**: Kelly and Xiu's survey-length monograph on ML for return prediction and portfolios (S1-D36)
+**Portfolio Optimization: Theory and Application**: Palomar's open book on heavy tails, robust and risk-parity portfolios, pairs trading and backtesting (S1-D37)
+**Forecasting: Principles and Practice**: Hyndman and Athanasopoulos's open book on time-series forecasting and honest evaluation (S1-D39)
+**An Introduction to Statistical Learning**: Open book on core supervised learning, resampling and regularization (S1-D40)
+**Convex Optimization (Boyd and Vandenberghe)**: The mathematics behind every portfolio optimizer (S1-D41)
+**Reinforcement Learning: An Introduction**: Sutton and Barto's foundations for execution and market-making RL (S1-D42)
+**Open Quant Live Book**: Community introduction to financial data analysis and algo trading, CC BY-NC-SA (S1-D43)
+**Practitioner books (not open access)**: Advances in Financial Machine Learning, Systematic Trading, Quantitative Portfolio Management, Algorithmic and High-Frequency Trading (S1-D44)
+**hftbacktest**: Rust tick-level backtester modelling feed latency, order latency and queue position from full depth data (S1-D45)
+**NautilusTrader**: Rust-native engine with a Python API; deterministic event-driven backtests and live trading from the same strategy code; LGPL-3.0 (S1-D46)
+**QuantConnect LEAN**: Open-source C# engine that runs Python or C# algorithms locally through Docker and the LEAN CLI (S1-D47)
+**markowitz-reference**: cvxgrp reference implementation of the modern Markowitz problem (S1-D49)
+**vectorbt, zipline-reloaded, backtrader**: Python backtesters for fast idea screening and cross-checks (S1-D50)
+**Free research data**: Kenneth French library, AQR data sets, Open Source Asset Pricing, FRED, SEC EDGAR (S1-D51)
+**ib_async**: The maintained successor to ib_insync for IBKR in Python (S1-D52)
+**Source access notes**: Links go to open versions where one exists; classics without a link are behind publisher access (S1-D53)
+**Source brief scope**: The brief holds only the owner's decisions, findings from the literature, and facts about external systems (S2-D01)
+**Open (team decides)**: Universe, parameters, data plan, order handling, risk limits, acceptance thresholds, crate choices, crate layout, interfaces, phases and tickets (S2-D02)
+**Deflated Sharpe Ratio**: Corrects a Sharpe ratio for the number of trials and for non-normal returns (S2-D03)
+**Probability of Backtest Overfitting**: Estimated by combinatorially symmetric cross-validation (S2-D04)
+**Alpaca paper trading**: A real-time simulation, the same as live end to end except orders are not routed to an exchange (S2-D05)
+**OPENED**: The source page was fetched and read (S2-D06)
+**LISTING**: Confirmed through a search listing or abstract only (S2-D07)
+**MEMORY**: Cited from memory and should be checked (S2-D08)
