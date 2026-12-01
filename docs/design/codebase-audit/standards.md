@@ -103,3 +103,5 @@ A rule of section 3 does not apply to these items only. Each cites a decision.
 | Rule | Item | File | Decision |
 | --- | --- | --- | --- |
 | ST-13 | `pt_data::capture::redact(file: &str, body: &str, scrub: &[String])` | `crates/data/src/capture.rs` | `decisions.md` Q8: the signature stays as built and reviewed |
+| ST-13 | `pt_ops::Alerter::try_alert(.., code: &str, message: &str, ..)` | `crates/ops/src/alert.rs` | `decisions.md` Q10: same shape as the existing `alert` |
+| ST-13 | `pt_mock_alpaca::MockAlpaca::reply_next(method: &str, path: &str, status, body)` | `crates/mock-alpaca/src/server.rs` | `decisions.md` Q10: test helper; the signature stays as the architecture fixes it |

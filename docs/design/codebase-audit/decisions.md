@@ -99,3 +99,10 @@ Answer: normalised JSON, as built. Each body is parsed, redacted, and written wi
 - Landed `guardrails` and reviewed `skeleton` get no new step.
 - Unbuilt steps G28, G29, G33, G34 and R68 are reworded to these pins and keep their IDs.
 - New IDs start at R-626, D-62 and G35.
+
+**Q10. Are `try_alert` and `reply_next` exempt from ST-13?** (2026-12-01, raised in the review of chains `ops-alerts` and `mock-faults`)
+Answer: yes, both are exempt, as `redact` is (Q8). The architecture fixes both signatures, and each has two adjacent `&str` parameters:
+- `Alerter::try_alert(.., code: &str, message: &str, ..)` copies the existing `alert`.
+- `MockAlpaca::reply_next(method: &str, path: &str, status, body)` is a test helper.
+
+Standards section 5.2 lists both. Neither signature changes.
