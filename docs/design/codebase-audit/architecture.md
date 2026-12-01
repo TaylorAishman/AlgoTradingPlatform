@@ -4,6 +4,8 @@ Stage 3 of the design. Extends `docs/design/paper-trader/` ("old") and `docs/des
 
 Revision 2026-11-30 (gap closure, `decisions.md` Q7 to Q9): sections 3, 4, 6.1, 6.2, 6.4, 7 and 8 changed; section 9 is new. Code state for the revision: `chain/codebase-audit/skeleton` at `39eeabb` (steps G26, G31, G32 and R67, built and reviewed).
 
+Revision 2026-12-01 (wave-3 gap closure, `decisions.md` Q11): sections 2.1, 2.3, 3, 4, 5, 6.1, 6.3, 6.4, 7 and 8 changed; sections 6.5 and 10 are new. Code state for the revision: `integration/codebase-audit` at `81253b7` (chains `skeleton`, `mock-faults`, `redact`, `alpaca-timeout`, `gate-doors`, `store-atomic` and `ops-alerts`, built, reviewed and merged there).
+
 ## 1. Scope
 
 Every confirmed finding of the source audit (section 4) is fixed or pinned in the crate that owns it. One read-only command, `trader capture`, stores the real Alpaca paper responses so that parsers and `pt-mock-alpaca` are tested against them. Property tests, fault injection, strict lints and T2 and T3 guardrails are added.
@@ -18,12 +20,12 @@ Every confirmed finding of the source audit (section 4) is fixed or pinned in th
 | S1-R45 | The risk gate runs before any order leaves: AF-05, AF-06, AF-10 |
 | S1-R47 | Append-only records as the only source of P&L: AF-07, AF-18 |
 | S1-X13, S1-R65 | Stored data is never overwritten: ST-06 |
-| S1-X10, S1-R55 | Decimal money and newtypes: ST-01, AF-10, AF-11 |
+| S1-X10, S1-R55 | Decimal money and newtypes: ST-01, AF-10, AF-11, AF-31 |
 | S1-R56, S1-R57 | Injected clock, repeatable runs: ST-08, ST-09, ST-26, ST-27 |
 | S1-X08, S1-X12 | Strategy code holds no broker or storage code: ST-08 |
 | S1-R73 | Signals and orders must match exactly; a mismatch is a bug: AF-17 |
 | S1-R75, S1-R04 | Paper against shadow daily returns is the pass condition: AF-09 |
-| S1-R76 | Failure drills leave ledger and broker in agreement: R-567, R-569 |
+| S1-R76 | Failure drills leave ledger and broker in agreement: R-567, R-569; the fault hooks that drive them: R-638 to R-642 |
 | S1-R77 | Heartbeat with alerting: AF-04 |
 | S1-R78 | A kill switch that flattens: AF-02, AF-05, AF-07 |
 | S1-X15, S2-X07 | Credentials stay out of the repository: capture redaction (R-583, R-628, R-630, R-631), ST-25 |
@@ -50,6 +52,8 @@ Every confirmed finding of the source audit (section 4) is fixed or pinned in th
 | In full | Every file under `crates/{gate,core,live,portfolio,risk,engine,strategy,calendar,stats,vector,store,alpaca,data,config,ops,shadow,validate,cli}/src` except the `error.rs` and `lib.rs` files named below; `crates/store/migrations/*.sql`; `deploy/`; `config/*.example.toml`; `.github/workflows/ci.yml`; `.devteam/config` |
 | Declarations only | `crates/mock-alpaca/src/{server,state,routes}.rs`; `error.rs` and `lib.rs` of `data`, `engine`, `ops`, `shadow`, `validate`, `vector`, `stats`, `calendar`, `config`, `portfolio` |
 | By scan | `crates/*/tests`: wall-clock calls, fixture includes, the tests named in section 4; every item name under `crates/*/src` counted against `src` and `tests`; Clippy with the lints of ST-10 and ST-12 and four candidate lints on `--lib --bins` |
+| Read for the 2026-12-01 revision, at `81253b7` | In full: `crates/mock-alpaca/src/server.rs`, `crates/mock-alpaca/src/state.rs`, `crates/ops/src/report.rs`. In part: `crates/core/src/money.rs` (`Price`), `crates/store/src/ops.rs` (trials and backtests), `crates/gate/src/gate.rs` (`authorize`, `authorize_first_order`), `crates/mock-alpaca/src/routes.rs` (`respond`). The test files `reply_next.rs`, `reject_nth.rs`, `backtest_register.rs`, `off_ledger_insert.rs`, `status_gross.rs`, `percent_encode_single.rs`, `first_order_id_prefix.rs`, `try_alert.rs` |
+| Not examined, by `decisions.md` Q11 | Whether a real input can overflow `Price::notional` at its four call sites outside `pt-ops`: `crates/engine/src/book.rs`, `crates/engine/src/simulate.rs`, `crates/engine/src/cost.rs`, `crates/shadow/src/daily.rs` |
 | Not read | `config/.secrets.toml`, any `.env`, `var/` |
 
 ## 3. Constraints
@@ -63,7 +67,9 @@ Every confirmed finding of the source audit (section 4) is fixed or pinned in th
 - The capture changes nothing in `pt-alpaca`: `AlpacaError::RateLimited` and `AlpacaError::Server` carry no body, and `percent_encode` stays `pub(crate)` (`decisions.md` Q7).
 - `serde_json` 1.0.154 is built with the features `default` and `std` only at `39eeabb`; `preserve_order` and `arbitrary_precision` stay off (`decisions.md` Q9).
 - `pt-data` gains no dev-dependency. Its capture tests build scratch directories under `std::env::temp_dir()` through `crates/data/tests/capture_common/mod.rs`.
-- Chains `guardrails` (landed) and `skeleton` (reviewed) get no new step. The signatures of 6.1 built by `skeleton` do not change.
+- Chains `guardrails` (landed) and `skeleton`, `mock-faults`, `redact`, `alpaca-timeout`, `gate-doors`, `store-atomic` and `ops-alerts` (reviewed, merged into `integration/codebase-audit`) get no new step. The signatures of 6.1 they built do not change.
+- The 2026-12-01 revision changes one source file, `crates/ops/src/report.rs`. `pt-mock-alpaca` and `pt-store` get tests only; `pt-gate` and `pt-alpaca` get nothing. No `Store` accessor is added (D-86).
+- `Price::notional` and its four call sites outside `pt-ops` do not change (`decisions.md` Q11).
 - Pins of `decisions.md` stay: G-01 to G-04, G-26, G-27, G-50 to G-52, G-57 to G-59, G-61 to G-63, G-90, G-91, G-93.
 - `docs/reference/`, `REVIEW.md`, earlier design documents: not edited. `.devteam/config` and `.github/workflows/`: edited only by the `guardrails` chain.
 
@@ -103,6 +109,7 @@ Order: order safety, money correctness, data integrity, broker contract, hygiene
 | AF-28 | hygiene | `crates/engine/src/cost.rs:87` | `round_dp` with the implicit rounding mode | ST-02 | R-610 |
 | AF-29 | hygiene | `deploy/cron.example`, `deploy/launchd/com.paper-trader.run.plist.example` | No working directory, no `PT_CONFIG`, no `PT_SECRETS_FILE` | Installed as written, the job fails: no config path, and `var/` resolves against `/` | R-593 |
 | AF-30 | hygiene | `crates/alpaca/tests/loopback_no_wait.rs` (3 tests), `crates/engine/tests/backtest_speed.rs` (1), `crates/stats/tests/pbo_speed.rs` (1), `crates/ops/tests/alert_failure.rs` (1) | Assert on elapsed wall-clock time inside CHECK | Load-sensitive tests in T1 (ST-26) | R-622 |
+| AF-31 | money | `crates/ops/src/report.rs` `status_json` | Values each position with `Price::notional`, an unchecked `Decimal` multiplication | A position whose value exceeds `Decimal::MAX` panics inside `write_status`; neither `status.json` nor `status.md` is written (`decisions.md` Q11) | R-606 |
 
 Scan results with no finding:
 
@@ -128,6 +135,14 @@ Behaviours examined and left as they are:
 | `trial_hash` writes `asset_class` with `Debug` | Registered hashes must stay valid |
 | `dispatch` builds the Alpaca client once to check the keys and `cmd_capture::capture` builds it again, so the keys are loaded twice | No observable effect; every command with a minimum stage shares the first build (`decisions.md` revision, "Manifest and command") |
 | `HttpClient` drops the body of a 429 and of a 5xx reply | `decisions.md` Q7: `pt-alpaca` is not changed; the capture file is empty (D-63) |
+| The mock answers a request by the first of `fail_next`, `reject_nth`, `reject_next`, `reply_next`, the key-header check and the route; a fault hook answers a request without key headers; the `reject_nth` countdown counts every recorded request | Unspecified; pinned by R-638 to R-641 (D-79, D-80, D-81) |
+| `reply_next` compares its `path` with the request path without the query | Unspecified; pinned by R-642 (D-82) |
+| `save_backtest_and_register` compares neither the family nor the hash of the run with those of the trial | It has no production caller at `81253b7`; `run_and_record_with` (step V18) passes one family and one hash to both; pinned by R-643 (D-83) |
+| A NaN trial Sharpe is refused by the `NOT NULL` constraint on `trials.sharpe`, not by a check in Rust | Fails closed, nothing stored; the variant is pinned by R-644 (D-84) |
+| `status.json` keeps a held symbol that has no raw bar in `positions` with `value: null`; a sum of absolute values above `Decimal::MAX` gives `gross_exposure: null` | Unspecified; pinned by R-645 and R-646 (D-85) |
+| In the first-order stage `first_order_already_sent` is reported before the id prefix is looked at | The order of checks of 6.3 is unchanged; pinned in R-554 (D-87) |
+| `Price::notional` multiplies unchecked at `crates/engine/src/book.rs`, `simulate.rs`, `cost.rs` and `crates/shadow/src/daily.rs` | `decisions.md` Q11: not changed and not examined (2.3) |
+| Until chain `live-killswitch-intents` lands, `submit_planned` returns `LiveError::Gate(GateError::KillSwitchOnly)` at a `pt-flatten-` `Intent` row and sends no row after it | Fails closed; accepted (`decisions.md` revision 2026-12-01, D-89); R-563 replaces it |
 
 ## 5. Components
 
@@ -139,9 +154,9 @@ Letters are those of the old design. `Z` is guardrails.
 | A | `pt-core` | pure | None; property tests only (in V) | none |
 | B | `pt-calendar` | pure | None; property tests only (in V) | none |
 | C | `pt-config` | pure, except `load` and `secrets` | Rate-limit bound; no `expect` | `crates/config/src/config.rs`, `crates/config/tests/` |
-| D | `pt-store` | effectful | Migration 0006; two atomic writes | `crates/store/migrations/0006_order_events.sql`, `crates/store/src/{db,trading,ops}.rs`, `crates/store/tests/` |
+| D | `pt-store` | effectful | Migration 0006; two atomic writes; two pins of `save_backtest_and_register` (tests only) | `crates/store/migrations/0006_order_events.sql`, `crates/store/src/{db,trading,ops}.rs`, `crates/store/tests/` |
 | E | `pt-alpaca` | effectful | Timeout; one `percent_encode`; captured fixtures | `crates/alpaca/src/{http,data}.rs`, `crates/alpaca/tests/` |
-| F | `pt-mock-alpaca` | effectful (test double) | Two fault hooks; conformance to captured responses | `crates/mock-alpaca/src/{server,state,routes}.rs`, `crates/mock-alpaca/tests/` |
+| F | `pt-mock-alpaca` | effectful (test double) | Two fault hooks; the rules of 6.5 pinned (tests only); conformance to captured responses | `crates/mock-alpaca/src/{server,state,routes}.rs`, `crates/mock-alpaca/tests/` |
 | G | `pt-data` | effectful | `capture`; no `expect` | `crates/data/src/{capture,lib,quality}.rs`, `crates/data/Cargo.toml`, `Cargo.lock`, `crates/data/tests/` |
 | H | `pt-strategy` | pure | One cast | `crates/strategy/src/vol.rs` |
 | I | `pt-portfolio` | pure | None; property tests only (in V) | none |
@@ -152,7 +167,7 @@ Letters are those of the old design. `Z` is guardrails.
 | N | `pt-gate` | pure, except `load_owner_file` | Two id-prefix rules | `crates/gate/src/{gate,error}.rs`, `crates/gate/tests/` |
 | O | `pt-live` | effectful | Legs; readiness; alerts; kill-switch intents; atomic flatten row; casts; dead variant | `crates/live/src/{rebalance,settle,submit,killswitch,first_order,cycle,error}.rs`, `crates/live/tests/` |
 | P | `pt-shadow` | effectful | Off-ledger orders; atomic sign-off; replay errors | `crates/shadow/src/{daily,signoff,fidelity}.rs`, `crates/shadow/tests/` |
-| Q | `pt-ops` | effectful | Gross exposure; `try_alert` | `crates/ops/src/{report,alert}.rs`, `crates/ops/tests/` |
+| Q | `pt-ops` | effectful | Gross exposure; `try_alert`; checked position value in `status_json` | `crates/ops/src/{report,alert}.rs`, `crates/ops/tests/` |
 | V | `pt-validate` | effectful | Periods per year; atomic record; all property tests | `crates/validate/src/runner.rs`, `crates/validate/Cargo.toml`, `crates/validate/tests/`, `Cargo.toml`, `Cargo.lock` |
 | R | `pt-cli`, `deploy/` | effectful | `capture` command; wiring; strategy id check; clean-up; deploy examples | `crates/cli/src/`, `crates/cli/tests/`, `deploy/` |
 | Z | Guardrails | effectful | T0, T2 and T3 mechanisms | `.devteam/config`, `.github/workflows/`, `deny.toml`, `.gitleaks.toml`, `.cargo/mutants.toml`, `crates/archtest/tests/`, crate-root lint attributes, `crates/engine/src/cost.rs`, the four test files of AF-30 |
@@ -181,6 +196,8 @@ pub struct BacktestSave<'a> {
 }
 impl Store {
     /// The run, its equity curve and the trial registration in one transaction.
+    /// `run` and `trial` are each stored as given; their families and hashes are
+    /// not compared (D-83). `run.at` is stored truncated to the second.
     pub fn save_backtest_and_register(&self, run: &BacktestSave<'_>, trial: &TrialRow) -> Result<i64, StoreError>;
 }
 
@@ -197,9 +214,12 @@ impl HttpClient {
 impl MockAlpaca {
     /// The next request with this method whose path starts with `path` is answered
     /// with `status` and `body` verbatim. It is recorded and changes no state.
+    /// `path` is compared with the request path without its query (6.5).
+    /// ST-13 exception (standards 5.2).
     pub fn reply_next(&self, method: &str, path: &str, status: u16, body: &str);
     /// The `k`th request from now (counting from 1) is answered with `status` and a
     /// JSON message. It is recorded and changes no state. Other requests are normal.
+    /// Every recorded request counts toward `k` (6.5).
     pub fn reject_nth(&self, k: u32, status: u16);
 }
 
@@ -265,14 +285,15 @@ Step names: "identifier step", "tree scrub" and "text scrub" are the three steps
 | --- | --- | --- |
 | `trader` commands of old 5.8 and fixes 5.14 | Names, flags, standard output lines and their order, exit codes 0 to 4, JSON lines on standard error for `run` | Yes, except 6.4 |
 | Client order ids | `pt-<strategy>-<yyyymmdd>-<symbol>-<leg>`, `dry-` prefix in dry-run mode, `pt-first-<yyyymmdd>-<symbol>[-rN]`, `pt-flatten-<yyyymmdd>-<symbol>[-rN]` | Yes |
-| `status.json` | The sixteen top-level keys and nested keys of fixes 5.12 | Yes; one value changes (6.4 row 4) |
+| `status.json` | The sixteen top-level keys and nested keys of fixes 5.12; a `positions` entry has `symbol`, `qty` and `value`, where `value` is a decimal string or `null`; `write_status` panics when a position value exceeds `Decimal::MAX` | Yes; one value changes (6.4 row 4) and the panic becomes two `null` values (6.4 row 20) |
 | Alerts | Codes and levels of fixes 5.10; one stored row per alert; webhook JSON keys `ts`, `level`, `code`, `message`, `run_id` | Yes; six codes gain delivery (6.4 row 3) |
 | Halt reasons | Old 5.11 list | Yes |
-| `Gate::authorize`, `authorize_kill_switch` | Error variants and the order of checks: stage, flat confirmation, first-order rules or allowlist, halt | Yes; one check is added in front (6.4 rows 9, 10) |
+| `Gate::authorize`, `authorize_kill_switch` | Error variants and the order of checks: stage, flat confirmation, first-order rules or allowlist, halt. First-order rules in order: `is_first_order`, halt, already sent, match with the approval | Yes; the kill-switch id check is added after the flat confirmation (6.4 row 9) and the id prefix joins the match with the approval (6.4 row 10) |
 | `check_orders` | Order of checks `NoEquity`, `OrderNotional`, `WeightCap`, `Gross`; output order | Yes |
 | Store schema | Versions 1 to 5; column names; text encodings | Yes; version becomes 6 |
 | Timing | Rate-limit waits 15, 30, 45, 60 s; server-error waits 1, 2, 4, 8 s; first-order waits 1, 2, 4, 8, 16 s; webhook timeout 5 s | Yes |
 | Defaults | Every config default of old 5.3 and fixes 5.2 | Yes |
+| `MockAlpaca` fault hooks `fail_next`, `reject_next`, `reject_but_keep_next_order`, `reply_next`, `reject_nth` | Signatures; which hook answers a request; what uses a hook up; the body `{"message":"injected failure"}` of `fail_next`, `reject_next` and `reject_nth`; every request is recorded | Yes; pinned in 6.5 |
 
 ### 6.4 Observable changes
 
@@ -289,7 +310,7 @@ Each row has a requirement sourced to the decision named.
 | 7 | Config load refuses `data.max_requests_per_minute = 0`; the client limits itself to the configured value | D-45 | R-589, R-594 |
 | 8 | `pbo_cscv`, and so `trader validate pbo`, refuses more than 1,000,000 combinations | D-50 | R-602 |
 | 9 | `Gate::authorize` returns `KillSwitchOnly` for a `pt-flatten-` id; `submit_planned` abandons such an intent | D-33 | R-553, R-563 |
-| 10 | First-order authorisation returns `FirstOrderMismatch` for an id without the `pt-first-` prefix | D-34 | R-554 |
+| 10 | First-order authorisation returns `FirstOrderMismatch` for an id without the `pt-first-` prefix; `FirstOrderAlreadySent` still comes first | D-34, D-87 | R-554 |
 | 11 | A decision that cannot be replayed counts as one replay mismatch; the reports are written | D-48 | R-605 |
 | 12 | The shadow comparison leaves out off-ledger orders | D-40 | R-603 |
 | 13 | Backtest metrics annualise with `stats.periods_per_year` | D-43 | R-608 |
@@ -299,6 +320,25 @@ Each row has a requirement sourced to the decision named.
 | 17 | The deploy examples set a working directory, `PT_CONFIG` and `PT_SECRETS_FILE` | D-60 | R-593 |
 | 18 | New command `trader capture`, with the behaviour of 6.2 | D-51, D-62 to D-77 | R-582 to R-588, R-626 to R-637 |
 | 19 | Six wall-clock tests run at T3, not in CHECK | D-56 | R-622 |
+| 20 | `status.json`: a position whose value exceeds `Decimal::MAX` has `value: null` and `gross_exposure` is `null`; `write_status` panicked before | D-78 | R-606 |
+
+Row 10 and the `Gate::authorize` half of row 9 are built by chain `gate-doors`. The `submit_planned` half of row 9 is built by chain `live-killswitch-intents`, which comes after it (D-89).
+
+### 6.5 Fault hooks of `pt-mock-alpaca`
+
+As built at `81253b7` and pinned (D-79 to D-82). No source change.
+
+| Item | Value |
+| --- | --- |
+| Order | One request is answered by the first that applies of: `fail_next`, `reject_nth`, `reject_next`, `reply_next`, the key-header check (401), the route. `reject_but_keep_next_order` is part of the route `POST /v2/orders` |
+| Used up | A hook is used up only by a request it answers. Exception: the `reject_nth` countdown decrements on every recorded request, and on its `k`th request the hook is spent whether or not `fail_next` answers that request |
+| `fail_next` and `reject_nth` on one request | The `fail_next` status is sent; `reject_nth` is spent and rejects no later request |
+| Key headers | `fail_next`, `reject_nth`, `reject_next` and `reply_next` answer a request that lacks a key header. Without a hook that request gets 401 |
+| Count of `reject_nth` | Every recorded request from the call on, on any route and with any method: with or without key headers, answered by a hook or by the route |
+| Match of `reject_next` | `method` equal; the request path without its query equal to `path` |
+| Match of `reply_next` | `method` equal; the request path without its query starts with `path`. A `path` that holds `?` matches no request. An empty `path` matches every path |
+| Body | `fail_next`, `reject_nth` and `reject_next` send `{"message":"injected failure"}`; `reply_next` sends its `body` byte for byte |
+| Order of the calls | The order in which a test sets hooks of different kinds does not change which hook answers |
 
 ## 7. Decisions
 
@@ -350,6 +390,18 @@ Each row has a requirement sourced to the decision named.
 | D-75 | Capture tests of `pt-data` use scratch directories under `std::env::temp_dir()` from `capture_common` | The dev-dependency `tempfile` in `pt-data` | Section 3 limits the steps that change `Cargo.lock`; as built |
 | D-76 | The end-to-end scrub check feeds the fake keys through `reply_next` in a string value, a key and a body that is not JSON, with one reply pending per capture; the cash-seeding test of G31 stays | A mock hook that seeds any account field | `reply_next` answers with any body (R-578) |
 | D-77 | A capture test injects a 5xx with `reject_next(method, path, 5, status)`; the failure case of the binary test uses one 404 | `reply_next` repeated five times with status 500 | R-578 defines one pending reply, not a queue; the binary's client sleeps 15 s over the four retries of a 5xx |
+| D-78 | `status_json` values a position with a checked multiplication of the close and the quantity; on overflow the entry has `value: null` and `gross_exposure` is `null`; `Price::notional` is not changed | A checked `Price::notional` at all five call sites | `decisions.md` Q11 |
+| D-79 | The mock answers one request by the first that applies of `fail_next`, `reject_nth`, `reject_next`, `reply_next`, the key-header check and the route; pinned as built | `reply_next` first | `decisions.md` "Finding rule": unspecified behaviour is pinned as built |
+| D-80 | A hook that does not answer is not used up; the `reject_nth` countdown decrements on every recorded request and is spent on its `k`th request even when `fail_next` answers it | A countdown that skips a request another hook answers | The sweep of R-567 numbers the requests of a clean run from 1 to `n`; `k` must stay a request index |
+| D-81 | The four fault hooks answer before the key-header check | 401 before any hook | As built: `fail_next` and `reject_next` already answer before the check; a fault stands for a broker that fails whatever was sent |
+| D-82 | `reply_next` compares `path` with the request path without its query, by prefix | Matching the query too | R-569 and R-633 script replies for requests whose queries vary |
+| D-83 | `save_backtest_and_register` stores the run and the trial each as given and compares neither family nor hash | `StoreError::Invalid` when they differ | `run_and_record_with`, its one production caller after step V18, passes one family and one hash to both; pinned as built |
+| D-84 | A NaN trial Sharpe fails through the `NOT NULL` constraint on `trials.sharpe` with `StoreError::Sql`; the variant is pinned, the text is not | A finite check in Rust that returns `StoreError::Invalid` | As built; the text belongs to SQLite |
+| D-85 | A held symbol without a raw bar keeps its `positions` entry with `value: null`; a sum of absolute values above `Decimal::MAX` gives `gross_exposure: null`; both pinned as built | Dropping the entry; an error from `write_status` | The owner must see the position; the key list is a contract (G-50) |
+| D-86 | `Store` gains no `order_events` accessor; the check of R-596 reads the table through a second `rusqlite::Connection` on a file-backed store | `Store::order_events` | ST-15: no caller outside tests; the pattern exists in `crates/store/tests` |
+| D-87 | In the first-order stage the already-sent check stays before the match with the approval, which holds the id prefix rule | The id prefix first | The order of checks of 6.3 stays; as built and tested |
+| D-88 | The edge rows of R-572 are reached through `daily_bars` (page token) and `order_by_client_id` (empty id); `percent_encode` stays `pub(crate)` | Making `percent_encode` public for a direct test | Section 3: the visibility does not change |
+| D-89 | Chain `live-killswitch-intents` comes after chain `gate-doors`; until it lands `submit_planned` fails closed at a `pt-flatten-` `Intent` row | Moving step O86 into `gate-doors` | Chains follow components; `gate-doors` is reviewed; accepted in `decisions.md` |
 
 ## 8. Testing
 
@@ -358,9 +410,9 @@ Each row has a requirement sourced to the decision named.
 | W, Z | Policy tests in `crates/archtest/tests` over the source tree | Each scan has a self-test with one passing and one failing sample |
 | C, J, K, M, N | Integration tests on pure functions with literal inputs | `crates/<name>/tests/` |
 | A, B, H, I, J, K, L, M, N | Property tests in `crates/validate/tests/prop_*.rs` through `common/prop.rs` | 256 cases, fixed seed |
-| D | Integration tests on an in-memory store; the migration test builds a version-5 database from the first five files | `crates/store/tests/` |
+| D | Integration tests on an in-memory store; the migration test builds a version-5 database from the first five files; a column with no accessor is read through a second `rusqlite::Connection` on a file-backed store (D-86) | `crates/store/tests/` |
 | E | Integration tests against a loopback listener; captured-fixture tests after step E36 | `crates/alpaca/tests/` |
-| F | Integration tests of the mock over loopback | `crates/mock-alpaca/tests/` |
+| F | Integration tests of the mock over loopback; the hook pins send requests with and without the key headers | `crates/mock-alpaca/tests/` |
 | G | Integration tests with the mock and a scratch directory under `std::env::temp_dir()` (`capture_common::Scratch`); `redact` is tested as a pure function with literal bodies | `crates/data/tests/` |
 | O | Integration tests with the live fixture (`crates/live/tests/common/mod.rs`): in-memory store, mock, fixed clock; fault sweeps with `reject_nth` and `reply_next` | `crates/live/tests/` |
 | P, Q, V | Integration tests with an in-memory or temporary store; the alerter against a loopback listener | `crates/<name>/tests/` |
@@ -404,3 +456,30 @@ Source: `.devteam/state/gaps/codebase-audit.md` (20 lines of chain `skeleton`), 
 | 21 | Re-plan 1 | No step for the bytes of a 429 or 5xx file | spec | D-63; R-632 |
 | 22 | Review | `redact` has two adjacent `&str` parameters (ST-13) | spec | D-64 (`decisions.md` Q8); standards 5.2 |
 | 23 | Revision | "`reply_next` repeated five times" in R-585 and R-588 assumes a queue that R-578 does not state | spec | D-77; R-585, R-588, R-637 |
+
+## 10. Gap closure (revision 2026-12-01)
+
+Source: `.devteam/state/gaps/codebase-audit.md` (15 lines of chains `mock-faults`, `alpaca-timeout`, `gate-doors`, `store-atomic` and `ops-alerts`) and `decisions.md`, revision 2026-12-01. "Kind" is as in section 9.
+
+| # | Logged by | Gap | Kind | Closed by |
+| --- | --- | --- | --- | --- |
+| 1 | D44 | `Store` has no `order_events` accessor | spec | D-86; R-596 reworded to the built check |
+| 2 | Q19 | "Blocked alerts" is undefined | spec | R-607 names the definition in `requirements.md`, "Reading an acceptance check" |
+| 3 | F17 | Rank of `reply_next` against `fail_next` and `reject_next`; a losing reply stays queued | pin | D-79, D-80; 6.5; R-638, R-639; step F21 |
+| 4 | F17 | `reply_next` answers without a key-header check | pin | D-81; 6.5; R-640; step F23 |
+| 5 | `decisions.md` | What `path` of `reply_next` is compared with | pin | D-82; 6.5; R-578 reworded; R-642; step F24 |
+| 6 | N20 | `submit_planned` gets `KillSwitchOnly` for a `pt-flatten-` `Intent` row | none | D-89; R-563 (step O86); chain `live-killswitch-intents` is After `gate-doors` |
+| 7 | D45 | The hash of the run and of the trial are assumed equal | pin | D-83; R-643; step D47 |
+| 8 | D45 | The error variant of a NaN Sharpe | pin | D-84; R-644; step D48 |
+| 9 | D45 | Empty equity with a NaN Sharpe | spec | R-597 and its edge row reworded to the built test |
+| 10 | D45 | `at` stored to the second has no accessor | spec | R-597 edge row reworded to the built test (second connection, D-86) |
+| 11 | E37 | The edge rows of R-572 cannot reach `percent_encode` | spec | D-88; R-572 edge row reworded to the built tests |
+| 12 | F18 | Signature of `reject_nth` | spec | 6.1; R-579 names it |
+| 13 | F18 | Which requests count toward `k` | pin | D-80; 6.5; R-641; step F22 |
+| 14 | F18 | `reject_nth` against `fail_next` and `reject_next` on one request | pin | D-79, D-80; 6.5; R-638, R-639, R-641; steps F21, F22 |
+| 15 | N21 | Order of the already-sent check and the id prefix | spec | D-87; R-554 edge row reworded to the built test |
+| 16 | Q20 | A symbol with a missing bar in `positions` | pin | D-85; R-645; step Q22 |
+| 17 | Q20 | Overflow of the sum of absolute values | pin | D-85; R-646; step Q22 |
+| 18 | `decisions.md` Q11 | A position value above `Decimal::MAX` panics in `status_json` | fix | AF-31; D-78; 6.4 row 20; R-606; step Q21 |
+
+Rows 3 and 4 are one line of the gap file. Rows 5 and 18 are not in it.
