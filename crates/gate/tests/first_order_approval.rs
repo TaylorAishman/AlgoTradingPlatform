@@ -70,7 +70,7 @@ fn an_order_built_from_the_approval_is_authorised_and_reading_grants_nothing() {
     let g = gate();
     let a = g.first_order().expect("approval").clone();
     let order = |symbol: &str| OrderSummary {
-        client_order_id: "fake-id-1".to_string(),
+        client_order_id: "pt-first-20261202-SPY".to_string(),
         symbol: symbol.to_string(),
         side: a.side.clone(),
         qty: a.max_qty,

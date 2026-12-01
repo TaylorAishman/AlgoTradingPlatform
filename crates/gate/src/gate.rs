@@ -184,7 +184,8 @@ impl Gate {
     }
 
     /// R-268: the `FirstOrder` stage. Fails closed: a permit is issued only for
-    /// the order the owner approved in `[first_order]`, on its day, once. The
+    /// the order the owner approved in `[first_order]`, on its day, once, with
+    /// a `pt-first-` client order id. The
     /// caller has already checked the flat confirmation. The allowlist does not
     /// apply: the approval itself authorises this one order.
     fn authorize_first_order(
@@ -213,7 +214,10 @@ impl Gate {
         // Exact comparison: no case or whitespace folding.
         // Only the approved quantity is authorised: `max_qty` is not a ceiling
         // for the order. A zero quantity is never approved.
-        let matches = order.symbol == approved.symbol
+        // R-554 (D-34): the first order carries a `pt-first-` id, so a
+        // strategy order cannot use the approval. Case-sensitive.
+        let matches = order.client_order_id.starts_with("pt-first-")
+            && order.symbol == approved.symbol
             && order.side == approved.side
             && order.qty >= 1
             && order.qty == approved.qty
