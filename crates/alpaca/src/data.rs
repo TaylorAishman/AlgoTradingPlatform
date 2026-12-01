@@ -8,6 +8,7 @@ use serde::Deserialize;
 
 use crate::error::AlpacaError;
 use crate::http::HttpClient;
+use crate::orders_read::percent_encode;
 
 /// One daily bar as the wire carries it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -76,19 +77,6 @@ fn server_message(body: &str) -> String {
                 .and_then(|m| m.as_str().map(str::to_string))
         })
         .unwrap_or_else(|| body.to_string())
-}
-
-/// Percent-encode every byte outside the RFC 3986 unreserved set.
-fn percent_encode(s: &str) -> String {
-    let mut out = String::new();
-    for b in s.bytes() {
-        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~') {
-            out.push(b as char);
-        } else {
-            out.push_str(&format!("%{b:02X}"));
-        }
-    }
-    out
 }
 
 #[derive(Deserialize)]
