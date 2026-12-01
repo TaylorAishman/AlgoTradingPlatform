@@ -751,6 +751,7 @@ dependencies = [
  "pt-mock-alpaca",
  "pt-store",
  "rust_decimal",
+ "serde_json",
  "thiserror",
 ]
 
