@@ -143,3 +143,57 @@ jobs:
 
       - name: Measure coverage
         run: cargo llvm-cov --workspace --locked --fail-under-lines 80
+
+  # T2: mutation testing on changed lines (GR-22, R-620). A missed mutant in an
+  # order-path or money file (list in .cargo/mutants.toml) fails the job.
+  mutants:
+    runs-on: ubuntu-latest
+    env:
+      DEFAULT: ${{ github.event.repository.default_branch }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install Rust toolchain
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          cargo --version
+
+      - name: Cache cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: cargo-mut-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+          restore-keys: cargo-mut-${{ runner.os }}-
+
+      - name: Install cargo-mutants
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-mutants
+
+      - name: Diff against the default branch
+        run: git diff "origin/$DEFAULT"...HEAD > "$RUNNER_TEMP/changes.diff"
+
+      - name: Mutate changed lines in order-path and money files
+        run: cargo mutants --in-diff "$RUNNER_TEMP/changes.diff" --workspace --locked --output mutants-gate
+
+      # Report only: missed mutants in other files never fail the job.
+      - name: Report missed mutants elsewhere
+        if: always()
+        run: |
+          cargo mutants --no-config --in-diff "$RUNNER_TEMP/changes.diff" --workspace --locked --output mutants-report || true
+          cat mutants-report/mutants.out/missed.txt || true
+
+      - name: Upload mutation reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mutants
+          path: |
+            mutants-gate/mutants.out
+            mutants-report/mutants.out
