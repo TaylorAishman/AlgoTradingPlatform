@@ -15,6 +15,10 @@ const RATE_LIMIT_WAITS_SECS: [u64; 4] = [15, 30, 45, 60];
 /// Waits before each retry after a 5xx reply (R-086).
 const SERVER_ERROR_WAITS_SECS: [u64; 4] = [1, 2, 4, 8];
 
+/// Total time allowed for one request, from connect to the last body byte
+/// (architecture D-35, R-573).
+pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+
 /// Sends every request with the auth headers, after taking a rate limiter slot.
 pub struct HttpClient {
     endpoints: Endpoints,
@@ -51,14 +55,28 @@ pub fn loopback_client(url: &str) -> Result<HttpClient, AlpacaError> {
 }
 
 impl HttpClient {
+    /// `with_timeout` with `REQUEST_TIMEOUT`.
     pub fn new(
         endpoints: Endpoints,
         creds: Credentials,
         limiter: RateLimiter,
         sleeper: Arc<dyn Sleeper>,
     ) -> Self {
+        Self::with_timeout(endpoints, creds, limiter, sleeper, REQUEST_TIMEOUT)
+    }
+
+    /// A client whose every request fails with `Transport` when it has no
+    /// complete response within `timeout` (R-573).
+    pub fn with_timeout(
+        endpoints: Endpoints,
+        creds: Credentials,
+        limiter: RateLimiter,
+        sleeper: Arc<dyn Sleeper>,
+        timeout: Duration,
+    ) -> Self {
         let agent: ureq::Agent = ureq::Agent::config_builder()
             .http_status_as_error(false)
+            .timeout_global(Some(timeout))
             .build()
             .into();
         Self {
