@@ -80,6 +80,7 @@ fn server_error_returns_false_after_one_attempt_and_stores_undelivered() {
 // R-350, R-352: a listener that accepts and never answers must not block the
 // alert forever; it returns false in bounded time and stores it undelivered.
 #[test]
+#[ignore = "T3: wall clock"]
 fn unresponsive_listener_times_out_and_stores_undelivered() {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();

@@ -4,7 +4,7 @@ use crate::error::EngineError;
 use pt_core::cost::CostSpec;
 use pt_core::money::{round6, Money, Price};
 use rust_decimal::prelude::FromPrimitive;
-use rust_decimal::Decimal;
+use rust_decimal::{Decimal, RoundingStrategy};
 
 const BPS: i64 = 10_000;
 
@@ -84,7 +84,7 @@ fn decimal_sqrt(x: Decimal) -> Decimal {
         g = next;
     }
     for dp in 0..=g.scale() {
-        let r = g.round_dp(dp);
+        let r = g.round_dp_with_strategy(dp, RoundingStrategy::MidpointNearestEven);
         if r.checked_mul(r) == Some(x) {
             return r;
         }

@@ -120,6 +120,7 @@ fn rebalances(dates: &[NaiveDate]) -> Vec<Rebalance> {
 }
 
 #[test]
+#[ignore = "T3: wall clock"]
 fn ten_year_backtest_of_forty_symbols_finishes_within_thirty_seconds() {
     // R-210
     let names: Vec<String> = (0..SYMBOL_COUNT).map(|i| format!("S{i:02}")).collect();

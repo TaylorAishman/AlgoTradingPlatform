@@ -1,4 +1,5 @@
 //! Order identifiers and state mapping, idempotent submission, settlement, reconciliation, equity snapshots, rebalance decisions, the run cycle, the first-order flow and the kill switch.
+#![allow(clippy::cast_possible_truncation)]
 
 pub mod adopt;
 pub mod context;

@@ -1,0 +1,42 @@
+# cargo-deny policy (GR-18). Run: cargo deny check -W unmaintained licenses advisories bans sources
+# The GPL/SSPL exclusion also holds at T1 in crates/archtest/tests/licences.rs.
+
+[graph]
+all-features = true
+
+[advisories]
+version = 2
+yanked = "deny"
+# Owner decision 2026-11-30: unmaintained notices warn; vulnerabilities and unsound fail.
+# Mechanism: this file sets the scope, CI sets the level. cargo-deny 0.22 has no
+# file-level warn setting, so "all" puts every unmaintained notice in scope and the
+# check is run with `-W unmaintained` (CI audit job, local proof) to downgrade them
+# to warnings. Without that flag they fail. Vulnerability advisories always fail;
+# unsound = "all" fails for every crate in the graph, not only direct ones.
+unmaintained = "all"
+unsound = "all"
+
+[licenses]
+version = 2
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-3-Clause",
+    "ISC",
+    "Unicode-3.0",
+    "Zlib",
+    "CDLA-Permissive-2.0",
+]
+confidence-threshold = 0.8
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

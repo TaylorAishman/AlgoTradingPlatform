@@ -1,0 +1,16 @@
+# cargo-mutants settings (GR-22, R-620). The T2 job `mutants` runs
+# `cargo mutants --in-diff` and fails on a missed mutant in these files.
+# Files outside the list are reported by a second, report-only step.
+examine_globs = [
+    "crates/gate/src/**/*.rs",
+    "crates/risk/src/**/*.rs",
+    "crates/portfolio/src/**/*.rs",
+    "crates/core/src/**/*.rs",
+    "crates/engine/src/book.rs",
+    "crates/engine/src/cost.rs",
+    "crates/live/src/submit.rs",
+    "crates/live/src/settle.rs",
+    "crates/live/src/killswitch.rs",
+    "crates/live/src/rebalance.rs",
+    "crates/live/src/first_order.rs",
+]

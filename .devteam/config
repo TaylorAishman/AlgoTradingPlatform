@@ -49,9 +49,9 @@ STALE_HOURS=24
 # Set if the default branch is not detected from origin/HEAD.
 # DEFAULT_BRANCH=main
 
-CHECK_T0='export PATH="$HOME/.cargo/bin:$PATH"; test -f README.md && ! git ls-files | grep -qi "\.pdf$" && { [ ! -f Cargo.toml ] || { cargo fmt --all --check && pk=$(printf "%s\n" "$DEVTEAM_CHANGED" | sed -n "s#^crates/\([^/]*\)/.*#-p pt-\1#p" | sort -u | tr "\n" " ") && if [ -z "$pk" ] || printf "%s\n" "$DEVTEAM_CHANGED" | grep -qvE "^(crates/|docs/|\.devteam/|\.github/|[^/]*\.md$)"; then pk="--workspace"; else pk="$pk -p pt-archtest"; fi && cargo clippy $pk --all-targets --locked -- -D warnings && cargo test $pk --locked; }; }'
+CHECK_T0='export PATH="$HOME/.cargo/bin:$PATH"; test -f README.md && ! git ls-files | grep -qi "\.pdf$" && { [ ! -f Cargo.toml ] || { cargo fmt --all --check && pk=$(printf "%s\n" "$DEVTEAM_CHANGED" | sed -n "s#^crates/\([^/]*\)/.*#-p pt-\1#p" | sort -u | tr "\n" " ") && if [ -z "$pk" ] || printf "%s\n" "$DEVTEAM_CHANGED" | grep -qvE "^(crates/|docs/|\.devteam/|\.github/|[^/]*\.md$)"; then pk="--workspace"; else pk="$pk -p pt-archtest"; fi && cargo clippy $pk --all-targets --locked -- -D warnings && cargo clippy $pk --lib --bins --locked -- -D warnings -D clippy::unwrap_used -D clippy::expect_used -D clippy::panic -D clippy::unreachable -D clippy::todo -D clippy::unimplemented -D clippy::cast_possible_wrap -D clippy::cast_possible_truncation -D clippy::cast_sign_loss && cargo test $pk --locked; }; }'
 
-CHECK_T1='export PATH="$HOME/.cargo/bin:$PATH"; test -f README.md && ! git ls-files | grep -qi "\.pdf$" && { [ ! -f Cargo.toml ] || { cargo fmt --all --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && cargo build --workspace --locked; }; }'
+CHECK_T1='export PATH="$HOME/.cargo/bin:$PATH"; test -f README.md && ! git ls-files | grep -qi "\.pdf$" && { [ ! -f Cargo.toml ] || { cargo fmt --all --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo clippy --workspace --lib --bins --locked -- -D warnings -D clippy::unwrap_used -D clippy::expect_used -D clippy::panic -D clippy::unreachable -D clippy::todo -D clippy::unimplemented -D clippy::cast_possible_wrap -D clippy::cast_possible_truncation -D clippy::cast_sign_loss && cargo test --workspace --locked && cargo build --workspace --locked; }; }'
 
 T0_BUDGET=120
 

@@ -1,0 +1,19 @@
+# Secret scan (GR-20). Extends the gitleaks default rule set.
+title = "algo-trading-platform gitleaks config"
+
+[extend]
+useDefault = true
+
+# R-621: allowlist, by path, the test sources that hold fake API keys. No other
+# path is excluded, so a committed *.secrets.toml or .env file fails the scan.
+[allowlist]
+description = "Test sources that hold fake API keys only."
+paths = [
+  '''^crates/alpaca/tests/(account|asset|bars_pagination|bars_parse|bars_query|bar_time|calendar|cancel_order|credentials|feed_refusal|fill_activities|http_auth|http_data_host|http_sleep|no_retry_4xx|order_lookup|order_qty_parse|orders_since_paging|orders_since|positions|retry_429|retry_5xx|submit_order|submit_rejected|submit_retry)\.rs$''',
+  '''^crates/cli/tests/(backtest_capital_account|crosscheck|doctor|gates|halt|ingest|killswitch|killswitch_secrets|logging|missing_keys|report_status|run_report|signoff|stage_refusal|universe_verify)\.rs$''',
+  '''^crates/cli/tests/common/live\.rs$''',
+  '''^crates/config/tests/(api_keys_env|api_keys_file|api_keys_mode|secret_redaction)\.rs$''',
+  '''^crates/live/tests/(first_order_edited|first_order_exhausted|first_order_retry)\.rs$''',
+  '''^crates/mock-alpaca/tests/(account_clock|account_multiplier|auth|bars|calendar_assets|failures|fills_paging|fills|foreign|listen|orders_list_cancel|orders_post|order_status|refusals|reject_keep|reject_next)\.rs$''',
+  '''^crates/ops/tests/alert_scrub\.rs$''',
+]
