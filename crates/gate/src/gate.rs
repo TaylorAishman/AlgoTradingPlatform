@@ -117,7 +117,8 @@ impl Gate {
 
     /// Authorise one order. Fails closed: below `FirstOrder` the stage forbids
     /// it, and in `Paper` the strategy must be on the allowlist exactly.
-    /// In `FirstOrder` only the single approved order may go, once.
+    /// In `FirstOrder` only the single approved order may go, once. A
+    /// kill-switch (`pt-flatten-`) id is refused in every stage.
     pub fn authorize(
         &self,
         order: &OrderSummary,
@@ -133,6 +134,12 @@ impl Gate {
         // is flat. Checked before every other rule, so no flag waives it.
         if self.owner.account_flat_confirmed_on.is_none() {
             return Err(GateError::FlatNotConfirmed);
+        }
+        // R-553 (D-33): a `pt-flatten-` order is valid only for the positions
+        // read when the owner asked; only `authorize_kill_switch` may permit it.
+        // Checked in every stage, before any flag can waive it.
+        if order.client_order_id.starts_with("pt-flatten-") {
+            return Err(GateError::KillSwitchOnly);
         }
         if self.owner.stage == Stage::FirstOrder {
             return self.authorize_first_order(order, ctx);

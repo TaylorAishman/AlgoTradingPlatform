@@ -19,6 +19,8 @@ pub enum GateError {
     FirstOrderAlreadySent,
     #[error("the order does not reduce an existing position")]
     NotRiskReducing,
+    #[error("kill-switch orders are sent only by the kill switch")]
+    KillSwitchOnly,
     #[error("the owner file is inside the repository")]
     OwnerFileInRepo,
     #[error("owner file parse error: {0}")]
