@@ -235,6 +235,18 @@ fn to_u32(column: &str, v: i64) -> Result<u32, StoreError> {
     u32::try_from(v).map_err(|_| StoreError::Codec(format!("{column} out of range: {v}")))
 }
 
+/// Register a trial on `conn`, which may be an open transaction.
+fn register_trial_on(conn: &rusqlite::Connection, trial: &TrialRow) -> Result<(), StoreError> {
+    conn.execute(
+        "INSERT INTO trials (family, trial_hash, sharpe, n_obs, runs) \
+         VALUES (?1, ?2, ?3, ?4, 1) \
+         ON CONFLICT (family, trial_hash) DO UPDATE SET \
+         runs = runs + 1, sharpe = excluded.sharpe",
+        rusqlite::params![trial.family, trial.trial_hash, trial.sharpe, trial.n_obs],
+    )?;
+    Ok(())
+}
+
 /// One row of the `trials` table: a distinct trial within a strategy family.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TrialRow {
@@ -249,14 +261,7 @@ impl Store {
     /// Register a trial. A repeated (family, trial_hash) adds one to `runs` and
     /// updates `sharpe`, but keeps the original `n_obs`, so it counts once.
     pub fn register_trial(&self, trial: &TrialRow) -> Result<(), StoreError> {
-        self.conn.execute(
-            "INSERT INTO trials (family, trial_hash, sharpe, n_obs, runs) \
-             VALUES (?1, ?2, ?3, ?4, 1) \
-             ON CONFLICT (family, trial_hash) DO UPDATE SET \
-             runs = runs + 1, sharpe = excluded.sharpe",
-            rusqlite::params![trial.family, trial.trial_hash, trial.sharpe, trial.n_obs],
-        )?;
-        Ok(())
+        register_trial_on(&self.conn, trial)
     }
 
     /// Every trial of a family, ordered by hash.
@@ -287,6 +292,18 @@ impl Store {
         }
         Ok(out)
     }
+}
+
+/// A backtest run to save with `Store::save_backtest_and_register`.
+#[derive(Debug, Clone, Copy)]
+pub struct BacktestSave<'a> {
+    pub family: &'a str,
+    pub trial_hash: &'a str,
+    pub config_hash: &'a str,
+    pub initial_capital: Decimal,
+    pub capital_source: &'a str,
+    pub equity: &'a [(NaiveDate, Decimal)],
+    pub at: DateTime<Utc>,
 }
 
 impl Store {
@@ -335,36 +352,29 @@ impl Store {
         at: DateTime<Utc>,
     ) -> Result<i64, StoreError> {
         let tx = self.conn.unchecked_transaction()?;
-        let (cap, source) = match capital {
-            Some((c, s)) => (Some(dec_to_text(c)), Some(s)),
-            None => (None, None),
-        };
-        tx.execute(
-            "INSERT INTO backtest_runs \
-             (family, trial_hash, config_hash, created_at, initial_capital, capital_source) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-            rusqlite::params![
-                family,
-                trial_hash,
-                config_hash,
-                instant_to_text(at),
-                cap,
-                source
-            ],
+        let id = insert_backtest_on(&tx, family, trial_hash, config_hash, capital, equity, at)?;
+        tx.commit()?;
+        Ok(id)
+    }
+
+    /// The run, its equity curve and the trial registration in one transaction.
+    /// If any part fails, nothing is stored.
+    pub fn save_backtest_and_register(
+        &self,
+        run: &BacktestSave<'_>,
+        trial: &TrialRow,
+    ) -> Result<i64, StoreError> {
+        let tx = self.conn.unchecked_transaction()?;
+        let id = insert_backtest_on(
+            &tx,
+            run.family,
+            run.trial_hash,
+            run.config_hash,
+            Some((run.initial_capital, run.capital_source)),
+            run.equity,
+            run.at,
         )?;
-        let id = tx.last_insert_rowid();
-        {
-            let mut stmt = tx.prepare(
-                "INSERT INTO backtest_equity (run_id, date, equity) VALUES (?1, ?2, ?3)",
-            )?;
-            for (date, value) in equity {
-                stmt.execute(rusqlite::params![
-                    id,
-                    date.format("%Y-%m-%d").to_string(),
-                    dec_to_text(*value)
-                ])?;
-            }
-        }
+        register_trial_on(&tx, trial)?;
         tx.commit()?;
         Ok(id)
     }
@@ -431,4 +441,47 @@ impl Store {
             Err(e) => Err(e.into()),
         }
     }
+}
+
+/// Insert a backtest run and its equity curve on `conn`, which is an open
+/// transaction; returns the run id.
+fn insert_backtest_on(
+    conn: &rusqlite::Connection,
+    family: &str,
+    trial_hash: &str,
+    config_hash: &str,
+    capital: Option<(Decimal, &str)>,
+    equity: &[(NaiveDate, Decimal)],
+    at: DateTime<Utc>,
+) -> Result<i64, StoreError> {
+    let (cap, source) = match capital {
+        Some((c, s)) => (Some(dec_to_text(c)), Some(s)),
+        None => (None, None),
+    };
+    conn.execute(
+        "INSERT INTO backtest_runs \
+         (family, trial_hash, config_hash, created_at, initial_capital, capital_source) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        rusqlite::params![
+            family,
+            trial_hash,
+            config_hash,
+            instant_to_text(at),
+            cap,
+            source
+        ],
+    )?;
+    let id = conn.last_insert_rowid();
+    {
+        let mut stmt =
+            conn.prepare("INSERT INTO backtest_equity (run_id, date, equity) VALUES (?1, ?2, ?3)")?;
+        for (date, value) in equity {
+            stmt.execute(rusqlite::params![
+                id,
+                date.format("%Y-%m-%d").to_string(),
+                dec_to_text(*value)
+            ])?;
+        }
+    }
+    Ok(id)
 }
