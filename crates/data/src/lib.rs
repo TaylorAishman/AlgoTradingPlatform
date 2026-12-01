@@ -1,4 +1,5 @@
 //! Bar ingest, CSV import, reference data sync, data quality checks, universe verification and the store-backed market view.
+#![allow(clippy::expect_used)]
 
 pub mod csv_import;
 pub mod doctor;
