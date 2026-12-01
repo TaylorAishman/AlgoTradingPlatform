@@ -58,7 +58,7 @@ Money files (ST-01): `crates/core/src/money.rs`, `crates/core/src/cost.rs`, `cra
 | ST-21 | No `unsafe` code. | `CLAUDE.md` | lint: `[workspace.lints.rust] unsafe_code = "forbid"` |
 | ST-22 | A new public type derives `Debug`; a type that holds a key prints `***`. | Rust API Guidelines C-DEBUG; S1-X15 | review: a diff adds a `pub struct` or `pub enum` under `crates/*/src` |
 | ST-23 | No source file names a live trading host. | S2-X03, S2-X07, S2-I02 | archtest: no file under `crates/alpaca/src`, `crates/mock-alpaca/src`, `crates/data/src` contains `api.alpaca.markets` other than the paper and data hosts |
-| ST-24 | Every dependency has a permissive licence, no known advisory and a crates.io source. | registry Rust and security | lint: `cargo deny check licenses advisories bans sources` |
+| ST-24 | Every dependency has a permissive licence, no known advisory and a crates.io source. | registry Rust and security | lint: `cargo deny check -W unmaintained licenses advisories bans sources` |
 | ST-25 | No secret is committed. | S1-X15, `CLAUDE.md`, registry security | lint: `gitleaks detect` over the tree and the branch history |
 | ST-26 | A test that sleeps or asserts on elapsed time runs only at T3. | registry numerical (reproducible); old architecture 7.3 | archtest: every test function under `crates/*/tests` whose body contains `.elapsed()` or `thread::sleep` carries `#[ignore` |
 | ST-27 | A property test runs a fixed number of cases from a fixed seed and writes no file. | registry numerical (reproducible seeds); S1-R56 | archtest: every file under `crates/*/tests` that contains `proptest` obtains its runner from `crates/validate/tests/common/prop.rs` |

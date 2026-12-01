@@ -45,3 +45,8 @@ Answer: not yet known. `data.feed` stays a config value with default `sip`, and 
 - **Scope limits unchanged:** no live endpoint, Rust only, SQLite only, daily-bar ETFs only, and REST polling (the `trade_updates` websocket stays deferred). Whole shares only.
 - **No new features:** no new strategy, estimator, data source or command, except the Q4 capture command.
 - **Conflicts settled by recorded decisions, not reopened:** K04, K05, K06, K07, K09, K10, K11, K15, K16, K17, K19, K20, K21. K14, K18 and K22 are covered by Q5 and Q4. K01, K02, K03, K08, K12 and K13 have no effect on this goal.
+
+## Later decisions
+
+**Q6. How are the chrono and chrono-tz "unmaintained" advisories handled?** (2026-11-30, raised in the guardrails review)
+Answer: unmaintained notices warn. Vulnerability and unsound advisories fail. No advisory ID is ignored by hand. `deny.toml` sets `unmaintained = "all"`, and every cargo-deny run passes `-W unmaintained`, because cargo-deny 0.22.2 has no file-level warn setting. RUSTSEC-2026-0543 (chrono) and RUSTSEC-2026-0555 (chrono-tz) have no fixed version.

@@ -32,7 +32,7 @@ Stage 5 of the design. Built from `standards.md`, `requirements.md` and `CLAUDE.
 | GR-15 | ST-27: property tests use the one fixed-seed runner | T1 | `crates/archtest/tests/determinism.rs` | no |
 | GR-16 | ST-29: every HTTP agent has a total timeout | T1 | `crates/archtest/tests/http_timeouts.rs` | no |
 | GR-17 | Only `pt-mock-alpaca` keeps a crate-level lint exemption | T1 | `crates/archtest/tests/lint_exemptions.rs` | no |
-| GR-18 | ST-24: licences, advisories, bans, sources | T2 | `cargo deny check licenses advisories bans sources` with `deny.toml`, job `audit` in `.github/workflows/ci.yml` | no |
+| GR-18 | ST-24: licences, advisories, bans, sources | T2 | `cargo deny check -W unmaintained licenses advisories bans sources` with `deny.toml`, job `audit` in `.github/workflows/ci.yml` | no |
 | GR-19 | Licence expressions hold no GPL or SSPL part | T1 | `crates/archtest/tests/licences.rs` | yes |
 | GR-20 | ST-25: no secret committed | T2 | `gitleaks detect` with `.gitleaks.toml`, job `secrets` in `.github/workflows/ci.yml` | no |
 | GR-21 | Line coverage at least 80% | T2 | `cargo llvm-cov --workspace --locked --fail-under-lines 80`, job `coverage` | no |
