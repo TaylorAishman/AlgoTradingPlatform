@@ -52,6 +52,18 @@ impl MockAlpaca {
                         body,
                     };
                     let mut st = state.lock().unwrap_or_else(|e| e.into_inner());
+                    // Every request counts toward `reject_nth`, whatever else answers it.
+                    let nth = match st.reject_nth {
+                        Some((1, code)) => {
+                            st.reject_nth = None;
+                            Some(code)
+                        }
+                        Some((k, code)) => {
+                            st.reject_nth = Some((k - 1, code));
+                            None
+                        }
+                        None => None,
+                    };
                     let injected = match st.fail_next {
                         Some((n, code)) if n > 0 => {
                             st.fail_next = (n > 1).then_some((n - 1, code));
@@ -59,7 +71,7 @@ impl MockAlpaca {
                         }
                         _ => None,
                     };
-                    let injected = injected.or_else(|| {
+                    let injected = injected.or(nth).or_else(|| {
                         let r = st
                             .reject_routes
                             .iter_mut()
@@ -315,6 +327,16 @@ impl MockAlpaca {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .fail_next = (n > 0).then_some((n, status));
+    }
+
+    /// Answer exactly the `k`th request from now, on any route, with `status`;
+    /// it is still recorded and changes no other state. `k == 0` rejects nothing,
+    /// and a second call replaces the first.
+    pub fn reject_nth(&self, k: u32, status: u16) {
+        self.state
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .reject_nth = (k > 0).then_some((k, status));
     }
 
     /// Refuse the next `n` requests of one route (`method` and `path`) with
