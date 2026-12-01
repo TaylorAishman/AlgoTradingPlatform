@@ -50,3 +50,52 @@ Answer: not yet known. `data.feed` stays a config value with default `sip`, and 
 
 **Q6. How are the chrono and chrono-tz "unmaintained" advisories handled?** (2026-11-30, raised in the guardrails review)
 Answer: unmaintained notices warn. Vulnerability and unsound advisories fail. No advisory ID is ignored by hand. `deny.toml` sets `unmaintained = "all"`, and every cargo-deny run passes `-W unmaintained`, because cargo-deny 0.22.2 has no file-level warn setting. RUSTSEC-2026-0543 (chrono) and RUSTSEC-2026-0555 (chrono-tz) have no fixed version.
+
+## Revision 2026-11-30: close the requirement gaps
+
+Goal: close the requirement gaps logged in `.devteam/state/gaps/codebase-audit.md` by the `skeleton` chain (20 lines), plus two items from its replan and review. Answered by the owner on 2026-11-30.
+
+**Q7. Capture files for 429 and 5xx replies: the HTTP client drops their body. Which wins?**
+Answer: narrow the spec. Architecture 6.2 "File content" becomes: the redacted body for a 2xx reply and for a 4xx reply other than 429; an empty file for 429, 5xx and any failure with no reply. `pt-alpaca` is not changed. R-585 gains "the 500 file is empty".
+
+**Q8. `redact(file: &str, body: &str, scrub)` has two adjacent `&str` parameters, against ST-13. How is it resolved?**
+Answer: exempt it from ST-13. The signature stays as built and reviewed. `standards.md` gains an exceptions row for `pt_data::capture::redact`, citing this decision. (The architect's alternative, splitting it into `redact` and `redact_account`, was not chosen.)
+
+**Q9. Format of the captured files?**
+Answer: normalised JSON, as built. Each body is parsed, redacted, and written with `serde_json::to_string_pretty`: two-space indent, no trailing newline, object keys in byte order, numbers re-serialised. The broker's key order and whitespace are not kept. `serde_json` `preserve_order` stays off.
+
+### Assumptions for the remaining gaps (stated by the architect, not challenged by the owner)
+
+**Scrub and redaction**
+- The R-583 sentence "no file written by `capture` ... contains either" moves to R-582. R-583 covers the pure function only.
+- A non-JSON body with no scrub strings is returned unchanged, byte for byte. This is pinned.
+- Numbers and separators are fixed, not pinned. After serialisation the whole output text passes through the scrub once more, and the `MANIFEST.json` text passes through the same scrub. The guarantee holds for scrub strings that contain no `*`.
+- Key collision is pinned. When two keys become equal after scrubbing, the value of the later key in byte order is kept. A duplicate key in the input keeps its last value.
+- Idempotency of `redact` is stated for scrub strings that share no substring with `***` or `REDACTED`.
+
+**Tests and faults**
+- The end-to-end scrub check uses `MockAlpaca::reply_next` with a 200 body that holds the fake keys in a string value, in a key, and in a non-JSON body. It runs in a chain After `mock-faults`. The cash-seeding test stays.
+- The R-587 unwritable-file fault is a directory named `clock.json` inside `out_dir`. The rename fails, `capture` returns `DataError::Invalid`, files written before it stay, and `MANIFEST.json` is not written or replaced.
+- Test scratch directories stay under `std::env::temp_dir()`, built by `crates/data/tests/capture_common/mod.rs`. No dev-dependency is added.
+
+**Requests and status recording**
+- The R-584 edge row becomes "the first universe symbol is sent verbatim". `Symbol::new` admits only `A-Z`, `0-9` and `.`.
+- `records` for status 200:
+  - an array body gives its length;
+  - a bars file gives the sum of the array lengths in its `bars` object, so `{}` gives 0;
+  - any other JSON object gives 1;
+  - a non-JSON body, a scalar, or a bars file without a `bars` object gives `null`.
+  - `next_page_token` is not followed. The exit code depends on status only.
+- Every error from `get_trading` or `get_data` other than `Rejected`, `RateLimited` and `Server` is recorded as status 0 with an empty file. The manifest wording becomes "0 when no HTTP status was obtained".
+- Any 2xx reply is recorded as 200.
+- `capture` uses the client's existing retries. The timing in architecture 6.3 is unchanged.
+
+**Manifest and command**
+- `MANIFEST.json` layout is pinned as built: pretty-printed, top-level keys `captured_on` and `entries`, entry keys `file`, `records`, `request` and `status`.
+- `<today>` is pinned as the UTC date of the system clock, read once in `cmd_capture`.
+- `dispatch` builds the client twice; this is left as it is and recorded under "Behaviours examined and left as they are".
+
+**Structure of the revision**
+- Landed `guardrails` and reviewed `skeleton` get no new step.
+- Unbuilt steps G28, G29, G33, G34 and R68 are reworded to these pins and keep their IDs.
+- New IDs start at R-626, D-62 and G35.
