@@ -3,6 +3,9 @@
 
 # Reference papers stay local (public repo)
 docs/reference/trading-papers/*.pdf
+# Whole folder is its own private repo: TaylorAishman/trading-papers
+docs/reference/trading-papers/
+.DS_Store
 
 # Build output
 target/
