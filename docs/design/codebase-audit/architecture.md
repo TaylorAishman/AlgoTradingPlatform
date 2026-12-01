@@ -2,6 +2,8 @@
 
 Stage 3 of the design. Extends `docs/design/paper-trader/` ("old") and `docs/design/paper-trader-fixes/` ("fixes"). Anything not listed here is unchanged. Code state: `main` at `0708e82`.
 
+Revision 2026-11-30 (gap closure, `decisions.md` Q7 to Q9): sections 3, 4, 6.1, 6.2, 6.4, 7 and 8 changed; section 9 is new. Code state for the revision: `chain/codebase-audit/skeleton` at `39eeabb` (steps G26, G31, G32 and R67, built and reviewed).
+
 ## 1. Scope
 
 Every confirmed finding of the source audit (section 4) is fixed or pinned in the crate that owns it. One read-only command, `trader capture`, stores the real Alpaca paper responses so that parsers and `pt-mock-alpaca` are tested against them. Property tests, fault injection, strict lints and T2 and T3 guardrails are added.
@@ -24,7 +26,7 @@ Every confirmed finding of the source audit (section 4) is fixed or pinned in th
 | S1-R76 | Failure drills leave ledger and broker in agreement: R-567, R-569 |
 | S1-R77 | Heartbeat with alerting: AF-04 |
 | S1-R78 | A kill switch that flattens: AF-02, AF-05, AF-07 |
-| S1-X15, S2-X07 | Credentials stay out of the repository: capture redaction (R-583), ST-25 |
+| S1-X15, S2-X07 | Credentials stay out of the repository: capture redaction (R-583, R-628, R-630, R-631), ST-25 |
 | S2-I02, S2-I04, S2-I05, S2-I06, S2-I09 | Paper host, data host, order endpoint, client order id, auth headers: the capture requests |
 | S2-C27 | 200 historical requests per minute on Basic: AF-14 |
 | S2-C20, S2-R18 | Random partial fills on paper: R-567 seeds partial fills |
@@ -58,6 +60,10 @@ Every confirmed finding of the source audit (section 4) is fixed or pinned in th
 - Dependencies: no crate new to the workspace at run time; `pt-data` gains the workspace dependency `serde_json` (step G26). One new dev-dependency, `proptest` 1 with `default-features = false, features = ["std"]` (MIT OR Apache-2.0), in `pt-validate` only, which also gains the dev-dependencies `pt-portfolio`, `pt-risk` and `pt-gate`. `proptest` is not in the local cargo cache: step V19 needs crates.io once.
 - `Cargo.lock` changes only in step G26 and in the chains `properties-money` and `properties-system`, which come after it.
 - Tests use fake keys, `pt-mock-alpaca` and loopback. No agent reads a secrets file, a `.env` file or `var/`.
+- The capture changes nothing in `pt-alpaca`: `AlpacaError::RateLimited` and `AlpacaError::Server` carry no body, and `percent_encode` stays `pub(crate)` (`decisions.md` Q7).
+- `serde_json` 1.0.154 is built with the features `default` and `std` only at `39eeabb`; `preserve_order` and `arbitrary_precision` stay off (`decisions.md` Q9).
+- `pt-data` gains no dev-dependency. Its capture tests build scratch directories under `std::env::temp_dir()` through `crates/data/tests/capture_common/mod.rs`.
+- Chains `guardrails` (landed) and `skeleton` (reviewed) get no new step. The signatures of 6.1 built by `skeleton` do not change.
 - Pins of `decisions.md` stay: G-01 to G-04, G-26, G-27, G-50 to G-52, G-57 to G-59, G-61 to G-63, G-90, G-91, G-93.
 - `docs/reference/`, `REVIEW.md`, earlier design documents: not edited. `.devteam/config` and `.github/workflows/`: edited only by the `guardrails` chain.
 
@@ -120,6 +126,8 @@ Behaviours examined and left as they are:
 | `orders_since` loses an order on an exact `submitted_at` tie at a page boundary | Accepted in fixes F-25 |
 | The kill-switch commands take no run lock; SQLite waits 5 s for a writer | By design: the kill switch must work while a run is stuck |
 | `trial_hash` writes `asset_class` with `Debug` | Registered hashes must stay valid |
+| `dispatch` builds the Alpaca client once to check the keys and `cmd_capture::capture` builds it again, so the keys are loaded twice | No observable effect; every command with a minimum stage shares the first build (`decisions.md` revision, "Manifest and command") |
+| `HttpClient` drops the body of a 429 and of a 5xx reply | `decisions.md` Q7: `pt-alpaca` is not changed; the capture file is empty (D-63) |
 
 ## 5. Components
 
@@ -196,8 +204,13 @@ impl MockAlpaca {
 }
 
 // pt-data, capture.rs (new module, `pub mod capture;` in lib.rs)
+/// `status`: the HTTP status, 200 for any 2xx, 0 when no HTTP status was obtained.
+/// `records`: the count of 6.2; `None` unless `status` is 200. Derives `Debug, Clone, PartialEq, Eq`.
 pub struct CaptureEntry { pub file: String, pub request: String, pub status: u16, pub records: Option<usize> }
+/// Pure. Output as 6.2 "File format" and "Redaction". ST-13 exception (standards 5.2).
 pub fn redact(file: &str, body: &str, scrub: &[String]) -> String;
+/// Returns the entries unscrubbed, in request order. `Err` only for a file or directory
+/// that cannot be written; a failed request is an entry, never an `Err`.
 pub fn capture(http: &HttpClient, cfg: &Config, out_dir: &Path, scrub: &[String], today: NaiveDate)
     -> Result<Vec<CaptureEntry>, DataError>;
 
@@ -222,19 +235,29 @@ pub fn runner() -> proptest::test_runner::TestRunner;   // 256 cases, fixed seed
 
 ### 6.2 `trader capture`
 
+Step names: "identifier step", "tree scrub" and "text scrub" are the three steps of the Redaction row.
+
 | Item | Value |
 | --- | --- |
 | Command | `trader capture --out <dir>` |
 | Minimum stage | `ingest`; below it exit 4 and no request |
-| Needs | API keys, config |
-| Requests | GET only, in this order: `/v2/account`, `/v2/clock`, `/v2/calendar?start=<today-30d>&end=<today>`, `/v2/assets/<first universe symbol>`, `/v2/positions`, `/v2/orders?status=all&direction=desc&limit=50`, `/v2/account/activities/FILL?direction=desc&page_size=50`, then on the data host `/v2/stocks/bars?symbols=<symbol>&timeframe=1Day&start=<today-14d>&end=<today-1d>&adjustment=<a>&feed=<f>&limit=10000&sort=asc` for (`sip`, `raw`), (`sip`, `all`), (`iex`, `raw`), (`iex`, `all`) |
-| Files | `account.json`, `clock.json`, `calendar.json`, `asset.json`, `positions.json`, `orders.json`, `activities.json`, `bars_sip_raw.json`, `bars_sip_all.json`, `bars_iex_raw.json`, `bars_iex_all.json`, `MANIFEST.json` |
-| File content | The response body after `redact`, for any status; empty for a transport failure |
-| `MANIFEST.json` | `{"captured_on": "<today>", "entries": [{"file", "request", "status", "records"}]}`; `request` is path and query; `status` is the HTTP status, 0 for a transport failure; `records` is the array length, the bar count, 1 for an object, `null` when the status is not 200 |
-| Redaction | In `account.json` the values of `id` and `account_number`; in every file the values of `account_id` and `account_number` at any depth; each becomes `"REDACTED"`. Every occurrence of a non-empty scrub string becomes `***`. |
-| Write | Each file through a temporary file and a rename; `<dir>` is created |
-| Standard output | One line per entry: `<file> <status> <records or ->` |
-| Exit | 0 when the seven trading-host requests answered 200; otherwise 1. A bars status does not change the exit code. |
+| Needs | API keys, config. Without keys: exit 1 and no request |
+| Scrub strings | The API key id and the secret key, passed by `cmd_capture::capture` in that order |
+| `<today>` | The UTC date of the system clock, `chrono::Utc::now().date_naive()`, read once in `cmd_capture::capture` and passed to `capture`. The broker clock is not asked. `<today-Nd>` is `today` minus `N` whole days. Every date is written `YYYY-MM-DD` |
+| Requests | GET only, in this order: `/v2/account`, `/v2/clock`, `/v2/calendar?start=<today-30d>&end=<today>`, `/v2/assets/<first universe symbol>`, `/v2/positions`, `/v2/orders?status=all&direction=desc&limit=50`, `/v2/account/activities/FILL?direction=desc&page_size=50`, then on the data host `/v2/stocks/bars?symbols=<symbol>&timeframe=1Day&start=<today-14d>&end=<today-1d>&adjustment=<a>&feed=<f>&limit=10000&sort=asc` for (`sip`, `raw`), (`sip`, `all`), (`iex`, `raw`), (`iex`, `all`). The first universe symbol is sent verbatim, with no percent-encoding |
+| Retries and pages | Only those of `HttpClient` (6.3): a 429 is sent again four times, a 5xx four times, anything else never. `capture` adds no retry. A `next_page_token` is not followed: eleven requests when none is retried |
+| Files | `account.json`, `clock.json`, `calendar.json`, `asset.json`, `positions.json`, `orders.json`, `activities.json`, `bars_sip_raw.json`, `bars_sip_all.json`, `bars_iex_raw.json`, `bars_iex_all.json`, `MANIFEST.json`. All twelve exist after a capture that returns `Ok`, whatever the status of each request |
+| Status of an entry | From the result of `get_trading` or `get_data`: `Ok` (any 2xx) gives 200; `AlpacaError::Rejected { status, .. }` gives `status`; `RateLimited` gives 429; `Server { status }` gives `status`; every other error gives 0 (no HTTP status was obtained) |
+| File content | Status 200: `redact` of the body. `Rejected` (a status that is not 2xx, 429 or 5xx): `redact` of the reply body. 429, 5xx and 0: an empty file of 0 bytes |
+| File format | A body that parses as JSON is written by `serde_json::to_string_pretty`: two-space indent, no trailing newline, object keys in ascending byte order, numbers re-serialised (`1.50` becomes `1.5`, `1e2` becomes `100.0`), whitespace around the document dropped, escapes re-serialised, non-ASCII text written as UTF-8. A duplicate key keeps its last value. The broker's key order and whitespace are not kept. A body that does not parse as JSON, the empty body included, is kept byte for byte apart from the text scrub |
+| Redaction | Identifier step, JSON bodies only: in `account.json` the value of the top-level `id`; in every file the values of `account_id` and `account_number` at any depth; each becomes the string `"REDACTED"` whatever its JSON type. Tree scrub, JSON bodies only: in every key and every string value each occurrence of a non-empty scrub string becomes `***`, scrub strings applied in list order; the value under `account_id` or `account_number` is not visited. Text scrub, every body: the whole output text passes through the same replacement once more, so a scrub string in a number or across separators is removed. An empty scrub string is ignored |
+| Redaction guarantee | For scrub strings that contain no `*`, the output of `redact` contains no scrub string. Where the text scrub changes text outside a JSON string, the output is not valid JSON; this is accepted (D-65) |
+| Key collision | When two keys of one object are equal after the tree scrub, the value of the key that is later in byte order before scrubbing is kept |
+| `records` | Status 200 only; counted on the body as received, before `redact`. An array: its length. An object in a file whose name starts with `bars_`: the sum of the lengths of the arrays under its `bars` object, a value there that is not an array adding 0, so `{"bars":{}}` gives 0; `null` when `bars` is missing or not an object. An object in any other file: 1. A scalar or a body that is not JSON: `null`. Any other status: `null` |
+| `MANIFEST.json` | Written last. `serde_json::to_string_pretty` of `{"captured_on": "<today>", "entries": [...]}`, then the text scrub. Top-level keys exactly `captured_on` and `entries`. `entries` holds one object per request in request order, with exactly the keys `file`, `records`, `request`, `status`, serialised in that order. `request` is path and query; `status` is a number, 0 when no HTTP status was obtained; `records` is a number or `null`. No trailing newline. The entries `capture` returns are not scrubbed |
+| Write | `<dir>` and its missing parents are created before the first request. Each of the twelve files is written to `<file>.tmp` in `<dir>` and renamed over `<file>`; a failed rename removes the temporary file. On the first directory or file that cannot be written `capture` stops with `DataError::Invalid` whose text names the path: files already written stay, no later request is sent, and later response files and `MANIFEST.json` are neither written nor replaced. A `<dir>` that is a file gives `DataError::Invalid` before any request |
+| Standard output | After `capture` returns `Ok`: one line per entry, `<file> <status> <records or ->`. After an `Err`: no line; the error is logged to standard error and the exit code is 1 |
+| Exit | 0 when the seven trading-host requests have status 200; otherwise 1. An entry whose file name starts with `bars_` does not change the exit code. `records` never changes it |
 
 ### 6.3 Behaviour of existing interfaces that callers can observe
 
@@ -274,7 +297,7 @@ Each row has a requirement sourced to the decision named.
 | 15 | `Book::apply_fill` is replaced by `Book::apply`; `LiveError::FirstOrderExhausted` is removed | D-42, D-59 | R-600, R-601, R-571 |
 | 16 | `check_orders` rejects where it wrapped or panicked | D-41 | R-599 |
 | 17 | The deploy examples set a working directory, `PT_CONFIG` and `PT_SECRETS_FILE` | D-60 | R-593 |
-| 18 | New command `trader capture` | D-51 | R-588 |
+| 18 | New command `trader capture`, with the behaviour of 6.2 | D-51, D-62 to D-77 | R-582 to R-588, R-626 to R-637 |
 | 19 | Six wall-clock tests run at T3, not in CHECK | D-56 | R-622 |
 
 ## 7. Decisions
@@ -311,6 +334,22 @@ Each row has a requirement sourced to the decision named.
 | D-59 | Deleted as redundant: `LiveError::FirstOrderExhausted`, `#![allow(dead_code)]` in `cli.rs`, the private `percent_encode` in `data.rs`, the inline `403 \| 422` matches, the second config load in five `cmd_data` functions, the copy of `open_store` in `cmd_backtest::run`, `Book::apply_fill` | Deleting items used only by tests | `decisions.md` Q2: unreferenced only |
 | D-60 | The cron example changes directory and sets `PT_CONFIG` and `PT_SECRETS_FILE`; the launchd example sets `WorkingDirectory` and `EnvironmentVariables` | Leaving the examples | Installed as written they cannot find the config |
 | D-61 | Property tests use one shared runner with a fixed seed, 256 cases and no failure file | Random seeds | ST-27; CHECK must be deterministic |
+| D-62 | A captured JSON body is normalised: parsed, redacted and written with `serde_json::to_string_pretty`, `preserve_order` off | Keeping the broker's bytes and key order | `decisions.md` Q9 |
+| D-63 | A 429, a 5xx and a request with no reply give an empty file; `pt-alpaca` is not changed | Carrying the body in `AlpacaError::RateLimited` and `AlpacaError::Server` | `decisions.md` Q7 |
+| D-64 | `redact` keeps the signature `(file: &str, body: &str, scrub: &[String])` under an ST-13 exception | Splitting it into `redact` and `redact_account` | `decisions.md` Q8 |
+| D-65 | The serialised output of `redact` and the `MANIFEST.json` text pass through the scrub once more; output that is then not valid JSON is accepted | Pinning that numbers and text across separators are not scrubbed | S1-X15: a key must reach no file, wherever it stands in the body |
+| D-66 | After the tree scrub the value of the key later in byte order wins a key collision; a duplicate input key keeps its last value | Returning an error; numbering the keys | `decisions.md` "Finding rule": unspecified behaviour is pinned as built |
+| D-67 | A body that is not JSON is kept byte for byte apart from the text scrub | Wrapping it in a JSON string | The owner reads what the broker sent |
+| D-68 | `records` follows the rule of 6.2 on the one reply; `next_page_token` is not followed | Following pages; counting after `redact` | R-584 fixes eleven requests; the exit code depends on status only |
+| D-69 | Any 2xx is recorded as status 200; every error other than `Rejected`, `RateLimited` and `Server` is recorded as status 0 | Recording the exact 2xx; one code per error kind | `get_trading` and `get_data` return only the body of a 2xx; the exit rule has one success value |
+| D-70 | The `MANIFEST.json` layout of 6.2 is pinned as built | Compact JSON; a trailing newline | Steps E38 to F20 read the file (R-575 to R-581) |
+| D-71 | `<today>` is the UTC date of the system clock, read once in `cmd_capture::capture` | The broker clock; the New York date | The capture must not depend on a reply it is about to store; one read keeps `captured_on` and both windows on one date |
+| D-72 | The first universe symbol is sent verbatim | Making `pt_alpaca::orders_read::percent_encode` public | `Symbol::new` admits only `A-Z`, `0-9` and `.`, which percent-encoding leaves unchanged |
+| D-73 | `capture` adds no retry of its own | A retry loop around each request | `HttpClient` already retries a 429 and a 5xx (6.3) |
+| D-74 | A write fault is tested with a directory that has the name of the target file; the temporary file is `<file>.tmp` and a failed rename removes it | A fault hook inside `capture` | No test-only code in the library; same pattern as `replace_file` in `crates/ops/src/report.rs` |
+| D-75 | Capture tests of `pt-data` use scratch directories under `std::env::temp_dir()` from `capture_common` | The dev-dependency `tempfile` in `pt-data` | Section 3 limits the steps that change `Cargo.lock`; as built |
+| D-76 | The end-to-end scrub check feeds the fake keys through `reply_next` in a string value, a key and a body that is not JSON, with one reply pending per capture; the cash-seeding test of G31 stays | A mock hook that seeds any account field | `reply_next` answers with any body (R-578) |
+| D-77 | A capture test injects a 5xx with `reject_next(method, path, 5, status)`; the failure case of the binary test uses one 404 | `reply_next` repeated five times with status 500 | R-578 defines one pending reply, not a queue; the binary's client sleeps 15 s over the four retries of a 5xx |
 
 ## 8. Testing
 
@@ -322,7 +361,7 @@ Each row has a requirement sourced to the decision named.
 | D | Integration tests on an in-memory store; the migration test builds a version-5 database from the first five files | `crates/store/tests/` |
 | E | Integration tests against a loopback listener; captured-fixture tests after step E36 | `crates/alpaca/tests/` |
 | F | Integration tests of the mock over loopback | `crates/mock-alpaca/tests/` |
-| G | Integration tests with the mock and a temporary directory | `crates/data/tests/` |
+| G | Integration tests with the mock and a scratch directory under `std::env::temp_dir()` (`capture_common::Scratch`); `redact` is tested as a pure function with literal bodies | `crates/data/tests/` |
 | O | Integration tests with the live fixture (`crates/live/tests/common/mod.rs`): in-memory store, mock, fixed clock; fault sweeps with `reject_nth` and `reply_next` | `crates/live/tests/` |
 | P, Q, V | Integration tests with an in-memory or temporary store; the alerter against a loopback listener | `crates/<name>/tests/` |
 | R | End-to-end tests of the built `trader` binary with a scrubbed environment, a temporary store and the mock | `crates/cli/tests/` |
@@ -335,3 +374,33 @@ Full check:
 | T1 (CHECK) | `README.md` exists; no tracked PDF; `cargo fmt --all --check`; `cargo clippy --workspace --all-targets --locked -- -D warnings`; the strict Clippy pass on `--lib --bins`; `cargo test --workspace --locked`; `cargo build --workspace --locked` |
 | T2 | T1; CHECK at every step commit; `cargo deny check`; `gitleaks detect`; `cargo llvm-cov` with the floor of R-619; `cargo mutants --in-diff` with the rule of R-620 |
 | T3 | `cargo test --workspace --locked -- --ignored`; `cargo mutants --workspace` |
+
+## 9. Gap closure (revision 2026-11-30)
+
+Source: `.devteam/state/gaps/codebase-audit.md` (20 lines of chain `skeleton`), its re-plan and its review. "Kind" is fix (code changes), pin (behaviour as built gets a requirement and a test), spec (wording only) or none.
+
+| # | Logged by | Gap | Kind | Closed by |
+| --- | --- | --- | --- | --- |
+| 1 | G26 | The "no file written by `capture`" sentence of R-583 needs `capture` | spec | Sentence moved to R-582; R-583 covers the pure function |
+| 2 | G26 | Compact or pretty JSON is unspecified | pin | D-62; 6.2 "File format"; R-626 |
+| 3 | G26 | A body that is not JSON and holds no scrub string | pin | D-67; R-627 |
+| 4 | G26 | Pretty output with keys in byte order; the broker's key order is lost | pin | D-62 (`decisions.md` Q9); R-626 |
+| 5 | G26 | Numbers and text across JSON separators are not scrubbed | fix | D-65; 6.2 "Redaction"; R-628, R-631; steps G36, G37 |
+| 6 | G26 | Two keys that collide after scrubbing | pin | D-66; R-629 |
+| 7 | G27 | The mock cannot put a scrub string into a body | fix | D-76; R-630; step G38 after chain `mock-faults` |
+| 8 | G27 | The "file that cannot be written" edge of R-587 has no fault | spec | D-74; R-587; step G34 |
+| 9 | G27 | Tests use `std::env::temp_dir()`; `tempfile` is not a dev-dependency of `pt-data` | pin | D-75; section 3 |
+| 10 | G27 | The eleven-files check of R-587 depends on R-585 | spec | 6.2 "Files"; R-587 names R-585; step G34 comes after G33 |
+| 11 | G27 | G27 built all eleven requests and overlapped G28 and G29 | none | Re-plan 1 of chain `skeleton` (G27 retired; G31, G32) |
+| 12 | G27 | `HttpClient` drops the body of a 429 and of a 5xx | spec | D-63 (`decisions.md` Q7); 6.2 "File content"; R-585, R-632 |
+| 13 | G27 | The universe symbol is not percent-encoded | spec | D-72; R-584 edge row |
+| 14 | G27 | Bar count as the sum of the array lengths under `bars` | pin | D-68; 6.2 "`records`"; R-633 |
+| 15 | G31 | The scrub check can seed a scrub string only through the cash value | fix | D-76; R-630 |
+| 16 | G31 | An error that is not an HTTP status is recorded as status 0 | pin | D-69; R-634 |
+| 17 | G31 | Any 2xx is recorded as 200 | pin | D-69; R-634 |
+| 18 | G32 | The `MANIFEST.json` layout is unspecified | pin | D-70; R-635 |
+| 19 | R67 | The source of `<today>` is unspecified | pin | D-71; R-636 |
+| 20 | R67 | `dispatch` and `cmd_capture` each build the client | none | Section 4, "Behaviours examined and left as they are" |
+| 21 | Re-plan 1 | No step for the bytes of a 429 or 5xx file | spec | D-63; R-632 |
+| 22 | Review | `redact` has two adjacent `&str` parameters (ST-13) | spec | D-64 (`decisions.md` Q8); standards 5.2 |
+| 23 | Revision | "`reply_next` repeated five times" in R-585 and R-588 assumes a queue that R-578 does not state | spec | D-77; R-585, R-588, R-637 |
