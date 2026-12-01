@@ -4,8 +4,13 @@
     "allow": [
       "Bash(bash *devteam*scripts/chains.sh*)",
       "Bash(bash *devteam*scripts/check.sh*)",
+      "Bash(bash *devteam*scripts/ci.sh*)",
       "Bash(bash *devteam*scripts/cleanup.sh*)",
+      "Bash(bash *devteam*scripts/digest.sh*)",
       "Bash(bash *devteam*scripts/land.sh*)",
+      "Bash(bash *devteam*scripts/metrics.sh*)",
+      "Bash(bash *devteam*scripts/pipeline.sh*)",
+      "Bash(bash *devteam*scripts/step.sh*)",
       "Bash(gh run list *)",
       "Bash(gh run view *)",
       "Bash(gh run watch *)",
@@ -37,20 +42,21 @@
       "Bash(git worktree *)"
     ],
     "deny": [
+      "Bash(*.secrets.toml*)",
+      "Bash(*/.env*)",
       "Bash(git -C * push --force *)",
       "Bash(git -C * push -f *)",
       "Bash(git push --force *)",
       "Bash(git push -f *)",
-      "Read(**/.secrets.toml)",
-      "Read(**/*.secrets.toml)",
-      "Read(**/.env)",
-      "Read(**/.env.*)",
-      "Edit(**/.secrets.toml)",
       "Edit(**/*.secrets.toml)",
       "Edit(**/.env)",
       "Edit(**/.env.*)",
-      "Bash(*.secrets.toml*)",
-      "Bash(*/.env*)"
+      "Edit(**/.secrets.toml)",
+      "Read(**/*.secrets.toml)",
+      "Read(**/.env)",
+      "Read(**/.env.*)",
+      "Read(**/.secrets.toml)"
     ]
-  }
+  },
+  "outputStyle": "engineering"
 }
