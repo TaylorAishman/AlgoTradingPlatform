@@ -6,9 +6,12 @@ use chrono::NaiveDate;
 use pt_alpaca::error::AlpacaError;
 use pt_alpaca::http::HttpClient;
 use pt_config::config::Config;
-use serde_json::Value;
+use serde_json::{json, Value};
 
 use crate::error::DataError;
+
+/// The file that lists the captured entries.
+const MANIFEST: &str = "MANIFEST.json";
 
 /// The text that replaces a redacted identifier value.
 const REDACTED: &str = "REDACTED";
@@ -27,7 +30,8 @@ pub struct CaptureEntry {
 }
 
 /// Sends the capture requests, writes each response body after `redact` to its
-/// file under `out_dir` and returns one entry per request, in request order.
+/// file under `out_dir`, then writes `MANIFEST.json`, and returns one entry per
+/// request, in request order.
 ///
 /// A request that fails is recorded with its status and does not stop the
 /// capture; only a file that cannot be written returns an error.
@@ -36,10 +40,41 @@ pub fn capture(
     _cfg: &Config,
     out_dir: &Path,
     scrub: &[String],
-    _today: NaiveDate,
+    today: NaiveDate,
 ) -> Result<Vec<CaptureEntry>, DataError> {
     let account = capture_one(http, out_dir, scrub, "account.json", "/v2/account")?;
-    Ok(vec![account])
+    let entries = vec![account];
+    write_manifest(out_dir, today, &entries)?;
+    Ok(entries)
+}
+
+/// Writes `MANIFEST.json`: the capture date and the entries in order, each
+/// with `file`, `request`, `status` and `records` (`null` when `None`).
+fn write_manifest(
+    out_dir: &Path,
+    today: NaiveDate,
+    entries: &[CaptureEntry],
+) -> Result<(), DataError> {
+    let listed: Vec<serde_json::Value> = entries
+        .iter()
+        .map(|entry| {
+            json!({
+                "file": entry.file,
+                "request": entry.request,
+                "status": entry.status,
+                "records": entry.records,
+            })
+        })
+        .collect();
+    let manifest = json!({
+        "captured_on": today.format("%Y-%m-%d").to_string(),
+        "entries": listed,
+    });
+    let text = serde_json::to_string_pretty(&manifest)
+        .map_err(|e| DataError::Invalid(format!("cannot serialize {MANIFEST}: {e}")))?;
+    let path = out_dir.join(MANIFEST);
+    std::fs::write(&path, text)
+        .map_err(|e| DataError::Invalid(format!("cannot write {}: {e}", path.display())))
 }
 
 /// Sends one GET to the trading host and writes the redacted body to `file`.
