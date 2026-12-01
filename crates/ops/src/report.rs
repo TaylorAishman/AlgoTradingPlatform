@@ -110,6 +110,8 @@ fn status_json(inp: &ReportInputs) -> Result<Value, OpsError> {
     let latest = series.last();
     let feed = inp.cfg.data.feed.as_str();
     let mut positions = Vec::new();
+    // Sum of absolute position values; `None` once a held symbol has no stored raw bar.
+    let mut abs_value = Some(rust_decimal::Decimal::ZERO);
     if let Some(snap) = latest {
         for (symbol, qty) in inp.store.positions_at(Book::Paper, snap.date)? {
             let bars = inp.store.bars_asof(
@@ -121,6 +123,10 @@ fn status_json(inp: &ReportInputs) -> Result<Value, OpsError> {
                 None,
             )?;
             let value = bars.last().map(|b| b.close.notional(qty).0);
+            abs_value = match (abs_value, value) {
+                (Some(sum), Some(v)) => sum.checked_add(v.abs()),
+                _ => None,
+            };
             positions.push(json!({
                 "symbol": symbol.as_str(),
                 "qty": qty,
@@ -128,12 +134,10 @@ fn status_json(inp: &ReportInputs) -> Result<Value, OpsError> {
             }));
         }
     }
-    let gross = latest.and_then(|s| {
-        s.positions_value
-            .abs()
-            .checked_div(s.equity)
-            .and_then(|g| g.to_f64())
-    });
+    let gross = match (latest, abs_value) {
+        (Some(s), Some(sum)) => sum.checked_div(s.equity).and_then(|g| g.to_f64()),
+        _ => None,
+    };
     let last_run = inp.store.runs()?.pop().map(|r| {
         json!({
             "id": r.id,
