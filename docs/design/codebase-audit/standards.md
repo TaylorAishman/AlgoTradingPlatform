@@ -2,6 +2,8 @@
 
 Stage 2 of the design. Built from the reference digest, the standards registry, the code on `main` at `0708e82` and `decisions.md`.
 
+Revision 2026-11-30 (gap closure, `decisions.md` Q7 to Q9): ST-13, precedence row 8 and section 5.2 changed. Code read for the revision: `chain/codebase-audit/skeleton` at `39eeabb`. No standard was added or removed.
+
 ## 1. Languages and domain
 
 | Item | Value |
@@ -47,7 +49,7 @@ Money files (ST-01): `crates/core/src/money.rs`, `crates/core/src/cost.rs`, `cra
 | ST-10 | Library and binary code holds no panicking call. | default style; old architecture section 10 | lint: `clippy::unwrap_used`, `clippy::expect_used`, `clippy::panic`, `clippy::unreachable`, `clippy::todo`, `clippy::unimplemented` denied on `--lib --bins` |
 | ST-11 | A `Result` is never discarded without a stated reason. | default style | review: a diff adds `let _ =` or `.ok();` under `crates/*/src` |
 | ST-12 | An integer cast cannot wrap, truncate or lose the sign. | Clippy `pedantic`; `decisions.md` "Finding rule" (overflow) | lint: `clippy::cast_possible_wrap`, `clippy::cast_possible_truncation`, `clippy::cast_sign_loss` denied on `--lib --bins` |
-| ST-13 | A new public function takes no `bool` parameter and no two adjacent parameters of one primitive type that mean different things. | default style; S1-R55 | review: a diff adds a `pub fn` under `crates/*/src` with a `bool` parameter or two adjacent `u64`, `i64`, `f64`, `&str` or `String` parameters |
+| ST-13 | A new public function takes no `bool` parameter and no two adjacent parameters of one primitive type that mean different things, except the items of section 5.2. | default style; S1-R55 | review: a diff adds a `pub fn` under `crates/*/src` with a `bool` parameter or two adjacent `u64`, `i64`, `f64`, `&str` or `String` parameters, and the function is not listed in section 5.2 |
 | ST-14 | A loop that only maps, filters or folds is written as an iterator chain. | default style | review: a diff adds a `for` loop whose body is one `push`, one `insert` or one `+=` |
 | ST-15 | A new trait, generic helper or shared helper function has two callers or a requirement that names it. | default style | review: a diff adds a `trait`, a generic `fn` or a `pub(crate) fn` |
 | ST-16 | No macro definition and no procedural-macro dependency is added. | default style | review: a diff adds `macro_rules!` or a `proc-macro` crate to a manifest |
@@ -79,8 +81,11 @@ Order: digest and `decisions.md`, then domain standard, then language standard, 
 | 5 | Clippy `pedantic` and `restriction` lints not selected: `cast_precision_loss` (26 findings), `indexing_slicing` (57), `arithmetic_side_effects` (155), `float_cmp` (2), measured on `--lib --bins` at `0708e82` | Default style "Plain over clever": the findings are index and float code that is correct by construction; overflow is covered by requirements R-599, R-600 and the property tests |
 | 6 | ST-14 against accounting loops that update one book in order | Section 5 exceptions |
 | 7 | Old architecture 7.3 "no random-number crate" against `decisions.md` "`proptest` is added as a dev-dependency only" | `decisions.md`; ST-27 keeps runs reproducible |
+| 8 | ST-13 against `pt_data::capture::redact(file: &str, body: &str, scrub: &[String])`, built and reviewed in chain `skeleton` with two adjacent `&str` parameters | `decisions.md` Q8: the signature stays; section 5.2 lists the exception |
 
 ## 5. Exceptions
+
+### 5.1 Local mutation
 
 Local mutation behind a pure interface is allowed in these items only. Each has a measured budget.
 
@@ -90,3 +95,11 @@ Local mutation behind a pure interface is allowed in these items only. Each has 
 | `simulate` and `Book` | `crates/engine/src/simulate.rs`, `crates/engine/src/book.rs` | `crates/engine/tests/backtest_speed.rs`: ten years of forty symbols in under 30 s |
 | `vector_equity` | `crates/vector/src/vector.rs` | Same data set as `simulate` in the cross-check tests |
 | `Store::fold_ledger` | `crates/store/src/trading.rs` | None: one pass over the ledger, not optimised |
+
+### 5.2 Rule exceptions
+
+A rule of section 3 does not apply to these items only. Each cites a decision.
+
+| Rule | Item | File | Decision |
+| --- | --- | --- | --- |
+| ST-13 | `pt_data::capture::redact(file: &str, body: &str, scrub: &[String])` | `crates/data/src/capture.rs` | `decisions.md` Q8: the signature stays as built and reviewed |
