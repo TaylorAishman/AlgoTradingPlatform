@@ -168,10 +168,84 @@ fn reject_first_order_proxy(upstream: &str) -> String {
             up.write_all(&request).expect("forward request");
             let mut reply = Vec::new();
             let _ = up.read_to_end(&mut reply);
-            let _ = client.write_all(&reply);
+            let _ = client.write_all(&close_delimited(&reply));
         }
     });
     format!("http://{addr}")
+}
+
+/// Rewrites an upstream reply so its head says `Connection: close`. The proxy
+/// closes the client connection after every reply; without the header the
+/// client pools the connection and may send its next request into a socket
+/// the proxy has already closed, which fails with a reset.
+fn close_delimited(reply: &[u8]) -> Vec<u8> {
+    let Some(end) = reply.windows(4).position(|w| w == b"\r\n\r\n") else {
+        return reply.to_vec();
+    };
+    let head = String::from_utf8_lossy(&reply[..end]);
+    let mut out = String::new();
+    for line in head
+        .split("\r\n")
+        .filter(|l| !l.to_ascii_lowercase().starts_with("connection:"))
+    {
+        out.push_str(line);
+        out.push_str("\r\n");
+    }
+    out.push_str("Connection: close\r\n\r\n");
+    let mut bytes = out.into_bytes();
+    bytes.extend_from_slice(&reply[end + 4..]);
+    bytes
+}
+
+/// Sends one raw GET through the proxy at `base` and returns the reply head.
+fn raw_get_head(base: &str, path: &str) -> String {
+    let addr = base.trim_start_matches("http://");
+    let mut s = TcpStream::connect(addr).expect("connect proxy");
+    write!(
+        s,
+        "GET {path} HTTP/1.1\r\nHost: {addr}\r\nAPCA-API-KEY-ID: k\r\nAPCA-API-SECRET-KEY: s\r\n\r\n"
+    )
+    .expect("send request");
+    let mut reply = Vec::new();
+    s.read_to_end(&mut reply).expect("read reply");
+    let text = String::from_utf8_lossy(&reply).to_string();
+    text.split("\r\n\r\n")
+        .next()
+        .unwrap_or_default()
+        .to_string()
+}
+
+// Regression: the rejection tests reset intermittently when a forwarded reply
+// left the client free to reuse a connection the proxy then closed.
+#[test]
+fn the_reject_proxy_marks_every_forwarded_reply_connection_close() {
+    let fx = halted_fixture();
+    let proxy = reject_first_order_proxy(&fx.mock.url());
+
+    let head = raw_get_head(&proxy, "/v2/positions");
+
+    assert!(head.starts_with("HTTP/1.1 200"), "head: {head}");
+    let close = head
+        .lines()
+        .filter(|l| l.to_ascii_lowercase().starts_with("connection:"))
+        .collect::<Vec<_>>();
+    assert_eq!(close.len(), 1, "head: {head}");
+    assert!(
+        close[0].to_ascii_lowercase().contains("close"),
+        "head: {head}"
+    );
+}
+
+// Regression: many requests on one client through the proxy, each on a
+// connection the proxy closes, all succeed.
+#[test]
+fn many_requests_through_the_reject_proxy_never_reset() {
+    let fx = halted_fixture();
+    let proxy = loopback_client(&reject_first_order_proxy(&fx.mock.url())).expect("proxy client");
+
+    for i in 0..200 {
+        order_by_client_id(&proxy, SPY_ID).unwrap_or_else(|e| panic!("request {i}: {e:?}"));
+    }
 }
 
 // R-322
