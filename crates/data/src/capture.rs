@@ -1,12 +1,88 @@
 //! Capture of real Alpaca paper responses: redaction of account identifiers and secrets.
 
+use std::path::Path;
+
+use chrono::NaiveDate;
+use pt_alpaca::error::AlpacaError;
+use pt_alpaca::http::HttpClient;
+use pt_config::config::Config;
 use serde_json::Value;
+
+use crate::error::DataError;
 
 /// The text that replaces a redacted identifier value.
 const REDACTED: &str = "REDACTED";
 
 /// The text that replaces each occurrence of a scrub string.
 const SCRUBBED: &str = "***";
+
+/// One stored response: its file, the request path and query, the HTTP status
+/// (0 for a transport failure) and the record count (`None` unless status 200).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CaptureEntry {
+    pub file: String,
+    pub request: String,
+    pub status: u16,
+    pub records: Option<usize>,
+}
+
+/// Sends the capture requests, writes each response body after `redact` to its
+/// file under `out_dir` and returns one entry per request, in request order.
+///
+/// A request that fails is recorded with its status and does not stop the
+/// capture; only a file that cannot be written returns an error.
+pub fn capture(
+    http: &HttpClient,
+    _cfg: &Config,
+    out_dir: &Path,
+    scrub: &[String],
+    _today: NaiveDate,
+) -> Result<Vec<CaptureEntry>, DataError> {
+    let account = capture_one(http, out_dir, scrub, "account.json", "/v2/account")?;
+    Ok(vec![account])
+}
+
+/// Sends one GET to the trading host and writes the redacted body to `file`.
+fn capture_one(
+    http: &HttpClient,
+    out_dir: &Path,
+    scrub: &[String],
+    file: &str,
+    request: &str,
+) -> Result<CaptureEntry, DataError> {
+    let (status, body) = match http.get_trading(request) {
+        Ok(body) => (200, body),
+        Err(AlpacaError::Rejected { status, message }) => (status, message),
+        // `get_trading` returns no body for a 429 or a 5xx.
+        Err(AlpacaError::RateLimited) => (429, String::new()),
+        Err(AlpacaError::Server { status }) => (status, String::new()),
+        // No HTTP reply was received: a transport failure.
+        Err(_) => (0, String::new()),
+    };
+    let records = if status == 200 {
+        count_records(&body)
+    } else {
+        None
+    };
+    let text = redact(file, &body, scrub);
+    let path = out_dir.join(file);
+    std::fs::write(&path, text)
+        .map_err(|e| DataError::Invalid(format!("cannot write {}: {e}", path.display())))?;
+    Ok(CaptureEntry {
+        file: file.to_string(),
+        request: request.to_string(),
+        status,
+        records,
+    })
+}
+
+/// The record count of a 200 body: 1 for a JSON object, otherwise `None`.
+fn count_records(body: &str) -> Option<usize> {
+    match serde_json::from_str::<Value>(body) {
+        Ok(Value::Object(_)) => Some(1),
+        _ => None,
+    }
+}
 
 /// Removes account identifiers and secrets from a response `body` stored as `file`.
 ///
