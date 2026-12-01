@@ -98,3 +98,17 @@ jobs:
         with:
           arguments: -W unmaintained
           command: check licenses advisories bans sources
+
+  # T2: secret scan (GR-20). Scans the full git history with .gitleaks.toml.
+  secrets:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Scan for secrets
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_CONFIG: .gitleaks.toml
