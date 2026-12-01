@@ -67,7 +67,7 @@ jobs:
           tool: cargo-mutants
 
       - name: Mutate the whole workspace
-        run: cargo mutants --no-config --workspace --locked --output mutants-full
+        run: cargo mutants --no-config --workspace --cargo-arg=--locked --output mutants-full
 
       - name: Upload mutation report
         if: always()
