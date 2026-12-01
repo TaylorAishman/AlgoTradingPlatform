@@ -1,14 +1,15 @@
 # devteam project settings. Sourced by bash. Owned by the integrator agent:
 # /devteam:init fills it in; edit it by hand if you disagree.
 
-# The one command that says the project works: lint, type check, tests, build.
-# Run by every agent before committing, by the integrator after each merge and
-# at each step, by land.sh after each landing, and by CI. Fast and deterministic.
+# Tiered checks (the old single CHECK is replaced by CHECK_T0 and CHECK_T1).
+# CHECK_T0: per step; fmt, clippy and tests of the crates owning $DEVTEAM_CHANGED
+#   (plus pt-archtest); whole workspace when a non-crate source file changed.
+# CHECK_T1: per chain tip, merge, landing and CI; fmt, clippy, all tests, build.
+# Fast and deterministic.
 # Always: README.md exists and no PDF is tracked (the repo is public). Once a
 # Cargo.toml exists at the repo root (workspace chain), also: rustfmt, clippy
 # with warnings denied, tests, build (architecture 7.4). The first line puts
 # cargo on PATH for non-interactive shells. No manual swap is needed later.
-CHECK='export PATH="$HOME/.cargo/bin:$PATH"; test -f README.md && ! git ls-files | grep -qi "\.pdf$" && { [ ! -f Cargo.toml ] || { cargo fmt --all --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && cargo build --workspace --locked; }; }'
 
 # 1: push integration/<slug> so CI runs on it. 0: stay local.
 CI_PUSH=1
@@ -48,17 +49,17 @@ STALE_HOURS=24
 # Set if the default branch is not detected from origin/HEAD.
 # DEFAULT_BRANCH=main
 
-CHECK_T0=""
+CHECK_T0='export PATH="$HOME/.cargo/bin:$PATH"; test -f README.md && ! git ls-files | grep -qi "\.pdf$" && { [ ! -f Cargo.toml ] || { cargo fmt --all --check && pk=$(printf "%s\n" "$DEVTEAM_CHANGED" | sed -n "s#^crates/\([^/]*\)/.*#-p pt-\1#p" | sort -u | tr "\n" " ") && if [ -z "$pk" ] || printf "%s\n" "$DEVTEAM_CHANGED" | grep -qvE "^(crates/|docs/|\.devteam/|\.github/|[^/]*\.md$)"; then pk="--workspace"; else pk="$pk -p pt-archtest"; fi && cargo clippy $pk --all-targets --locked -- -D warnings && cargo test $pk --locked; }; }'
 
-CHECK_T1=""
+CHECK_T1='export PATH="$HOME/.cargo/bin:$PATH"; test -f README.md && ! git ls-files | grep -qi "\.pdf$" && { [ ! -f Cargo.toml ] || { cargo fmt --all --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked && cargo build --workspace --locked; }; }'
 
 T0_BUDGET=120
 
 T1_BUDGET=600
 
-CI_GATE=0
+CI_GATE=1
 
-PUSH_DEFAULT=0
+PUSH_DEFAULT=1
 
 REVIEW_MAX=3
 
