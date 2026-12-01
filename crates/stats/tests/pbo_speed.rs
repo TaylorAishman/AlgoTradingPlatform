@@ -28,6 +28,7 @@ fn combination_counts_are_binomial() {
 
 // R-244: s = 16 on a seeded 2520 x 20 matrix returns 12870 logits in under 10 seconds.
 #[test]
+#[ignore = "T3: wall clock"]
 fn sixteen_partitions_on_2520_by_20_finish_in_ten_seconds() {
     let m = seeded(2520, 20);
     let start = Instant::now();

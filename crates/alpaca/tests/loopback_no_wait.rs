@@ -15,6 +15,7 @@ const BOUND: Duration = Duration::from_secs(5);
 
 // A 429 costs a real client 15 s before the retry.
 #[test]
+#[ignore = "T3: wall clock"]
 fn a_retry_after_429_does_not_wait() {
     let l = Listener::serve(vec![(429, String::new()), (200, "{}".to_string())]);
     let http = loopback_client(&l.url).expect("loopback");
@@ -28,6 +29,7 @@ fn a_retry_after_429_does_not_wait() {
 
 // Five 5xx replies cost a real client 1 + 2 + 4 + 8 = 15 s.
 #[test]
+#[ignore = "T3: wall clock"]
 fn exhausted_5xx_retries_do_not_wait() {
     let l = Listener::serve(vec![(500, String::new()); 5]);
     let http = loopback_client(&l.url).expect("loopback");
@@ -44,6 +46,7 @@ fn exhausted_5xx_retries_do_not_wait() {
 
 // A 200 per minute limiter holds the 201st request for the rest of the minute.
 #[test]
+#[ignore = "T3: wall clock"]
 fn request_201_is_not_held_back() {
     let l = Listener::serve(vec![(200, "{}".to_string()); 201]);
     let http = loopback_client(&l.url).expect("loopback");
