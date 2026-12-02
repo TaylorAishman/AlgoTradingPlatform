@@ -156,3 +156,56 @@ Answer: fix `status_json` only.
   - `store-pins`: After `skeleton`, `store-atomic`.
   - `ops-overflow`: After `skeleton`, `ops-alerts`; one source step plus the pin.
 - New IDs start at R-638, D-78, F21, D47 and Q21.
+
+## Revision 2026-12-01 (second): close the gaps of chains risk-overflow to capture
+
+Goal: close the 19 requirement gaps logged by the chains built after the first revision. The architect raised no question. Every candidate is settled by recorded decisions: pins G-01 to G-04, Q11 and D-65.
+
+### Assumptions (stated by the architect, not challenged by the owner)
+
+**AF-03 and the alert path**
+- A held position outside the decision universe is not closed silently. `plan_orders` returns `MissingPrice`, so `rebalance` fails with `run_failed` and writes no decision and no order. This is pin G-03 / R-457, and it is not reopened.
+- R-560 is reworded to "every symbol of the decision universe (configured, snapshotted, tradable) and the risk-free symbol". With several symbols missing, they are sorted, joined by `, `, and reported in one alert.
+- O83 added a fifth `record_alert` call (`no adjusted close ...`).
+  - R-561 gains that `data_not_ready` case.
+  - R-561 gains a scan: no `.record_alert(` in `crates/live/src/rebalance.rs` or `settle.rs`.
+  - Unbuilt steps O84 and O85 are reworded to assert both. Their IDs are kept.
+- New tests-only chain `live-rebalance-pins` (After `skeleton`, `live-rebalance`):
+  - O96: a held, untradable symbol gives an error that is not `DataNotReady`, with no decision row, no order row and no `data_not_ready` alert.
+  - O97: when the raw bar and the adjusted bar are both missing, the raw-bar alert comes alone.
+
+**R-552 and the W11 scan**
+- R-552's check splits into two clauses under the same ID:
+  - (a) Per crate, `src/lib.rs` has no `#![allow(clippy::` and CHECK_T0 passes. Steps C19, G30, H19, J08, K32 and O90 prove this.
+  - (b) The workspace-wide scan, which W11 proves.
+- W11's Files stay as they are. W11's Uses gains the six crate `src/lib.rs` paths.
+- The scan walks every `.rs` file under `crates/<crate>/src` recursively and matches with whitespace removed.
+- Item-level `#[allow]` attributes stay outside the scan.
+- F19 and F20 must not widen the mock's exemption.
+
+**Gaps closed by rewording only**
+- K30: architecture 6.1 gains `Book::apply` as built. Only the `Invalid` variant is pinned, not the message text.
+- C18:
+  - R-594 names the pre-design hash `b16b7b1f...35365`.
+  - A negative limit gives an error that is not `ConfigError::Invalid`.
+- J08: R-599's gross-sum cell takes the inputs as built.
+- G33: R-585's "ten other entries" equal those of a capture of the same mock without the fault. The UTF-8 row cites the R-634 format.
+- G34:
+  - The rename itself is not directly observable; the checks are "no `.tmp` left" and the two `clock.json` faults.
+  - No claim is made on the first capture's cash.
+- G39 is marked tests-only as built.
+- The G29 14-day and 1-day date floors are unreachable once the 30-day floor passes.
+
+**Gaps pinned by new tests-only steps**
+- K33 in `engine-close`, ahead of K32: a zero-quantity fill leaves no position entry for an unheld symbol and leaves a held quantity unchanged.
+- G42 in `capture-pins`: an empty universe, or a `today` within 30 days of `NaiveDate::MIN`, gives `DataError::Invalid`. In both cases no request is made and `out_dir` is not created.
+- G43 in `capture-pins`: with the scrub string `"`, `capture` returns `Ok`, and `MANIFEST.json` contains no `"` and does not parse. The guarantees of R-631 and R-635 hold only when no scrub string occurs in the manifest's layout text, keys or numbers.
+
+**Not reopened**
+- Pin G-03 / R-457.
+- Q11: `Price::notional` stays unchecked.
+- R-146 and R-448: an ineligible symbol closes with its reason recorded and no alert.
+
+**IDs**
+- New IDs start at R-647, D-90, G42, K33 and O96.
+- Reviewed chains get no new step.
