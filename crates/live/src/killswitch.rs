@@ -52,11 +52,10 @@ fn cancel_matching(ctx: &LiveContext, keep_flatten: bool) -> Result<usize, LiveE
         match cancel_order(ctx.http, &broker_id) {
             Ok(()) => cancelled += 1,
             // The stored row is stale: the broker no longer holds it open.
-            // That is a 404, or an order reject from 404 up: the broker's
-            // "not cancelable" (422). The order reject below 404 (403) and
-            // statuses that are not order rejects still stop the call.
-            Err(ref err @ AlpacaError::Rejected { status, .. })
-                if status >= 404 && (status == 404 || err.is_order_reject()) => {}
+            // That is a 404, or the broker's "not cancelable" answer. Every
+            // other error, order rejects included, still stops the call.
+            Err(AlpacaError::Rejected { status: 404, .. }) => {}
+            Err(ref err) if err.is_not_cancelable() => {}
             Err(other) => return Err(other.into()),
         }
     }
