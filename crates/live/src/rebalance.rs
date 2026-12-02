@@ -214,6 +214,7 @@ pub fn rebalance(ctx: &LiveContext, wire_clock: &WireClock) -> Result<RebalanceO
             symbol: o.symbol.clone(),
             side: o.side,
             qty: o.qty,
+            leg: o.leg,
             reference_price: o.reference_price.value(),
         })
         .collect();
@@ -263,6 +264,8 @@ struct PlannedOrder {
     symbol: Symbol,
     side: Side,
     qty: u64,
+    /// 1, or 2 for the open of a position that changes sign.
+    leg: u8,
     reference_price: Decimal,
 }
 
@@ -279,14 +282,14 @@ fn order_rows(
     orders
         .iter()
         .map(|o| {
-            let id = client_order_id(ctx.strategy.id(), signal_date, o.symbol.as_str(), 1);
+            let id = client_order_id(ctx.strategy.id(), signal_date, o.symbol.as_str(), o.leg);
             OrderRow {
                 client_order_id: if dry { format!("dry-{id}") } else { id },
                 decision_id: None,
                 symbol: o.symbol.clone(),
                 side: o.side,
                 qty: o.qty,
-                leg: 1,
+                leg: o.leg,
                 state: if dry {
                     OrderState::DryRun
                 } else {
@@ -353,6 +356,8 @@ fn stored_orders(outputs_json: &str) -> Result<Vec<PlannedOrder>, LiveError> {
                 symbol: symbol(sym)?,
                 side,
                 qty,
+                // The stored leg is not read yet: leg 1, as before.
+                leg: 1,
                 reference_price,
             })
         })
