@@ -112,16 +112,18 @@ pub fn capture(
         .chain(bars_requests)
         .map(|(host, file, request)| capture_one(http, host, out_dir, scrub, file, &request))
         .collect::<Result<Vec<_>, _>>()?;
-    write_manifest(out_dir, today, &entries)?;
+    write_manifest(out_dir, today, &entries, scrub)?;
     Ok(entries)
 }
 
 /// Writes `MANIFEST.json`: the capture date and the entries in order, each
-/// with `file`, `request`, `status` and `records` (`null` when `None`).
+/// with `file`, `request`, `status` and `records` (`null` when `None`). The
+/// pretty-printed text passes through the scrub; `entries` are not changed.
 fn write_manifest(
     out_dir: &Path,
     today: NaiveDate,
     entries: &[CaptureEntry],
+    scrub: &[String],
 ) -> Result<(), DataError> {
     let listed: Vec<serde_json::Value> = entries
         .iter()
@@ -140,6 +142,7 @@ fn write_manifest(
     });
     let text = serde_json::to_string_pretty(&manifest)
         .map_err(|e| DataError::Invalid(format!("cannot serialize {MANIFEST}: {e}")))?;
+    let text = scrub_text(&text, scrub);
     replace_file(&out_dir.join(MANIFEST), &text)
 }
 
