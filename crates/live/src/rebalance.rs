@@ -352,12 +352,16 @@ fn stored_orders(outputs_json: &str) -> Result<Vec<PlannedOrder>, LiveError> {
                 .as_str()
                 .and_then(|p| p.parse::<Decimal>().ok())
                 .ok_or_else(|| bad("reference_price"))?;
+            let leg = match field("leg")?.as_u64() {
+                Some(1) => 1,
+                Some(2) => 2,
+                _ => return Err(bad("leg")),
+            };
             Ok(PlannedOrder {
                 symbol: symbol(sym)?,
                 side,
                 qty,
-                // The stored leg is not read yet: leg 1, as before.
-                leg: 1,
+                leg,
                 reference_price,
             })
         })
