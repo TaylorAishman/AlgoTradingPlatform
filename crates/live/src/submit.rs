@@ -33,14 +33,35 @@ pub struct SubmitReport {
 /// For each order: the gate authorises it, the broker is asked whether it
 /// already holds that client order id, and only if it does not is the order
 /// posted with the permit. An accepted order is marked `Submitted` with the
-/// broker's order id. An intent whose session has passed is abandoned and
-/// alerted instead of sent. A broker rejection marks that order `Rejected`, alerts and carries on. A gate refusal stops the call before anything is sent.
+/// broker's order id. An intent whose session has passed, and any kill-switch
+/// (`pt-flatten-`) intent, is abandoned and alerted instead of sent. A broker rejection marks that order `Rejected`, alerts and carries on. A gate refusal stops the call before anything is sent.
 pub fn submit_planned(ctx: &LiveContext, auth: &AuthContext) -> Result<SubmitReport, LiveError> {
     let mut report = SubmitReport::default();
     // Fetched once, after the first gate check, so no network call precedes it.
     let mut oldest_live: Option<NaiveDate> = None;
     let filled = ctx.store.orders_in_states(&[OrderState::Filled])?;
     for row in ctx.store.orders_in_states(&[OrderState::Intent])? {
+        if row.client_order_id.starts_with("pt-flatten-") {
+            // A kill-switch order is valid only for the positions read when the
+            // owner asked: the daily cycle never sends one (R-563, D-33). The
+            // alert comes first so a crash between the two repeats it.
+            let now = ctx.clock.now_utc();
+            ctx.alerter.alert(
+                ctx.store,
+                Level::Warn,
+                "order_abandoned",
+                &format!(
+                    "order {} abandoned: a kill-switch order is never sent by the daily cycle",
+                    row.client_order_id
+                ),
+                None,
+                now,
+            );
+            ctx.store
+                .set_order_state(&row.client_order_id, OrderState::Abandoned, 0, None, now)?;
+            report.abandoned += 1;
+            continue;
+        }
         if row.leg == 2 && !leg1_filled(&row, &filled) {
             // An opening leg waits for its closing leg to fill (R-292).
             continue;
