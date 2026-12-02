@@ -10,6 +10,8 @@ use chrono::{NaiveTime, TimeZone, Utc};
 use pt_alpaca::activities::{fill_activities, WireFill};
 use pt_alpaca::orders_read::order_by_client_id;
 use pt_core::order_state::OrderState;
+use pt_ops::alert::Level;
+use pt_ops::error::OpsError;
 use pt_store::trading::{Book, FillRow, LedgerEntry, OrderRow};
 use rust_decimal::Decimal;
 
@@ -93,15 +95,13 @@ pub fn settle(ctx: &LiveContext) -> Result<SettleReport, LiveError> {
         {
             // Recorded before the state change: a crash between the two can
             // repeat the alert on the next settle, never lose it.
-            ctx.store.record_alert(
-                "warn",
+            warn(
+                ctx,
                 "incomplete_fill",
                 &format!(
                     "{} order {} ended {state:?} with {} of {} filled",
                     row.symbol, row.client_order_id, filled_qty, row.qty
                 ),
-                false,
-                ctx.clock.now_utc(),
             )?;
         }
         ctx.store.set_order_state(
@@ -159,8 +159,8 @@ fn abandon_legs(ctx: &LiveContext) -> Result<(), LiveError> {
         else {
             continue;
         };
-        ctx.store.record_alert(
-            "warn",
+        warn(
+            ctx,
             "order_abandoned",
             &format!(
                 "{} order {} abandoned: leg 1 {} ended {:?} with {} of {} filled",
@@ -171,8 +171,6 @@ fn abandon_legs(ctx: &LiveContext) -> Result<(), LiveError> {
                 leg1.filled_qty,
                 leg1.qty
             ),
-            false,
-            ctx.clock.now_utc(),
         )?;
         ctx.store.set_order_state(
             &o.client_order_id,
@@ -183,6 +181,23 @@ fn abandon_legs(ctx: &LiveContext) -> Result<(), LiveError> {
         )?;
     }
     Ok(())
+}
+
+/// Logs, posts and stores a settle warning through the alerter. A failed
+/// store write is returned, so the state change it announces does not happen.
+fn warn(ctx: &LiveContext, code: &str, message: &str) -> Result<(), LiveError> {
+    match ctx.alerter.try_alert(
+        ctx.store,
+        Level::Warn,
+        code,
+        message,
+        None,
+        ctx.clock.now_utc(),
+    ) {
+        Ok(_) => Ok(()),
+        Err(OpsError::Store(e)) => Err(LiveError::Store(e)),
+        Err(OpsError::Io(e)) => Err(LiveError::Invalid(format!("alert {code}: {e}"))),
+    }
 }
 
 /// Counts the leg-2 intents whose leg 1 (same decision and symbol) became
