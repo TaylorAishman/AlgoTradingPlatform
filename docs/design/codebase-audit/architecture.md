@@ -10,6 +10,8 @@ Revision 2026-12-01 (second gap closure, `decisions.md` "Revision 2026-12-01 (se
 
 Revision 2026-12-01 (third gap closure, `decisions.md` "Revision 2026-12-01 (third)"): sections 3, 5, 6.1, 6.3, 6.4 and 7 changed; section 12 is new; `decisions.md` Q12 is answered. Code state for the revision: `main` at `d77e104`; `chain/codebase-audit/live-alerts` at `15c3dd2`; `chain/codebase-audit/live-killswitch-intents` at `11c9c7b`; `chain/codebase-audit/shadow-fixes` at `f6b2e70`. The three chains have every step committed and are not reviewed.
 
+Revision 2026-12-01 (fourth gap closure, `decisions.md` "Revision 2026-12-01 (fourth)"): sections 3, 4, 5, 6.3, 6.4, 7 and 8 changed; section 13 is new; `decisions.md` Q13 is answered. Code state for the revision: `main` at `d875c5d`; `chain/codebase-audit/properties-money` at `bbeab1c` (steps V19 and V20); `chain/codebase-audit/engine-close` at `17d2720`; `chain/codebase-audit/capture-pins` at `730eb50`; `chain/codebase-audit/cli-wiring` at `a125b69`. The revision changes no source file.
+
 ## 1. Scope
 
 Every confirmed finding of the source audit (section 4) is fixed or pinned in the crate that owns it. One read-only command, `trader capture`, stores the real Alpaca paper responses so that parsers and `pt-mock-alpaca` are tested against them. Property tests, fault injection, strict lints and T2 and T3 guardrails are added.
@@ -83,6 +85,10 @@ Every confirmed finding of the source audit (section 4) is fixed or pinned in th
 - The landed chains and the chains in flight (`ops-overflow`, `live-rebalance-pins`, `validate-fixes`, `shadow-fixes`, `live-alerts`, `live-killswitch-intents`) get no new step from the third 2026-12-01 revision. The signatures and the behaviour they built do not change.
 - The third 2026-12-01 revision changes six source files: `crates/alpaca/src/error.rs`, `crates/live/src/killswitch.rs`, `crates/live/src/context.rs`, `crates/live/src/rebalance.rs`, `crates/live/src/settle.rs` and `crates/shadow/src/fidelity.rs`. No observable behaviour of 6.3 changes; 6.4 row 11 is narrowed (D-105). `LiveError` and `OpsError` gain no variant and no `From` implementation. `AlpacaError::is_order_reject` does not change.
 - `fidelity` keeps its signature. A store failure inside a replay is returned, not counted (`decisions.md` Q12, D-105); every other replay error stays one mismatch, as step P23 built it.
+- The landed chains and the chains in flight (`properties-money`, `cli-wiring`, `capture-pins`, `engine-close`, `shadow-replay-store`, `live-killswitch-intents`, `alpaca-not-cancelable`) get no new step from the fourth 2026-12-01 revision. The signatures and the behaviour they built do not change.
+- The fourth 2026-12-01 revision changes no source file. Its one new step, R75, is tests only.
+- `target_weights` keeps the order of old 5.10.3: clamp, gross scale, `round6` (`decisions.md` Q13, D-106).
+- `backtest crosscheck`, `validate dsr`, `validate pbo` and `validate benchmark` keep `Store::open` and create no directory (`decisions.md` Q2, D-109).
 - `docs/reference/`, `REVIEW.md`, earlier design documents: not edited. `.devteam/config` and `.github/workflows/`: edited only by the `guardrails` chain.
 
 ## 4. Findings
@@ -162,6 +168,8 @@ Behaviours examined and left as they are:
 | A scrub string that occurs in the layout text, a key or a number of `MANIFEST.json` is replaced there too; with the scrub string `"` the file does not parse and `capture` returns `Ok` | D-65: the scrub wins over valid JSON; pinned by R-649 (D-93) |
 | `check_orders` does not treat an order of quantity 0 as reducing: it gets the `WeightCap` and `Gross` checks | `OrderIntent::new` refuses quantity 0, and no library or binary code builds an `OrderIntent` another way; fails closed; pinned in R-599 (D-99) |
 | `OrderIntent` has public fields, so a caller can build one without the checks of `OrderIntent::new` | Standards precedence row 10: the type is not changed; ST-31 keeps `OrderIntent::new` the only constructor in library and binary code (D-100) |
+| `target_weights` rounds to 6 places after the clamp and the gross scale, so a weight can exceed `max_weight` by at most 0.0000005; it never exceeds `round6(max_weight)` | `decisions.md` Q13: the order of old 5.10.3 stays; the property of R-613 states the bound (D-106) |
+| `backtest crosscheck`, `validate dsr`, `validate pbo` and `validate benchmark` open the store with `Store::open`; with a `run.db_path` whose parent directory is missing they exit 1 with `opening store <db_path>: ...` and create nothing | `decisions.md` Q2: no command changes; `wiring::open_store` would create the directory and an empty database; pinned by R-658 (D-109) |
 
 ## 5. Components
 
@@ -188,7 +196,7 @@ Letters are those of the old design. `Z` is guardrails.
 | P | `pt-shadow` | effectful | Off-ledger orders; atomic sign-off; replay errors; a store failure of a replay returned | `crates/shadow/src/{daily,signoff,fidelity}.rs`, `crates/shadow/tests/` |
 | Q | `pt-ops` | effectful | Gross exposure; `try_alert`; checked position value in `status_json` | `crates/ops/src/{report,alert}.rs`, `crates/ops/tests/` |
 | V | `pt-validate` | effectful | Periods per year; atomic record; all property tests | `crates/validate/src/runner.rs`, `crates/validate/Cargo.toml`, `crates/validate/tests/`, `Cargo.toml`, `Cargo.lock` |
-| R | `pt-cli`, `deploy/` | effectful | `capture` command; wiring; strategy id check; clean-up; deploy examples | `crates/cli/src/`, `crates/cli/tests/`, `deploy/` |
+| R | `pt-cli`, `deploy/` | effectful | `capture` command; wiring; strategy id check; clean-up; deploy examples; the store of the four read-only commands pinned (tests only) | `crates/cli/src/`, `crates/cli/tests/`, `deploy/` |
 | Z | Guardrails | effectful | T0, T2 and T3 mechanisms | `.devteam/config`, `.github/workflows/`, `deny.toml`, `.gitleaks.toml`, `.cargo/mutants.toml`, `crates/archtest/tests/`, crate-root lint attributes, `crates/engine/src/cost.rs`, the four test files of AF-30 |
 
 ## 6. Interfaces
@@ -336,6 +344,8 @@ The decision universe is `DecisionInputs.universe`: every configured universe sy
 | Readiness check of `rebalance` | `DataNotReady` with one `data_not_ready` alert `no bar for <symbols> on <reference date>` when a symbol of the decision universe, a held symbol or the risk-free symbol has no raw bar on the reference date; symbols sorted and joined by `, `; no decision and no order | Yes; the adjusted-close check comes after it (6.4 row 2) |
 | `cancel_open` | A cancel answered 404 or 422 is skipped and not counted, and the call goes on; any other error fails the call with `LiveError::Alpaca` (403, 429 and 500 are tested) | Yes; the 422 is recognised by `AlpacaError::is_not_cancelable` (D-101) |
 | Warnings of `settle` and `rebalance` | The five message texts of R-655 and R-656; `LiveError::Store` when the alert cannot be stored, raised before the state change | Yes; pinned (D-102, D-104) |
+| `target_weights` | The order of old 5.10.3: clamp to `[-max_weight, +max_weight]`, scale to `max_gross`, round to 6 places with midpoints away from zero; so `\|w\| <= round6(max_weight)` | Yes (`decisions.md` Q13, D-106) |
+| `backtest crosscheck`, `validate dsr`, `validate pbo`, `validate benchmark` with a `run.db_path` whose parent directory is missing | Exit 1; nothing on standard output; the last standard-error line is JSON whose `message` starts with `opening store <db_path>`; the directory is not created | Yes; pinned (D-109) |
 | Store schema | Versions 1 to 5; column names; text encodings | Yes; version becomes 6 |
 | Timing | Rate-limit waits 15, 30, 45, 60 s; server-error waits 1, 2, 4, 8 s; first-order waits 1, 2, 4, 8, 16 s; webhook timeout 5 s | Yes |
 | Defaults | Every config default of old 5.3 and fixes 5.2 | Yes |
@@ -369,6 +379,8 @@ Each row has a requirement sourced to the decision named.
 | 20 | `status.json`: a position whose value exceeds `Decimal::MAX` has `value: null` and `gross_exposure` is `null`; `write_status` panicked before | D-78 | R-606 |
 
 The third 2026-12-01 revision adds no row: steps E41, O100 and O104 change no observable behaviour, and step P24 narrows row 11.
+
+The fourth 2026-12-01 revision adds no row: it changes no source file.
 
 Row 10 and the `Gate::authorize` half of row 9 are built by chain `gate-doors`. The `submit_planned` half of row 9 is built by chain `live-killswitch-intents`, which comes after it (D-89).
 
@@ -466,6 +478,10 @@ As built at `81253b7` and pinned (D-79 to D-82). No source change.
 | D-103 | One `pub(crate) fn warn` in `crates/live/src/context.rs` holds the call of `try_alert` and the mapping of D-102; `rebalance.rs` and `settle.rs` call it with the instant they passed before | The two private copies as built by steps O84 and O85 | `decisions.md` Q2: duplicate helpers are removed; ST-15: two callers; steps O84 and O85 each owned one file |
 | D-104 | The message texts of `late_rebalance_skipped`, `asset_missing`, `not_tradable`, `incomplete_fill` and `order_abandoned` for a leg 2 are pinned as built | Asserting only that the posted and the stored message are equal | The owner reads the text at the webhook; `decisions.md` "Finding rule": unspecified behaviour is pinned as built |
 | D-105 | `fidelity` returns `ShadowError::Store(_)` and `ShadowError::Data(DataError::Store(_))` raised by `replay_decision`; every other replay error stays one mismatch (narrows D-48) | Counting every replay error as a mismatch, as step P23 built it | `decisions.md` Q12 and "Finding rule": a swallowed error is a defect; `fidelity` already returns the error of its own store reads; no command reports the cause of a mismatch |
+| D-106 | `target_weights` keeps the order of old 5.10.3 (clamp, gross scale, `round6`); the cap clause of R-613 is `\|w\| <= round6(max_weight)`, compared exactly as decimals | Any change to the order; a float tolerance on the cap | `decisions.md` Q13; section 3: every formula of old 5.10 is unchanged; `round6` is monotone, so a weight clamped to `max_weight` rounds to at most `round6(max_weight)` |
+| D-107 | The sizing property of R-613 draws signals and volatilities that are finite or NaN, `+inf`, `-inf`; a finite, symmetric covariance with a positive diagonal, not forced positive semi-definite; `target_vol`, `max_weight` and `max_gross` in (0, 1]; no ineligible symbol. "A non-finite input" is a non-finite signal or volatility | Non-finite covariance entries in the property; a covariance built positive semi-definite | `target_weights` returns every weight 0 when `u' C u` is not finite and positive, so every clause holds for any such matrix; a positive `target_vol` is what makes `w >= 0` hold outside `shortable` |
+| D-108 | The generators and the runner checks of R-611, R-612 and R-618 are those steps V19 and V20 built: decimals from a mantissa below the smaller of 10^(18 + places) and 2^96 - 1; session lists from a first date 0 to 2999 days after 2010-01-01 and gaps of 1 to 45 days; the errors `CoreError::NonPositivePrice` and `CoreError::NotFinite`; the runner checked through `config()` and through two runners in one process | Decimals up to 10^18 at 12 places; a test that compares two test processes | A `Decimal` holds a 96-bit mantissa; gaps up to 45 days leave months without a session; the seed is a constant of `common/prop.rs` (ST-27) |
+| D-109 | `backtest crosscheck`, `validate dsr`, `validate pbo` and `validate benchmark` keep `Store::open` and create no directory; R-592 covers the config load and the commands that create the store's directory; the four commands and the count of `Store::open(` per file of `crates/cli/src` are pinned as built | Opening their store through `wiring::open_store` | `decisions.md` Q2: no command changes; today they exit 1 on a missing directory, and `open_store` would create it with an empty database; D-59 removed the copy in `backtest run` only |
 
 ## 8. Testing
 
@@ -473,14 +489,14 @@ As built at `81253b7` and pinned (D-79 to D-82). No source change.
 | --- | --- | --- |
 | W, Z | Policy tests in `crates/archtest/tests` over the source tree | Each scan has a self-test with one passing and one failing sample |
 | C, J, K, M, N | Integration tests on pure functions with literal inputs | `crates/<name>/tests/` |
-| A, B, H, I, J, K, L, M, N | Property tests in `crates/validate/tests/prop_*.rs` through `common/prop.rs` | 256 cases, fixed seed |
+| A, B, H, I, J, K, L, M, N | Property tests in `crates/validate/tests/prop_*.rs` through `common/prop.rs` | 256 cases, fixed seed; the generators of R-611 to R-613 are fixed by D-107 and D-108 |
 | D | Integration tests on an in-memory store; the migration test builds a version-5 database from the first five files; a column with no accessor is read through a second `rusqlite::Connection` on a file-backed store (D-86) | `crates/store/tests/` |
 | E | Integration tests against a loopback listener; captured-fixture tests after step E36 | `crates/alpaca/tests/` |
 | F | Integration tests of the mock over loopback; the hook pins send requests with and without the key headers | `crates/mock-alpaca/tests/` |
 | G | Integration tests with the mock and a scratch directory under `std::env::temp_dir()` (`capture_common::Scratch`); `redact` is tested as a pure function with literal bodies | `crates/data/tests/` |
 | O | Integration tests with the live fixture (`crates/live/tests/common/mod.rs`): in-memory store, mock, fixed clock; fault sweeps with `reject_nth` and `reply_next` | `crates/live/tests/` |
 | P, Q, V | Integration tests with an in-memory or temporary store; the alerter against a loopback listener | `crates/<name>/tests/` |
-| R | End-to-end tests of the built `trader` binary with a scrubbed environment, a temporary store and the mock | `crates/cli/tests/` |
+| R | End-to-end tests of the built `trader` binary with a scrubbed environment, a temporary store and the mock; the pin of R-658 uses a config whose `run.db_path` lies under a missing directory | `crates/cli/tests/` |
 
 Full check:
 
@@ -596,3 +612,20 @@ Source: `.devteam/state/gaps/codebase-audit.md` (10 lines of chains `live-alerts
 | 8 | O84 | The mapping from `OpsError` to `LiveError`; the private `warn` helper, copied by step O85 | fix | D-102, D-103; 6.1; R-657; step O104 |
 | 9 | O88 | The scan of R-564 for `mark_off_ledger` has no test | none | Built by step O88 in `crates/live/tests/flatten_off_ledger_atomic.rs` |
 | 10 | O87 | `killswitch.rs` encodes 422 by the order of the statuses | fix | As row 4 |
+
+## 13. Gap closure (fourth revision 2026-12-01)
+
+Source: `.devteam/state/gaps/codebase-audit.md` (10 lines of chains `properties-money`, `engine-close`, `capture-pins` and `cli-wiring`) and `decisions.md`, "Revision 2026-12-01 (fourth)". "Kind" is as in section 9.
+
+| # | Logged by | Gap | Kind | Closed by |
+| --- | --- | --- | --- | --- |
+| 1 | V19 | R-611: a decimal of magnitude 10^18 with 12 places exceeds the 96-bit mantissa of `Decimal` | spec | D-108; R-611 reworded to the built generator |
+| 2 | V19 | R-611: the `Err` variants are not named | spec | D-108; R-611 names `CoreError::NonPositivePrice` and `CoreError::NotFinite`, as built |
+| 3 | V19 | R-618: "failure persistence is off" is not observable; the fixed seed is checked by two runners only | spec | D-108; R-618 reworded to the built test |
+| 4 | K33 | R-647: the two edge rows give no costs and no starting positions | spec | The edge row of R-647 states the built numbers |
+| 5 | G41 | R-637: the status of the `clock.json` entry after five 500 replies | none | R-585, built by step G33 (`crates/data/tests/capture_failed.rs`); R-637 names it |
+| 6 | V20 | R-612: the date distribution is not specified | spec | D-108; R-612 reworded to the built generator |
+| 7 | V20 | R-612: "lies in another calendar month" | spec | R-612: the `trade_date` has another year and month than the `signal_date` |
+| 8 | K32 | R-601: "unchanged" has no new test; the Uses entry `crates/shadow/src/daily.rs` holds no `apply_fill` | spec | R-601 names the five existing test files that pass unedited; the Uses entry is a file the scan reads (step P20 moved it to `Book::apply`); the committed row of K32 is not edited |
+| 9 | R72 | `backtest crosscheck` opens the store with `Store::open`; no scan flags it | pin | D-109; 6.3; R-592 narrowed; R-658; step R75 (also `validate dsr`, `validate pbo`, `validate benchmark`) |
+| 10 | V21 | R-613: the cap clause against the rounding of 5.10.3; "non-finite input" for a covariance | spec | `decisions.md` Q13; D-106, D-107; R-613 reworded; step V21 keeps its row |
