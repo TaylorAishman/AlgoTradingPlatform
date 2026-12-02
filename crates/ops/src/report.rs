@@ -110,7 +110,8 @@ fn status_json(inp: &ReportInputs) -> Result<Value, OpsError> {
     let latest = series.last();
     let feed = inp.cfg.data.feed.as_str();
     let mut positions = Vec::new();
-    // Sum of absolute position values; `None` once a held symbol has no stored raw bar.
+    // Sum of absolute position values; `None` once a held symbol has no stored raw bar or a
+    // position value overflows (D-78).
     let mut abs_value = Some(rust_decimal::Decimal::ZERO);
     if let Some(snap) = latest {
         for (symbol, qty) in inp.store.positions_at(Book::Paper, snap.date)? {
@@ -122,7 +123,12 @@ fn status_json(inp: &ReportInputs) -> Result<Value, OpsError> {
                 snap.date,
                 None,
             )?;
-            let value = bars.last().map(|b| b.close.notional(qty).0);
+            // Checked here so an overflowing position gives `value: null`, not a panic (R-606).
+            let value = bars.last().and_then(|b| {
+                b.close
+                    .value()
+                    .checked_mul(rust_decimal::Decimal::from(qty))
+            });
             abs_value = match (abs_value, value) {
                 (Some(sum), Some(v)) => sum.checked_add(v.abs()),
                 _ => None,
