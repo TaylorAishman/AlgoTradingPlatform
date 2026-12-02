@@ -213,3 +213,47 @@ Goal: close the 19 requirement gaps logged by the chains built after the first r
 **Gap lines logged after this section was written** (two lines of step J08 as rebuilt, 21 lines in all)
 - A zero-quantity order in `check_orders` is pinned as built: it is not reducing, so it gets the `WeightCap` and `Gross` checks. The R-599 edge row states the built test. No new step.
 - `OrderIntent` keeps its public fields. No library or binary code builds one except through `OrderIntent::new`. `standards.md` gains ST-31 with review enforcement and precedence row 10. No new step. Private fields with accessors were not chosen: `standards.md` precedence row 1 leaves existing boundary types as they are.
+
+## Revision 2026-12-01 (third): close the gaps of chains live-alerts, live-killswitch-intents and shadow-fixes
+
+Goal: close the 10 requirement gaps logged by steps O84, O87, O88, P22 and P23 after the second revision. Q12 answered by the owner on 2026-12-01. Code state: `chain/codebase-audit/live-alerts` at `15c3dd2`, `chain/codebase-audit/live-killswitch-intents` at `11c9c7b`, `chain/codebase-audit/shadow-fixes` at `f6b2e70`. Each of the three chains has every step committed; none is reviewed or landed.
+
+### Question
+
+**Q12. Does a store failure inside a replay count as a replay mismatch, or does `fidelity` return it?** (raised by step P23; answered by the owner on 2026-12-01, relayed by the coordinator)
+Answer: `fidelity` returns it (option B).
+- The problem: as built at `f6b2e70`, `fidelity` counts every `Err` of `replay_decision` as one replay mismatch. That includes `ShadowError::Store(_)` and `ShadowError::Data(DataError::Store(_))` from a failed store read inside the replay. No command calls `replay_decision` on its own, so the cause of such a mismatch is reported nowhere. The "Finding rule" above lists a swallowed error as a defect.
+- The fix: `fidelity` returns `ShadowError::Store(_)` and `ShadowError::Data(DataError::Store(_))` of a replay, as it does for its own store reads. Every other replay error stays one mismatch.
+- D-48 is narrowed to the errors that are not a store failure. R-605 gains the clause.
+- One source step, P24, in the new chain `shadow-replay-store`: After `skeleton`, `shadow-fixes`.
+- Not chosen: keeping every replay error as a mismatch (option A).
+
+### Assumptions (stated by the architect, not challenged by the owner)
+
+**Gaps the built tests already close.** Each requirement cell is reworded to the built test. No new step.
+- P22 / R-604: on Unix the built test sees the rename: a hard link to the first `signoff.md` still holds the first verdict after the second write. The failed-rename row is built with a directory named `signoff.md` in the output directory.
+- P23 / R-605: "the risk-free bars deleted from a copy of the store" becomes "a store built without a bar of the risk-free symbol". `bars` is append-only (ST-06).
+- O87 / R-570, status 429: built. `reject_next("POST", "/v2/orders", 10, 429)` outlasts the four retries of the loopback client, which never waits. The edge row states it.
+- O88 / R-564: the scan for `mark_off_ledger` is built, in `crates/live/tests/flatten_off_ledger_atomic.rs`. R-564 keeps its text.
+
+**The cancel of an order the broker no longer holds** (two lines of step O87)
+- `pt-alpaca` gains `AlpacaError::is_not_cancelable`, true exactly for `Rejected` with status 422.
+- `cancel_matching` skips a cancel answered 404 and a cancel for which `is_not_cancelable` is true. It compares no status by order.
+- Behaviour stays as built by step O87: 404 and 422 are skipped and not counted; 403, 429 and 500 fail the call.
+- R-570 keeps its scan, with no carve-out. `is_order_reject` does not change.
+- Two new chains, one per component:
+  - `alpaca-not-cancelable`: After `skeleton`.
+  - `live-cancel-predicate`: After `skeleton`, `live-killswitch-intents`, `alpaca-not-cancelable`.
+- `contract-fixtures` gains `alpaca-not-cancelable` in its After column: its step E40 owns every file under `crates/alpaca/tests/`.
+
+**The warnings of `settle` and `rebalance`** (three lines of step O84)
+- A warning that cannot be stored fails the call with `LiveError::Store(_)`. Pinned as built, the variant only. `LiveError` gains no variant.
+- `OpsError::Io` maps to `LiveError::Invalid("alert <code>: <text>")`, as built. `try_alert` returns no `OpsError::Io` at `15c3dd2`, so the arm has no test.
+- The two private `warn` helpers of `rebalance.rs` and `settle.rs` become one `pub(crate) fn warn` in `crates/live/src/context.rs`. No `From<OpsError> for LiveError` is added.
+- The five message texts that no test pins are pinned as built: `late_rebalance_skipped`, `asset_missing`, `not_tradable`, `incomplete_fill`, `order_abandoned` for a leg 2. The gap line names the first two; the other three have the same gap.
+- New chain `live-warn`: After `skeleton`, `live-alerts`. Three tests-only steps, then the source step.
+
+**Structure of the revision.**
+- The landed chains and the six chains in flight (`ops-overflow`, `live-rebalance-pins`, `validate-fixes`, `shadow-fixes`, `live-alerts`, `live-killswitch-intents`) get no new step and no changed step row.
+- Source changes: `crates/alpaca/src/error.rs` (E41), `crates/live/src/killswitch.rs` (O100), `crates/live/src/context.rs`, `rebalance.rs` and `settle.rs` (O104), `crates/shadow/src/fidelity.rs` (P24). One observable behaviour changes, that of Q12; E41, O100 and O104 change none.
+- New IDs start at R-652, D-101, E41, O100 and P24. Every ID from `O01` to `O99` is a commit subject on `main` or a step of the plan, and a step is done when `[<ID>]` is in the history, so the steps of `pt-live` go on with three digits.
