@@ -40,6 +40,15 @@ pub const SIP_ALL_DATES: [&str; 3] = ["2024-02-14", "2024-02-21", "2024-02-28"];
 /// is filled, which leaves one order, one position and one FILL activity, the
 /// raw and `all` sip bars of `symbol` above, and the feed `iex` denied.
 pub fn capture_mock(symbol: &str) -> MockAlpaca {
+    build_capture_mock(symbol, true)
+}
+
+/// The capture mock without `seed_asset`: the asset request of `symbol` is a 404.
+pub fn capture_mock_without_asset(symbol: &str) -> MockAlpaca {
+    build_capture_mock(symbol, false)
+}
+
+fn build_capture_mock(symbol: &str, with_asset: bool) -> MockAlpaca {
     let mock = MockAlpaca::start();
     mock.seed_account("100000");
     mock.set_clock(
@@ -55,7 +64,9 @@ pub fn capture_mock(symbol: &str) -> MockAlpaca {
         "2024-03-01",
         "2024-03-04",
     ]);
-    mock.seed_asset(symbol, true, true, true);
+    if with_asset {
+        mock.seed_asset(symbol, true, true, true);
+    }
     mock.seed_foreign_order("capture-order", symbol, "buy", 10);
     mock.fill("capture-order", 10, "100.5");
     mock.seed_bars("raw", "sip", bars_of(symbol, &SIP_RAW_DATES));
