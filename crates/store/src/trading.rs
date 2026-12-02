@@ -271,6 +271,21 @@ impl Store {
         Ok(())
     }
 
+    /// Inserts an order, its creation event (`from_state` NULL) and its
+    /// off-ledger flag in one transaction. A repeated `client_order_id` is
+    /// `StoreError::Duplicate` and changes nothing; any other failure writes
+    /// nothing.
+    pub fn insert_order_off_ledger(&self, o: &OrderRow) -> Result<(), StoreError> {
+        let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
+        insert_order_on(&tx, o)?;
+        tx.execute(
+            "UPDATE orders SET off_ledger = 1 WHERE client_order_id = ?1",
+            params![o.client_order_id],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
     /// Moves an order to `to`, checked against the transition table, and
     /// appends an `order_events` row, both in one transaction. A `None`
     /// `broker_order_id` keeps the stored one. An illegal transition is
