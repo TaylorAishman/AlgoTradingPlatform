@@ -1,6 +1,6 @@
 //! Capture of real Alpaca paper responses: redaction of account identifiers and secrets.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use chrono::{Days, NaiveDate};
 use pt_alpaca::error::AlpacaError;
@@ -34,7 +34,9 @@ pub struct CaptureEntry {
 /// request, in request order.
 ///
 /// A request that fails is recorded with its status and does not stop the
-/// capture; only a file that cannot be written returns an error.
+/// capture; only a directory or file that cannot be written returns an error.
+/// `out_dir` and its missing parents are created before the first request, and
+/// each file is written to `<file>.tmp` and renamed over `<file>`.
 pub fn capture(
     http: &HttpClient,
     cfg: &Config,
@@ -86,6 +88,10 @@ pub fn capture(
         ("bars_iex_raw.json", "iex", "raw"),
         ("bars_iex_all.json", "iex", "all"),
     ];
+    // A directory that cannot be created, or an `out_dir` that is a file, stops
+    // the capture before any request is sent.
+    std::fs::create_dir_all(out_dir)
+        .map_err(|e| DataError::Invalid(format!("cannot create {}: {e}", out_dir.display())))?;
     let trading_requests = trading
         .into_iter()
         .map(|(file, request)| (Host::Trading, file, request.to_string()));
@@ -134,9 +140,23 @@ fn write_manifest(
     });
     let text = serde_json::to_string_pretty(&manifest)
         .map_err(|e| DataError::Invalid(format!("cannot serialize {MANIFEST}: {e}")))?;
-    let path = out_dir.join(MANIFEST);
-    std::fs::write(&path, text)
-        .map_err(|e| DataError::Invalid(format!("cannot write {}: {e}", path.display())))
+    replace_file(&out_dir.join(MANIFEST), &text)
+}
+
+/// Writes `text` to `<path>.tmp`, then renames it over `path`. A failed rename
+/// removes the temporary file. The error text names `path`.
+fn replace_file(path: &Path, text: &str) -> Result<(), DataError> {
+    let mut tmp = path.as_os_str().to_owned();
+    tmp.push(".tmp");
+    let tmp = PathBuf::from(tmp);
+    std::fs::write(&tmp, text)
+        .map_err(|e| DataError::Invalid(format!("cannot write {}: {e}", path.display())))?;
+    std::fs::rename(&tmp, path).map_err(|e| {
+        // The rename error is the one reported; a temporary file that cannot be
+        // removed either adds nothing the caller can act on.
+        let _ = std::fs::remove_file(&tmp);
+        DataError::Invalid(format!("cannot write {}: {e}", path.display()))
+    })
 }
 
 /// The Alpaca host a capture request is sent to.
@@ -174,9 +194,7 @@ fn capture_one(
         None
     };
     let text = redact(file, &body, scrub);
-    let path = out_dir.join(file);
-    std::fs::write(&path, text)
-        .map_err(|e| DataError::Invalid(format!("cannot write {}: {e}", path.display())))?;
+    replace_file(&out_dir.join(file), &text)?;
     Ok(CaptureEntry {
         file: file.to_string(),
         request: request.to_string(),
