@@ -1,0 +1,157 @@
+//! Policy test: only `pt-mock-alpaca` keeps a crate-level clippy exemption (R-552 clause b).
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+const MOCK_LIB: &str = "crates/mock-alpaca/src/lib.rs";
+
+/// The attribute prefix, built in pieces so this file never holds it whole.
+fn needle() -> String {
+    ["#!", "[allow(", "clippy", "::"].concat()
+}
+
+fn strip_ws(text: &str) -> String {
+    text.chars().filter(|c| !c.is_whitespace()).collect()
+}
+
+/// Checks `(workspace-relative path, text)` pairs. `Ok` when exactly one file holds the
+/// attribute, it is the mock's `lib.rs`, and it names `clippy::expect_used` only.
+fn check(files: &[(String, String)]) -> Result<(), String> {
+    let needle = needle();
+    let mut holders = Vec::new();
+    for (path, text) in files {
+        let flat = strip_ws(text);
+        let mut rest = flat.as_str();
+        let mut any = false;
+        while let Some(i) = rest.find(&needle) {
+            any = true;
+            let after = &rest[i + needle.len()..];
+            if path == MOCK_LIB && !after.starts_with("expect_used)]") {
+                return Err(format!(
+                    "{path} names a lint other than clippy::expect_used"
+                ));
+            }
+            rest = after;
+        }
+        if any {
+            holders.push(path.clone());
+        }
+    }
+    if holders != [MOCK_LIB.to_string()] {
+        return Err(format!(
+            "attribute found in {holders:?}, want only {MOCK_LIB}"
+        ));
+    }
+    Ok(())
+}
+
+fn collect_rs(dir: &Path, out: &mut Vec<PathBuf>) {
+    for entry in fs::read_dir(dir).unwrap_or_else(|e| panic!("read {}: {e}", dir.display())) {
+        let path = entry.expect("dir entry").path();
+        if path.is_dir() {
+            collect_rs(&path, out);
+        } else if path.extension().and_then(|e| e.to_str()) == Some("rs") {
+            out.push(path);
+        }
+    }
+}
+
+fn workspace_sources() -> Vec<(String, String)> {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("..")
+        .join("..");
+    let mut out = Vec::new();
+    for entry in fs::read_dir(root.join("crates")).expect("crates dir") {
+        let src = entry.expect("dir entry").path().join("src");
+        if !src.is_dir() {
+            continue;
+        }
+        let mut paths = Vec::new();
+        collect_rs(&src, &mut paths);
+        for p in paths {
+            let rel = p
+                .strip_prefix(root.join("crates"))
+                .expect("under crates")
+                .components()
+                .map(|c| c.as_os_str().to_string_lossy().into_owned())
+                .collect::<Vec<_>>()
+                .join("/");
+            let text = fs::read_to_string(&p).unwrap_or_else(|e| panic!("{rel}: {e}"));
+            out.push((format!("crates/{rel}"), text));
+        }
+    }
+    assert!(!out.is_empty(), "no sources found");
+    out
+}
+
+fn mock_sample() -> (String, String) {
+    (
+        MOCK_LIB.to_string(),
+        "#![allow(clippy::expect_used)]\n".to_string(),
+    )
+}
+
+// R-552 (b): the workspace has the attribute only in the mock's lib.rs.
+#[test]
+fn only_the_mock_keeps_a_crate_level_clippy_exemption() {
+    assert_eq!(check(&workspace_sources()), Ok(()));
+}
+
+// R-552 self-test: the mock's single expect_used attribute is accepted.
+#[test]
+fn self_test_accepts_the_mock_attribute() {
+    assert_eq!(check(&[mock_sample()]), Ok(()));
+}
+
+// R-552 self-test: the attribute in crates/risk/src/lib.rs is rejected.
+#[test]
+fn self_test_rejects_the_attribute_in_risk_lib() {
+    let risk = (
+        "crates/risk/src/lib.rs".to_string(),
+        "#![allow(clippy::expect_used)]\n".to_string(),
+    );
+    let err = check(&[mock_sample(), risk]).unwrap_err();
+    assert!(err.contains("crates/risk/src/lib.rs"), "{err}");
+}
+
+// R-552 self-test: `panic` in crates/mock-alpaca/src/routes.rs is rejected.
+#[test]
+fn self_test_rejects_panic_attribute_in_mock_routes() {
+    let routes = (
+        "crates/mock-alpaca/src/routes.rs".to_string(),
+        "#![allow(clippy::panic)]\n".to_string(),
+    );
+    let err = check(&[mock_sample(), routes]).unwrap_err();
+    assert!(err.contains("crates/mock-alpaca/src/routes.rs"), "{err}");
+}
+
+// R-552 self-test: an item-level allow is outside the scan.
+#[test]
+fn self_test_accepts_item_level_allow() {
+    let item = (
+        "crates/risk/src/lib.rs".to_string(),
+        "#[allow(clippy::too_many_arguments)]\nfn f() {}\n".to_string(),
+    );
+    assert_eq!(check(&[mock_sample(), item]), Ok(()));
+}
+
+// R-552 edge row: whitespace inside the attribute does not hide it.
+#[test]
+fn self_test_rejects_attribute_with_inner_whitespace() {
+    let spaced = (
+        "crates/risk/src/lib.rs".to_string(),
+        "# ! [ allow ( clippy :: panic ) ]\n".to_string(),
+    );
+    let err = check(&[mock_sample(), spaced]).unwrap_err();
+    assert!(err.contains("crates/risk/src/lib.rs"), "{err}");
+}
+
+// R-552 (b): the mock's attribute must name no other lint.
+#[test]
+fn self_test_rejects_mock_attribute_naming_another_lint() {
+    let wide = (
+        MOCK_LIB.to_string(),
+        "#![allow(clippy::expect_used, clippy::panic)]\n".to_string(),
+    );
+    assert!(check(&[wide]).is_err());
+}
