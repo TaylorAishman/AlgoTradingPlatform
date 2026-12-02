@@ -1,8 +1,8 @@
 //! Capture of real Alpaca paper responses: redaction of account identifiers and secrets.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
-use chrono::NaiveDate;
+use chrono::{Days, NaiveDate};
 use pt_alpaca::error::AlpacaError;
 use pt_alpaca::http::HttpClient;
 use pt_config::config::Config;
@@ -34,26 +34,96 @@ pub struct CaptureEntry {
 /// request, in request order.
 ///
 /// A request that fails is recorded with its status and does not stop the
-/// capture; only a file that cannot be written returns an error.
+/// capture; only a directory or file that cannot be written returns an error.
+/// `out_dir` and its missing parents are created before the first request, and
+/// each file is written to `<file>.tmp` and renamed over `<file>`.
 pub fn capture(
     http: &HttpClient,
-    _cfg: &Config,
+    cfg: &Config,
     out_dir: &Path,
     scrub: &[String],
     today: NaiveDate,
 ) -> Result<Vec<CaptureEntry>, DataError> {
-    let account = capture_one(http, out_dir, scrub, "account.json", "/v2/account")?;
-    let entries = vec![account];
-    write_manifest(out_dir, today, &entries)?;
+    let Some(first) = cfg.universe.first() else {
+        return Err(DataError::Invalid("universe is empty".to_string()));
+    };
+    let Some(month_ago) = today.checked_sub_days(Days::new(30)) else {
+        return Err(DataError::Invalid(format!(
+            "no date 30 days before {today}"
+        )));
+    };
+    let Some(two_weeks_ago) = today.checked_sub_days(Days::new(14)) else {
+        return Err(DataError::Invalid(format!(
+            "no date 14 days before {today}"
+        )));
+    };
+    let Some(yesterday) = today.checked_sub_days(Days::new(1)) else {
+        return Err(DataError::Invalid(format!("no date 1 day before {today}")));
+    };
+    let calendar = format!(
+        "/v2/calendar?start={}&end={}",
+        month_ago.format("%Y-%m-%d"),
+        today.format("%Y-%m-%d")
+    );
+    // The symbol is sent verbatim, with no percent-encoding.
+    let asset = format!("/v2/assets/{}", first.symbol);
+    let trading: [(&str, &str); 7] = [
+        ("account.json", "/v2/account"),
+        ("clock.json", "/v2/clock"),
+        ("calendar.json", &calendar),
+        ("asset.json", &asset),
+        ("positions.json", "/v2/positions"),
+        (
+            "orders.json",
+            "/v2/orders?status=all&direction=desc&limit=50",
+        ),
+        (
+            "activities.json",
+            "/v2/account/activities/FILL?direction=desc&page_size=50",
+        ),
+    ];
+    let bars: [(&str, &str, &str); 4] = [
+        ("bars_sip_raw.json", "sip", "raw"),
+        ("bars_sip_all.json", "sip", "all"),
+        ("bars_iex_raw.json", "iex", "raw"),
+        ("bars_iex_all.json", "iex", "all"),
+    ];
+    // A directory that cannot be created, or an `out_dir` that is a file, stops
+    // the capture before any request is sent.
+    std::fs::create_dir_all(out_dir)
+        .map_err(|e| DataError::Invalid(format!("cannot create {}: {e}", out_dir.display())))?;
+    let trading_requests = trading
+        .into_iter()
+        .map(|(file, request)| (Host::Trading, file, request.to_string()));
+    let bars_requests = bars.into_iter().map(|(file, feed, adjustment)| {
+        // The symbol is sent verbatim, with no percent-encoding.
+        let request = format!(
+            "/v2/stocks/bars?symbols={}&timeframe=1Day&start={}&end={}\
+             &adjustment={adjustment}&feed={feed}&limit=10000&sort=asc",
+            first.symbol,
+            two_weeks_ago.format("%Y-%m-%d"),
+            yesterday.format("%Y-%m-%d")
+        );
+        (Host::Data, file, request)
+    });
+    // Collecting into a `Result` stops at the first file that cannot be
+    // written, so no request is sent after it.
+    let entries = trading_requests
+        .chain(bars_requests)
+        .map(|(host, file, request)| capture_one(http, host, out_dir, scrub, file, &request))
+        .collect::<Result<Vec<_>, _>>()?;
+    write_manifest(out_dir, today, &entries, scrub)?;
     Ok(entries)
 }
 
 /// Writes `MANIFEST.json`: the capture date and the entries in order, each
-/// with `file`, `request`, `status` and `records` (`null` when `None`).
+/// with `file`, `request`, `status` and `records` (`null` when `None`). The
+/// pretty-printed text passes through the scrub; `entries` are not changed.
 fn write_manifest(
     out_dir: &Path,
     today: NaiveDate,
     entries: &[CaptureEntry],
+    scrub: &[String],
 ) -> Result<(), DataError> {
     let listed: Vec<serde_json::Value> = entries
         .iter()
@@ -72,37 +142,62 @@ fn write_manifest(
     });
     let text = serde_json::to_string_pretty(&manifest)
         .map_err(|e| DataError::Invalid(format!("cannot serialize {MANIFEST}: {e}")))?;
-    let path = out_dir.join(MANIFEST);
-    std::fs::write(&path, text)
-        .map_err(|e| DataError::Invalid(format!("cannot write {}: {e}", path.display())))
+    let text = scrub_text(&text, scrub);
+    replace_file(&out_dir.join(MANIFEST), &text)
 }
 
-/// Sends one GET to the trading host and writes the redacted body to `file`.
+/// Writes `text` to `<path>.tmp`, then renames it over `path`. A failed rename
+/// removes the temporary file. The error text names `path`.
+fn replace_file(path: &Path, text: &str) -> Result<(), DataError> {
+    let mut tmp = path.as_os_str().to_owned();
+    tmp.push(".tmp");
+    let tmp = PathBuf::from(tmp);
+    std::fs::write(&tmp, text)
+        .map_err(|e| DataError::Invalid(format!("cannot write {}: {e}", path.display())))?;
+    std::fs::rename(&tmp, path).map_err(|e| {
+        // The rename error is the one reported; a temporary file that cannot be
+        // removed either adds nothing the caller can act on.
+        let _ = std::fs::remove_file(&tmp);
+        DataError::Invalid(format!("cannot write {}: {e}", path.display()))
+    })
+}
+
+/// The Alpaca host a capture request is sent to.
+#[derive(Debug, Clone, Copy)]
+enum Host {
+    Trading,
+    Data,
+}
+
+/// Sends one GET to `host` and writes the redacted body to `file`.
 fn capture_one(
     http: &HttpClient,
+    host: Host,
     out_dir: &Path,
     scrub: &[String],
     file: &str,
     request: &str,
 ) -> Result<CaptureEntry, DataError> {
-    let (status, body) = match http.get_trading(request) {
+    let result = match host {
+        Host::Trading => http.get_trading(request),
+        Host::Data => http.get_data(request),
+    };
+    let (status, body) = match result {
         Ok(body) => (200, body),
         Err(AlpacaError::Rejected { status, message }) => (status, message),
-        // `get_trading` returns no body for a 429 or a 5xx.
+        // `get_trading` and `get_data` return no body for a 429 or a 5xx.
         Err(AlpacaError::RateLimited) => (429, String::new()),
         Err(AlpacaError::Server { status }) => (status, String::new()),
         // No HTTP reply was received: a transport failure.
         Err(_) => (0, String::new()),
     };
     let records = if status == 200 {
-        count_records(&body)
+        count_records(file, &body)
     } else {
         None
     };
     let text = redact(file, &body, scrub);
-    let path = out_dir.join(file);
-    std::fs::write(&path, text)
-        .map_err(|e| DataError::Invalid(format!("cannot write {}: {e}", path.display())))?;
+    replace_file(&out_dir.join(file), &text)?;
     Ok(CaptureEntry {
         file: file.to_string(),
         request: request.to_string(),
@@ -111,12 +206,32 @@ fn capture_one(
     })
 }
 
-/// The record count of a 200 body: 1 for a JSON object, otherwise `None`.
-fn count_records(body: &str) -> Option<usize> {
+/// The record count of a 200 body: the length of a JSON array; for a JSON
+/// object in a `bars_` file the number of bars under `bars`, 1 for a JSON
+/// object in any other file; otherwise `None`. A `next_page_token` is not
+/// followed: only the bars of this one reply are counted.
+fn count_records(file: &str, body: &str) -> Option<usize> {
     match serde_json::from_str::<Value>(body) {
+        Ok(Value::Array(items)) => Some(items.len()),
+        Ok(Value::Object(map)) if file.starts_with("bars_") => count_bars(&map),
         Ok(Value::Object(_)) => Some(1),
         _ => None,
     }
+}
+
+/// The sum of the lengths of the arrays under the `bars` object of a bars
+/// reply; a value there that is not an array adds 0. `None` when `bars` is
+/// missing or not an object.
+fn count_bars(reply: &serde_json::Map<String, Value>) -> Option<usize> {
+    let Some(Value::Object(by_symbol)) = reply.get("bars") else {
+        return None;
+    };
+    let total = by_symbol
+        .values()
+        .filter_map(Value::as_array)
+        .map(Vec::len)
+        .sum();
+    Some(total)
 }
 
 /// Removes account identifiers and secrets from a response `body` stored as `file`.
