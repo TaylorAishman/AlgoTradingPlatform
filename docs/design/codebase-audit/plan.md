@@ -66,6 +66,23 @@ Revision 2026-12-01 (third gap closure, `decisions.md` "Revision 2026-12-01 (thi
 | `guardrails.md` | Unchanged: the revision adds no rule with `lint` or `archtest` enforcement, no non-functional requirement and no `CLAUDE.md` invariant |
 | `decisions.md` Q12 | Answered: option B. Step P24 builds it (D-105) |
 
+Revision 2026-12-01 (fourth gap closure, `decisions.md` "Revision 2026-12-01 (fourth)"): builds the revised `requirements.md` (R-592, R-601, R-611 to R-613, R-618, R-637, R-658). Code state: `main` at `d875c5d`, `chain/codebase-audit/properties-money` at `bbeab1c`, `chain/codebase-audit/engine-close` at `17d2720`, `chain/codebase-audit/capture-pins` at `730eb50`, `chain/codebase-audit/cli-wiring` at `a125b69`.
+
+| Item | Value |
+| --- | --- |
+| Unchanged | The landed chains and the seven chains in flight (`properties-money`, `cli-wiring`, `capture-pins`, `engine-close`, `shadow-replay-store`, `live-killswitch-intents`, `alpaca-not-cancelable`): no new step, every row of a committed step keeps its text |
+| Reworded requirement cells with no step | R-592, R-601, R-611, R-612, R-618, R-637 and the edge row of R-647: each states what the built tests of R72, K32, V19, V20, G41 and K33 assert |
+| Reworded requirement cell, step not built | R-613 (`decisions.md` Q13, D-106, D-107): step V21 builds it |
+| Reworded, same ID, not built | V21: its Uses gains `crates/core/src/money.rs#round6`; Step, Reqs, Files, Refs and Proof keep their text |
+| Gap lines closed by a built test, no step | The `clock.json` status of the first case of R-637: R-585, step G33, `crates/data/tests/capture_failed.rs` |
+| New steps | R75, tests only |
+| New chains | `cli-store-pins` |
+| Changed After | none |
+| Source change | None |
+| Planned size | R75 about 110 changed lines |
+| `guardrails.md` | Unchanged: the revision adds no rule with `lint` or `archtest` enforcement, no non-functional requirement and no `CLAUDE.md` invariant |
+| `decisions.md` Q13 | Answered: option A. No step changes `crates/portfolio`; step V21 asserts the corrected cap clause |
+
 Rules for every step:
 
 - A path ending in `/` means any file under it.
@@ -99,6 +116,9 @@ Rules for every step:
 - Split requirements. R-653: the scan and the case without an open order O100; the five status cases O87 (built, `crates/live/tests/reject_classification.rs`); the already-filled order `crates/live/tests/cancel_open.rs` (old 321).
 - Split requirements. R-605: every clause but the store failure P23 (in flight, `crates/shadow/tests/fidelity_unreplayable.rs`); the store-failure clause and the E and P cells of its edge row P24.
 - Until chain `shadow-replay-store` has landed, `fidelity` counts a store failure inside a replay as one mismatch, as step P23 built it. Step P24 edits no test of step P23; they pass unedited.
+- Step V21 asserts the cap clause of R-613 as written there: the absolute value of every weight is at most `round6(max_weight)`, compared as decimals with no tolerance (`decisions.md` Q13, D-106). It draws the inputs of R-613 (D-107) and edits no file under `crates/portfolio`. A case that fails is reported with its inputs; neither the property nor `target_weights` is bent to pass.
+- The reworded cells of R-592, R-601, R-611, R-612, R-618, R-637 and the edge row of R-647 state what committed tests assert. Steps V19, V20, K32, K33, G41 and R72 are not rebuilt and their tests are not edited.
+- Step R75 pins behaviour as built at `a125b69`. A pin that fails is reported with the line of `crates/cli/src` that differs from D-109; neither the test nor the source is bent to pass. It builds its config in its own file; `crates/cli/tests/common/` and `crates/cli/tests/source_scan.rs` are read, not edited.
 
 ## Chains
 
@@ -141,6 +161,7 @@ Rules for every step:
 | properties-money | Property tests cover rounding, the calendar, sizing and the pre-trade checks | skeleton, risk-overflow |
 | properties-system | Property tests cover engine against vector, statistics, the strategy and the gate | skeleton, properties-money, engine-close, gate-doors |
 | cli-wiring | The CLI uses the configured request limit, checks `strategy.id` and holds no duplicate code | skeleton, config-rate |
+| cli-store-pins | The four read-only commands that open the store without creating its directory are pinned | skeleton, cli-wiring |
 | data-hygiene | `pt-data` has no `expect` | skeleton |
 | strategy-cast | `pt-strategy` has no truncating cast | skeleton |
 | policy-close | Only the mock keeps a lint exemption and every HTTP agent has a timeout | skeleton, config-rate, data-hygiene, engine-close, risk-overflow, live-hygiene, strategy-cast, alpaca-timeout |
@@ -247,7 +268,7 @@ Rules for every step:
 | V18 | validate-fixes | Record the run and its trial with `save_backtest_and_register` | R-609 | `crates/validate/src/runner.rs`, `crates/validate/tests/record_atomic.rs` | `crates/store/src/ops.rs#save_backtest_and_register`, `crates/validate/tests/run_and_record.rs` | - | `cargo test -p pt-validate --test record_atomic --test run_and_record --test run_capital` |
 | V19 | properties-money | Add the fixed-seed property runner with the `pt-core` properties | R-618, R-611 | `Cargo.toml`, `Cargo.lock`, `crates/validate/Cargo.toml`, `crates/validate/tests/common/mod.rs`, `crates/validate/tests/common/prop.rs`, `crates/validate/tests/prop_core.rs` | `crates/core/src/money.rs#round6`, `crates/archtest/tests/licences.rs` | `docs/reference/digest/cards/architecture.md` | `cargo test -p pt-validate --test prop_core && cargo test -p pt-archtest` |
 | V20 | properties-money | Add the calendar and schedule properties | R-612 | `crates/validate/tests/prop_calendar.rs` | `crates/calendar/src/schedule.rs#monthly_schedule`, `crates/validate/tests/common/prop.rs` | - | `cargo test -p pt-validate --test prop_calendar` |
-| V21 | properties-money | Add the sizing and order-plan properties | R-613 | `Cargo.lock`, `crates/validate/Cargo.toml`, `crates/validate/tests/prop_sizing.rs` | `crates/portfolio/src/weights.rs#target_weights`, `crates/portfolio/src/orders.rs#plan_orders` | `docs/reference/digest/cards/portfolio-risk.md` | `cargo test -p pt-validate --test prop_sizing` |
+| V21 | properties-money | Add the sizing and order-plan properties | R-613 | `Cargo.lock`, `crates/validate/Cargo.toml`, `crates/validate/tests/prop_sizing.rs` | `crates/portfolio/src/weights.rs#target_weights`, `crates/portfolio/src/orders.rs#plan_orders`, `crates/core/src/money.rs#round6` | `docs/reference/digest/cards/portfolio-risk.md` | `cargo test -p pt-validate --test prop_sizing` |
 | V22 | properties-money | Add the pre-trade check properties | R-614 | `Cargo.lock`, `crates/validate/Cargo.toml`, `crates/validate/tests/prop_risk.rs` | `crates/risk/src/pretrade.rs#check_orders` | `docs/reference/digest/cards/portfolio-risk.md` | `cargo test -p pt-validate --test prop_risk` |
 | V23 | properties-system | Add the engine against vector property | R-615 | `crates/validate/tests/prop_engine_vector.rs` | `crates/engine/src/simulate.rs#simulate`, `crates/vector/src/vector.rs#vector_equity`, `crates/core/src/view.rs#MemoryView` | `docs/reference/digest/cards/costs-execution.md` | `cargo test -p pt-validate --test prop_engine_vector` |
 | V24 | properties-system | Add the statistics properties | R-616 | `crates/validate/tests/prop_stats.rs` | `crates/stats/src/normal.rs#norm_inv_cdf`, `crates/stats/src/pbo.rs#pbo_cscv`, `crates/stats/src/perf.rs#max_drawdown` | `docs/reference/digest/cards/backtest-methodology.md` | `cargo test -p pt-validate --test prop_stats` |
@@ -258,6 +279,7 @@ Rules for every step:
 | R71 | cli-wiring | Delete the `dead_code` exemption of `cli.rs` | R-591 | `crates/cli/src/cli.rs`, `crates/cli/tests/source_scan.rs` | - | - | `cargo test -p pt-cli --test source_scan` |
 | R72 | cli-wiring | Load the config once per command and open the store through `open_store` | R-592 | `crates/cli/src/cmd_data.rs`, `crates/cli/src/cmd_backtest.rs`, `crates/cli/tests/source_scan.rs` | `crates/cli/src/wiring.rs#open_store` | - | `cargo test -p pt-cli --test source_scan --test backtest_run --test data_check` |
 | R73 | cli-wiring | Name the working directory, config path and secrets path in the deploy examples | R-593 | `deploy/cron.example`, `deploy/launchd/com.paper-trader.run.plist.example`, `crates/cli/tests/deploy_files.rs` | - | `docs/reference/digest/cards/owner-scope.md` | `cargo test -p pt-cli --test deploy_files` |
+| R75 | cli-store-pins | Pin that the four read-only commands create no store directory (tests only). Tests assert the whole acceptance check of R-658: `backtest crosscheck`, `validate dsr`, `validate pbo` and `validate benchmark` with the missing-directory config, each with exit 1, an empty standard output, the last standard-error line and the directory still missing; `validate dsr` run twice; the count of `Store::open(` per file of `crates/cli/src` | R-658 | `crates/cli/tests/store_readonly.rs` | `crates/cli/tests/common/offline.rs#run`, `crates/cli/tests/common/offline.rs#Env`, `crates/cli/src/wiring.rs#open_store`, `crates/cli/src/cmd_backtest.rs`, `crates/cli/src/cmd_validate.rs`, `crates/cli/src/cmd_config.rs` | - | `cargo test -p pt-cli --test store_readonly` |
 | G30 | data-hygiene | Build the date bounds of `symbols_without_bars` without `expect` | R-552 | `crates/data/src/quality.rs`, `crates/data/src/lib.rs` | `crates/data/tests/no_bars.rs` | - | `cargo test -p pt-data --test no_bars` |
 | H19 | strategy-cast | Raise the decay to its power without a truncating cast | R-552 | `crates/strategy/src/vol.rs`, `crates/strategy/src/lib.rs` | `crates/strategy/tests/ewma_weights.rs`, `crates/strategy/tests/ewma_vol.rs` | - | `cargo test -p pt-strategy --test ewma_weights --test ewma_vol --test ewma_cov` |
 | W11 | policy-close | Scan that only the mock keeps a crate-level lint exemption. Tests assert clause (b) of R-552: every `.rs` file below each `crates/<crate>/src` is read with whitespace removed; the four self-test samples and the whitespace sample of the edge row. Clause (a) is proven by C19, G30, H19, J08, K32 and O90 | R-552 | `crates/archtest/tests/lint_exemptions.rs` | `crates/mock-alpaca/src/lib.rs`, `crates/config/src/lib.rs`, `crates/data/src/lib.rs`, `crates/engine/src/lib.rs`, `crates/risk/src/lib.rs`, `crates/live/src/lib.rs`, `crates/strategy/src/lib.rs` | - | `cargo test -p pt-archtest --test lint_exemptions` |
@@ -271,11 +293,11 @@ Wave | Chains that can run together
 2 | skeleton (4)
 3 | mock-faults (2), redact (2), alpaca-timeout (2), alpaca-not-cancelable (1), gate-doors (2), store-atomic (3), ops-alerts (2), risk-overflow (1), engine-book (2), stats-pbo (1), config-rate (2), live-rebalance (4), live-hygiene (3), data-hygiene (1), strategy-cast (1)
 4 | mock-pins (4), capture (6), store-pins (2), ops-overflow (2), shadow-fixes (4), live-rebalance-pins (2), live-alerts (3), live-killswitch-intents (3), validate-fixes (2), properties-money (4), cli-wiring (5)
-5 | capture-pins (5), cli-capture (2), shadow-replay-store (1), engine-close (2), live-warn (4), live-cancel-predicate (1), live-faults (5)
+5 | capture-pins (5), cli-capture (2), shadow-replay-store (1), engine-close (2), live-warn (4), live-cancel-predicate (1), live-faults (5), cli-store-pins (1)
 6 | owner-capture (1), properties-system (4), policy-close (2)
 7 | contract-fixtures (3), contract-mock (2)
 
-40 chains, 113 steps. Widest wave: 15 chains. Longest chain: 11 steps.
+41 chains, 114 steps. Widest wave: 15 chains. Longest chain: 11 steps.
 
 ## Open questions
 
