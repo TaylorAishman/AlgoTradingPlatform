@@ -52,9 +52,11 @@ fn cancel_matching(ctx: &LiveContext, keep_flatten: bool) -> Result<usize, LiveE
         match cancel_order(ctx.http, &broker_id) {
             Ok(()) => cancelled += 1,
             // The stored row is stale: the broker no longer holds it open.
-            Err(AlpacaError::Rejected {
-                status: 404 | 422, ..
-            }) => {}
+            // That is a 404, or an order reject from 404 up: the broker's
+            // "not cancelable" (422). The order reject below 404 (403) and
+            // statuses that are not order rejects still stop the call.
+            Err(ref err @ AlpacaError::Rejected { status, .. })
+                if status >= 404 && (status == 404 || err.is_order_reject()) => {}
             Err(other) => return Err(other.into()),
         }
     }
@@ -193,7 +195,7 @@ pub fn flatten(ctx: &LiveContext) -> Result<FlattenReport, LiveError> {
         if stored.is_none() {
             let symbol = Symbol::new(&p.symbol)
                 .map_err(|e| LiveError::Invalid(format!("position symbol: {e}")))?;
-            ctx.store.insert_order(&OrderRow {
+            let row = OrderRow {
                 client_order_id: order.client_order_id.clone(),
                 decision_id: None,
                 symbol,
@@ -205,11 +207,14 @@ pub fn flatten(ctx: &LiveContext) -> Result<FlattenReport, LiveError> {
                 filled_qty: 0,
                 reference_price: Decimal::ZERO,
                 trade_date: today,
-            })?;
+            };
             // Before the opening balance exists the paper book does not hold
-            // this position, so its closing fill must stay off the ledger.
+            // this position, so its closing fill must stay off the ledger. The
+            // row is stored off-ledger in one transaction (R-564).
             if ctx.store.ledger(Book::Paper)?.is_empty() {
-                ctx.store.mark_off_ledger(&order.client_order_id)?;
+                ctx.store.insert_order_off_ledger(&row)?;
+            } else {
+                ctx.store.insert_order(&row)?;
             }
         }
         if let Some(held) = order_by_client_id(ctx.http, &order.client_order_id)? {
@@ -225,7 +230,12 @@ pub fn flatten(ctx: &LiveContext) -> Result<FlattenReport, LiveError> {
         }
         let wire = match submit_order(ctx.http, permit, &order) {
             Ok(wire) => wire,
-            Err(AlpacaError::Rejected { status, message }) if matches!(status, 403 | 422) => {
+            Err(
+                ref err @ AlpacaError::Rejected {
+                    status,
+                    ref message,
+                },
+            ) if err.is_order_reject() => {
                 // The broker refused this one: record it and close the rest.
                 // Any other status (401, 429, 5xx) is not a refusal of the order
                 // and falls through to stop the call (R-489).
