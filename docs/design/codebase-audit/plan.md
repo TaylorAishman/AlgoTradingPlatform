@@ -83,6 +83,21 @@ Revision 2026-12-01 (fourth gap closure, `decisions.md` "Revision 2026-12-01 (fo
 | `guardrails.md` | Unchanged: the revision adds no rule with `lint` or `archtest` enforcement, no non-functional requirement and no `CLAUDE.md` invariant |
 | `decisions.md` Q13 | Answered: option A. No step changes `crates/portfolio`; step V21 asserts the corrected cap clause |
 
+Revision 2026-12-02 (owner decision, `decisions.md` "Revision 2026-12-02"): builds the revised `requirements.md` (R-614, R-659). Code state: `main` at `7eb7f46`, `chain/codebase-audit/properties-money` at `0227d38` (steps V19, V20 and V21 committed; V22 not built).
+
+| Item | Value |
+| --- | --- |
+| Unchanged | The landed chains and the chains in flight: no new step, every row of a committed step keeps its text. Steps V19, V20 and V21 of `properties-money` are committed and keep their rows |
+| Reworded requirement cell, step not built | R-614 (D-111, D-112): step V22 builds it. The row of V22 keeps its text |
+| New steps | J09 |
+| New chains | `risk-rejected-order` |
+| Changed After | `properties-money` (adds `risk-rejected-order`: clause (c) of R-614 holds only after step J09) |
+| Source change | `crates/risk/src/pretrade.rs` in J09. One observable behaviour changes: Arch 6.4 row 21 (D-110) |
+| Planned size | J09 about 150 changed lines, about 30 of them in `crates/risk/src/pretrade.rs` |
+| `guardrails.md` | Unchanged: the revision adds no rule with `lint` or `archtest` enforcement, no non-functional requirement and no `CLAUDE.md` invariant |
+| `decisions.md` Q14 | Answered: `rejected` in input order. Step J09 builds it |
+| `decisions.md` Q15 | Open (see Open questions). Chain `risk-rejected-order` does not depend on the answer. R-614 as written holds under both options |
+
 Rules for every step:
 
 - A path ending in `/` means any file under it.
@@ -119,6 +134,10 @@ Rules for every step:
 - Step V21 asserts the cap clause of R-613 as written there: the absolute value of every weight is at most `round6(max_weight)`, compared as decimals with no tolerance (`decisions.md` Q13, D-106). It draws the inputs of R-613 (D-107) and edits no file under `crates/portfolio`. A case that fails is reported with its inputs; neither the property nor `target_weights` is bent to pass.
 - The reworded cells of R-592, R-601, R-611, R-612, R-618, R-637 and the edge row of R-647 state what committed tests assert. Steps V19, V20, K32, K33, G41 and R72 are not rebuilt and their tests are not edited.
 - Step R75 pins behaviour as built at `a125b69`. A pin that fails is reported with the line of `crates/cli/src` that differs from D-109; neither the test nor the source is bent to pass. It builds its config in its own file; `crates/cli/tests/common/` and `crates/cli/tests/source_scan.rs` are read, not edited.
+- Step J09 changes the listing order of `rejected` and nothing else: `approved`, the set of rejected orders and the reason of each are as before (R-659, `decisions.md` Q14). Every existing test under `crates/risk/tests` passes unedited; a test of an earlier step that fails after J09 is reported with the source line, and the test is not edited. The doc comment of `check_orders` states the listing order. J09 changes no file outside `crates/risk`.
+- Step J09 does not change which order is approved in the case of Arch AF-33 (`decisions.md` Q15, open).
+- Step V22 is built only on a branch from which the commit `[J09]` is reachable. Chain `properties-money` was started before chain `risk-rejected-order` existed; before J09, clause (c) of R-614 fails as built.
+- Step V22 asserts clauses (a) to (f) of R-614 as written there, with the inputs of D-111 and the exclusion of clause (f) (D-112). A case that fails is reported with its inputs; neither the property nor `check_orders` is bent to pass. It edits no file under `crates/risk`.
 
 ## Chains
 
@@ -143,6 +162,7 @@ Rules for every step:
 | ops-alerts | `try_alert` reports store failures and `gross_exposure` is gross | skeleton |
 | ops-overflow | `status.json` reports `null` where a position value or their sum overflows | skeleton, ops-alerts |
 | risk-overflow | `check_orders` rejects where it wrapped or panicked | skeleton |
+| risk-rejected-order | `check_orders` lists the rejected orders in input order | skeleton, risk-overflow |
 | engine-book | `Book::apply` exists and `simulate` uses it | skeleton |
 | shadow-fixes | The shadow day skips off-ledger orders, the sign-off file is atomic and replay errors count as mismatches | skeleton, engine-book |
 | shadow-replay-store | `fidelity` returns a store failure of a replay where it counted a mismatch | skeleton, shadow-fixes |
@@ -158,7 +178,7 @@ Rules for every step:
 | live-hygiene | `pt-live` has no dead variant and no truncating cast | skeleton |
 | live-faults | Repeat runs, failed requests and hostile responses leave the books right | skeleton, mock-faults, live-alerts, live-killswitch-intents |
 | validate-fixes | Backtest metrics follow `stats.periods_per_year` and a run is recorded in one transaction | skeleton, store-atomic |
-| properties-money | Property tests cover rounding, the calendar, sizing and the pre-trade checks | skeleton, risk-overflow |
+| properties-money | Property tests cover rounding, the calendar, sizing and the pre-trade checks | skeleton, risk-overflow, risk-rejected-order |
 | properties-system | Property tests cover engine against vector, statistics, the strategy and the gate | skeleton, properties-money, engine-close, gate-doors |
 | cli-wiring | The CLI uses the configured request limit, checks `strategy.id` and holds no duplicate code | skeleton, config-rate |
 | cli-store-pins | The four read-only commands that open the store without creating its directory are pinned | skeleton, cli-wiring |
@@ -227,6 +247,7 @@ Rules for every step:
 | Q21 | ops-overflow | Value each position in `status_json` with a checked multiplication. Tests assert, of R-606: the `Decimal::MAX` case of its acceptance check (+2 SPY at `Decimal::MAX` with +10 TLT at 90: `Ok`, SPY `value` `null`, TLT `value == "900"`, `gross_exposure` `null`, the `status.md` line) and the B and P cells of its edge row (+1 SPY and -2 SPY at `Decimal::MAX`). On overflow the entry has `value: null` and `gross_exposure` is `null` (D-78). `Price::notional` and `crates/core/` do not change. The tests of Q20 pass unchanged | R-606 | `crates/ops/src/report.rs`, `crates/ops/tests/status_overflow.rs` | `crates/core/src/money.rs#value`, `crates/ops/tests/status_gross.rs`, `crates/ops/tests/status_json_book.rs`, `crates/store/src/market.rs#upsert_bars`, `crates/store/src/trading.rs#append_ledger`, `crates/store/src/trading.rs#put_equity_snapshot` | `docs/reference/digest/cards/architecture.md` | `cargo test -p pt-ops --test status_overflow --test status_gross --test status_json_book` |
 | Q22 | ops-overflow | Pin the `positions` entry of a symbol without a bar, with the `null` of a sum above `Decimal::MAX` (tests only). Tests assert the whole acceptance checks of R-645 and R-646: the TLT entry with exactly three keys and `value` `null`, the `status.md` line, a bar dated after the snapshot date, a bar under another feed, no bar at all; two positions of 50000000000000000000000000000 each with their `value` strings and `gross_exposure` `null`, and the SPY position alone | R-645, R-646 | `crates/ops/tests/status_gross_pins.rs` | `crates/ops/src/report.rs#write_status`, `crates/store/src/market.rs#upsert_bars`, `crates/store/src/trading.rs#append_ledger`, `crates/store/src/trading.rs#put_equity_snapshot`, `crates/ops/tests/status_gross.rs` | `docs/reference/digest/cards/architecture.md` | `cargo test -p pt-ops --test status_gross_pins` |
 | J08 | risk-overflow | Reject on overflow in `check_orders` | R-599, R-552 | `crates/risk/src/pretrade.rs`, `crates/risk/src/lib.rs`, `crates/risk/tests/overflow.rs` | - | `docs/reference/digest/cards/portfolio-risk.md` | `cargo test -p pt-risk` |
+| J09 | risk-rejected-order | List `rejected` in input order in `check_orders` | R-659 | `crates/risk/src/pretrade.rs`, `crates/risk/tests/rejected_order.rs` | `crates/core/src/types.rs#OrderIntent`, `crates/core/src/money.rs#Price` | `docs/reference/digest/cards/portfolio-risk.md` | `cargo test -p pt-risk` |
 | K30 | engine-book | Add `Book::apply` | R-600 | `crates/engine/src/book.rs`, `crates/engine/tests/book_apply.rs` | `crates/engine/src/error.rs#Invalid` | - | `cargo test -p pt-engine --test book_apply` |
 | K31 | engine-book | Use `Book::apply` in `simulate` | R-601 | `crates/engine/src/simulate.rs` | `crates/engine/tests/simulate_zero_cost.rs`, `crates/engine/tests/simulate_costed.rs` | - | `cargo test -p pt-engine --test simulate_zero_cost --test simulate_costed` |
 | P20 | shadow-fixes | Use `Book::apply` in `shadow_day` | R-601 | `crates/shadow/src/daily.rs` | `crates/engine/src/book.rs#apply`, `crates/shadow/tests/shadow_trade_day.rs` | - | `cargo test -p pt-shadow --test shadow_trade_day --test shadow_quiet_day` |
@@ -292,13 +313,13 @@ Wave | Chains that can run together
 1 | guardrails (11)
 2 | skeleton (4)
 3 | mock-faults (2), redact (2), alpaca-timeout (2), alpaca-not-cancelable (1), gate-doors (2), store-atomic (3), ops-alerts (2), risk-overflow (1), engine-book (2), stats-pbo (1), config-rate (2), live-rebalance (4), live-hygiene (3), data-hygiene (1), strategy-cast (1)
-4 | mock-pins (4), capture (6), store-pins (2), ops-overflow (2), shadow-fixes (4), live-rebalance-pins (2), live-alerts (3), live-killswitch-intents (3), validate-fixes (2), properties-money (4), cli-wiring (5)
-5 | capture-pins (5), cli-capture (2), shadow-replay-store (1), engine-close (2), live-warn (4), live-cancel-predicate (1), live-faults (5), cli-store-pins (1)
+4 | mock-pins (4), capture (6), store-pins (2), ops-overflow (2), risk-rejected-order (1), shadow-fixes (4), live-rebalance-pins (2), live-alerts (3), live-killswitch-intents (3), validate-fixes (2), cli-wiring (5)
+5 | capture-pins (5), cli-capture (2), shadow-replay-store (1), engine-close (2), live-warn (4), live-cancel-predicate (1), live-faults (5), properties-money (4), cli-store-pins (1)
 6 | owner-capture (1), properties-system (4), policy-close (2)
 7 | contract-fixtures (3), contract-mock (2)
 
-41 chains, 114 steps. Widest wave: 15 chains. Longest chain: 11 steps.
+42 chains, 115 steps. Widest wave: 15 chains. Longest chain: 11 steps.
 
 ## Open questions
 
-none
+- `decisions.md` Q15, not answered: does `check_orders` stop approving an order that is reducing only against an order rejected `Gross` (Arch AF-33)? Option A (recommended): yes; a new source step of `pt-risk` after J09 with its own requirement, clause (f) of R-614 loses its exclusion, and step V22 runs after that step. Option B: no, pinned as built; no row of this plan changes. Chain `risk-rejected-order` and step J09 do not depend on the answer. Step V22 as planned holds under both options; under option A its clause (f) is strengthened before it is built.
