@@ -2,6 +2,7 @@
 
 mod cli;
 mod cmd_backtest;
+mod cmd_capture;
 mod cmd_config;
 mod cmd_data;
 mod cmd_kill;
@@ -36,6 +37,7 @@ fn minimum_stage(command: &Command) -> Option<(&'static str, Stage)> {
             action: UniverseCmd::Verify,
         } => Some(("universe verify", Stage::Ingest)),
         Command::Doctor => Some(("doctor", Stage::Ingest)),
+        Command::Capture { .. } => Some(("capture", Stage::Ingest)),
         Command::Run(_) => Some(("run", Stage::Ingest)),
         _ => None,
     }
@@ -60,6 +62,7 @@ fn dispatch(cli: &Cli) -> anyhow::Result<i32> {
         Command::Data { action } => cmd_data::data(action),
         Command::Universe { action } => cmd_config::universe(action),
         Command::Doctor => cmd_data::doctor(),
+        Command::Capture { out } => cmd_capture::capture(out),
         Command::Backtest { action } => cmd_backtest::backtest(action),
         Command::Validate { action } => cmd_validate::validate(action),
         Command::Run(args) => cmd_run::run(args),

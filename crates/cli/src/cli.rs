@@ -48,6 +48,12 @@ pub enum Command {
     },
     /// Smoke-test the account and data plan
     Doctor,
+    /// Store the broker's responses, redacted, for test fixtures
+    Capture {
+        /// Directory the response files and MANIFEST.json are written to
+        #[arg(long, value_name = "DIR")]
+        out: PathBuf,
+    },
     /// Backtest commands
     Backtest {
         #[command(subcommand)]

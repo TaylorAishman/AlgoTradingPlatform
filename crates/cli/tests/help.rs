@@ -22,6 +22,7 @@ fn help_exits_zero_and_lists_every_command() {
         "run",
         "halt",
         "cancel-open",
+        "capture",
         "flatten",
         "report",
         "status",

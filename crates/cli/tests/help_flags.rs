@@ -4,7 +4,7 @@ mod common;
 
 use common::{stdout, trader};
 
-const DESIGNED: [&str; 20] = [
+const DESIGNED: [&str; 21] = [
     "--config",
     "--help",
     "--version",
@@ -25,6 +25,7 @@ const DESIGNED: [&str; 20] = [
     "--yes",
     "--max-age-hours",
     "--if-due",
+    "--out",
 ];
 
 /// Every token matching `--[a-z][a-z-]*`.
