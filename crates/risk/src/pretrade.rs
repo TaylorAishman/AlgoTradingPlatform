@@ -41,6 +41,12 @@ pub struct GateOutcome {
 /// `prices` is valued at the order's reference price; a held symbol with no price
 /// at all cannot be valued, so the whole batch is rejected with `Gross` (fail
 /// closed), reducing orders included.
+///
+/// Arithmetic never wraps or panics. A notional too large for `Decimal` is
+/// rejected `OrderNotional`. A quantity or resulting position outside `i64`, or
+/// a resulting position value too large for `Decimal`, is rejected `WeightCap`.
+/// A gross exposure too large for `Decimal` cannot be valued, so every order
+/// that passed the earlier checks is rejected `Gross`, reducing orders included.
 pub fn check_orders(
     orders: &[OrderIntent],
     positions: &Positions,
@@ -61,22 +67,41 @@ pub fn check_orders(
             continue;
         }
         let price = prices.get(&o.symbol).copied().unwrap_or(o.reference_price);
-        let notional = price.value() * Decimal::from(o.qty);
-        if notional > limits.max_order_notional {
+        // A notional too large for `Decimal` exceeds every limit.
+        let notional = price.value().checked_mul(Decimal::from(o.qty));
+        let over_notional = match notional {
+            Some(n) => n > limits.max_order_notional,
+            None => true,
+        };
+        if over_notional {
             out.rejected.push((o.clone(), Rejection::OrderNotional));
             continue;
         }
-        let delta = match o.side {
-            Side::Buy => o.qty as i64,
-            Side::Sell => -(o.qty as i64),
-        };
+        // A quantity or resulting position outside `i64` cannot be held.
         let before = running.get(&o.symbol).copied().unwrap_or(0);
-        let after = before + delta;
-        let reducing = after.abs() < before.abs() && after.signum() * before.signum() >= 0;
-        if !reducing && (price.value() * Decimal::from(after)).abs() > limits.max_weight * equity.0
-        {
+        let after = match i64::try_from(o.qty) {
+            Ok(q) => match o.side {
+                Side::Buy => before.checked_add(q),
+                Side::Sell => before.checked_sub(q),
+            },
+            Err(_) => None,
+        };
+        let Some(after) = after else {
             out.rejected.push((o.clone(), Rejection::WeightCap));
             continue;
+        };
+        let same_side = after == 0 || after.signum() == before.signum();
+        let reducing = after.unsigned_abs() < before.unsigned_abs() && same_side;
+        if !reducing {
+            let value = price.value().checked_mul(Decimal::from(after));
+            let over_weight = match value {
+                Some(v) => v.abs() > cap(limits.max_weight, equity.0),
+                None => true,
+            };
+            if over_weight {
+                out.rejected.push((o.clone(), Rejection::WeightCap));
+                continue;
+            }
         }
         running.insert(o.symbol.clone(), after);
         passed.push((o.clone(), reducing));
@@ -92,11 +117,21 @@ pub fn check_orders(
             continue;
         }
         match prices.get(sym).or_else(|| ref_prices.get(sym)) {
-            Some(p) => gross += (p.value() * Decimal::from(*qty)).abs(),
+            // A gross that overflows `Decimal` cannot be valued: fail closed.
+            Some(p) => {
+                let sum = p
+                    .value()
+                    .checked_mul(Decimal::from(*qty))
+                    .and_then(|v| gross.checked_add(v.abs()));
+                match sum {
+                    Some(g) => gross = g,
+                    None => unpriced = true,
+                }
+            }
             None => unpriced = true,
         }
     }
-    let over_gross = !passed.is_empty() && (unpriced || gross > limits.max_gross * equity.0);
+    let over_gross = !passed.is_empty() && (unpriced || gross > cap(limits.max_gross, equity.0));
     for (o, reducing) in passed {
         // A reducing order is exempt from the gross cap, but not when the
         // batch cannot be valued at all.
@@ -107,4 +142,10 @@ pub fn check_orders(
         }
     }
     out
+}
+
+/// `fraction * equity`; a product above `Decimal::MAX` caps at `Decimal::MAX`,
+/// which no representable value exceeds.
+fn cap(fraction: Decimal, equity: Decimal) -> Decimal {
+    fraction.checked_mul(equity).unwrap_or(Decimal::MAX)
 }
