@@ -50,6 +50,14 @@ pub fn capture(
             "no date 30 days before {today}"
         )));
     };
+    let Some(two_weeks_ago) = today.checked_sub_days(Days::new(14)) else {
+        return Err(DataError::Invalid(format!(
+            "no date 14 days before {today}"
+        )));
+    };
+    let Some(yesterday) = today.checked_sub_days(Days::new(1)) else {
+        return Err(DataError::Invalid(format!("no date 1 day before {today}")));
+    };
     let calendar = format!(
         "/v2/calendar?start={}&end={}",
         month_ago.format("%Y-%m-%d"),
@@ -72,9 +80,31 @@ pub fn capture(
             "/v2/account/activities/FILL?direction=desc&page_size=50",
         ),
     ];
-    let entries = trading
+    let bars: [(&str, &str, &str); 4] = [
+        ("bars_sip_raw.json", "sip", "raw"),
+        ("bars_sip_all.json", "sip", "all"),
+        ("bars_iex_raw.json", "iex", "raw"),
+        ("bars_iex_all.json", "iex", "all"),
+    ];
+    let trading_requests = trading
         .into_iter()
-        .map(|(file, request)| capture_one(http, out_dir, scrub, file, request))
+        .map(|(file, request)| (Host::Trading, file, request.to_string()));
+    let bars_requests = bars.into_iter().map(|(file, feed, adjustment)| {
+        // The symbol is sent verbatim, with no percent-encoding.
+        let request = format!(
+            "/v2/stocks/bars?symbols={}&timeframe=1Day&start={}&end={}\
+             &adjustment={adjustment}&feed={feed}&limit=10000&sort=asc",
+            first.symbol,
+            two_weeks_ago.format("%Y-%m-%d"),
+            yesterday.format("%Y-%m-%d")
+        );
+        (Host::Data, file, request)
+    });
+    // Collecting into a `Result` stops at the first file that cannot be
+    // written, so no request is sent after it.
+    let entries = trading_requests
+        .chain(bars_requests)
+        .map(|(host, file, request)| capture_one(http, host, out_dir, scrub, file, &request))
         .collect::<Result<Vec<_>, _>>()?;
     write_manifest(out_dir, today, &entries)?;
     Ok(entries)
@@ -109,25 +139,37 @@ fn write_manifest(
         .map_err(|e| DataError::Invalid(format!("cannot write {}: {e}", path.display())))
 }
 
-/// Sends one GET to the trading host and writes the redacted body to `file`.
+/// The Alpaca host a capture request is sent to.
+#[derive(Debug, Clone, Copy)]
+enum Host {
+    Trading,
+    Data,
+}
+
+/// Sends one GET to `host` and writes the redacted body to `file`.
 fn capture_one(
     http: &HttpClient,
+    host: Host,
     out_dir: &Path,
     scrub: &[String],
     file: &str,
     request: &str,
 ) -> Result<CaptureEntry, DataError> {
-    let (status, body) = match http.get_trading(request) {
+    let result = match host {
+        Host::Trading => http.get_trading(request),
+        Host::Data => http.get_data(request),
+    };
+    let (status, body) = match result {
         Ok(body) => (200, body),
         Err(AlpacaError::Rejected { status, message }) => (status, message),
-        // `get_trading` returns no body for a 429 or a 5xx.
+        // `get_trading` and `get_data` return no body for a 429 or a 5xx.
         Err(AlpacaError::RateLimited) => (429, String::new()),
         Err(AlpacaError::Server { status }) => (status, String::new()),
         // No HTTP reply was received: a transport failure.
         Err(_) => (0, String::new()),
     };
     let records = if status == 200 {
-        count_records(&body)
+        count_records(file, &body)
     } else {
         None
     };
@@ -143,14 +185,32 @@ fn capture_one(
     })
 }
 
-/// The record count of a 200 body: the length of a JSON array, 1 for a JSON
-/// object, otherwise `None`.
-fn count_records(body: &str) -> Option<usize> {
+/// The record count of a 200 body: the length of a JSON array; for a JSON
+/// object in a `bars_` file the number of bars under `bars`, 1 for a JSON
+/// object in any other file; otherwise `None`. A `next_page_token` is not
+/// followed: only the bars of this one reply are counted.
+fn count_records(file: &str, body: &str) -> Option<usize> {
     match serde_json::from_str::<Value>(body) {
         Ok(Value::Array(items)) => Some(items.len()),
+        Ok(Value::Object(map)) if file.starts_with("bars_") => count_bars(&map),
         Ok(Value::Object(_)) => Some(1),
         _ => None,
     }
+}
+
+/// The sum of the lengths of the arrays under the `bars` object of a bars
+/// reply; a value there that is not an array adds 0. `None` when `bars` is
+/// missing or not an object.
+fn count_bars(reply: &serde_json::Map<String, Value>) -> Option<usize> {
+    let Some(Value::Object(by_symbol)) = reply.get("bars") else {
+        return None;
+    };
+    let total = by_symbol
+        .values()
+        .filter_map(Value::as_array)
+        .map(Vec::len)
+        .sum();
+    Some(total)
 }
 
 /// Removes account identifiers and secrets from a response `body` stored as `file`.
