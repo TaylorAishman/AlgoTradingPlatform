@@ -302,3 +302,58 @@ Answer: keep the order (option A).
 - The landed chains and the seven chains in flight (`properties-money`, `cli-wiring`, `capture-pins`, `engine-close`, `shadow-replay-store`, `live-killswitch-intents`, `alpaca-not-cancelable`) get no new step and no changed step row.
 - Source changes: none.
 - New IDs start at R-658, D-106 and R75.
+
+## Revision 2026-12-02: the listing order of `rejected` in `check_orders`
+
+Goal: build the owner's answer to Q14 and close the two wording gaps of R-614 that step V22 logged. Branch `design/codebase-audit-revise-6`. Code state: `main` at `7eb7f46`, `chain/codebase-audit/properties-money` at `0227d38` (steps V19, V20 and V21 committed; V22 not built).
+
+### Questions
+
+**Q14. Does `check_orders` keep `rejected` in input order?** (raised by step V22; answered by the owner on 2026-12-01, relayed by the coordinator)
+Answer: yes, input order (option B).
+- The problem: as built at `7eb7f46`, `check_orders` pushes the per-order rejections (`NoEquity`, `OrderNotional`, `WeightCap`) while it walks the input and appends the `Gross` rejections afterwards. `rejected` is not a subsequence of the input when a per-order rejection follows an order that is later rejected `Gross`. R-614 asks that approved and rejected each keep their input order.
+- The counterexample of step V22: orders [sell 1 BBB, sell 73208556547 BBB], both with reference price 0.01, no `prices` entry, positions {AAA: -1}, equity 0.02, `max_order_notional` 0.01, `max_weight` 0.5, `max_gross` 0.0001. As built, `rejected` is [(sell 73208556547 BBB, `OrderNotional`), (sell 1 BBB, `Gross`)].
+- The ruling: `rejected` lists the rejected orders in input order, each with its reason. Which orders are approved, which are rejected and the reason of each do not change. `approved` does not change.
+- `rejected` is copied in order into the decision (`Decision.rejected`, set in `finish` of `crates/engine/src/decision.rs`) and into the simulation result (`SimResult.rejected`, extended in `trade` of `crates/engine/src/simulate.rs`). The listing order of both changes for a batch that mixes a `Gross` rejection with a per-order rejection after it.
+- One source step, J09, in the new chain `risk-rejected-order`: After `skeleton`, `risk-overflow`. `properties-money` gains `risk-rejected-order` in its After column, so step V22 runs on the fixed order.
+- Not chosen: keeping the listing order as built.
+
+**Q15. Does `check_orders` stop approving an order that is reducing only against an order rejected `Gross`?** (raised by the architect in this revision, from the draft test of step V22; not answered)
+- The problem: `check_orders` tests an order as reducing against the position left by every earlier order that passed the first three checks. That position includes an order that the batch check then rejects `Gross`. The later order is approved as reducing, and applied without the rejected order it enlarges the position.
+- A case, run at `7eb7f46`: held -8 A and +1000 B, both priced 1, equity 100, `max_order_notional` 1000, `max_weight` 0.1, `max_gross` 1, orders [buy 18 A, sell 9 A]. The buy is rejected `Gross` and the sell is approved. The approved order takes A from -8 to -17, a value of 17 against a weight cap of 10, in a batch whose gross exposure is over the cap.
+- Old 5.10.4 says an order that increases the absolute position is rejected past either cap. Old 181 says each order is examined against the position left by the approved orders before it.
+- Reach: neither caller of `check_orders` builds such a batch. `plan_orders` gives one symbol at most two orders, and the first of the two closes the position to zero, so no reducing order follows a non-reducing order of its symbol. Only a hand-built batch reaches it.
+- Q14 rules that which orders are approved does not change. The "Finding rule" above lists a hole in order safety as a defect that is fixed. Step J08 fixed overflows that only a hand-built batch reaches. The two rulings disagree on this case, so the architect does not decide it.
+- Option A (recommended): fix it. In a batch over the gross cap, an order is approved only when it is reducing against the position left by the approved orders before it; otherwise it is rejected `Gross`. Outcomes change for hand-built batches only; no batch of `plan_orders` changes. One more source step in `pt-risk` after J09, a requirement for it, and clause (f) of R-614 loses its exclusion. Step V22 runs after that step.
+- Option B: pin as built. `architecture.md` AF-33 records it, clause (f) of R-614 keeps its exclusion, and no step is added.
+- Until the answer: this revision changes nothing about which orders are approved. Clause (f) of R-614 leaves out a symbol with an order rejected `Gross` (D-112), which holds under both options. Chain `risk-rejected-order` and step J09 do not depend on the answer.
+
+### Assumptions (stated by the architect, not challenged by the owner)
+
+**The fix of Q14** (step J09)
+- `check_orders` keeps its signature, `GateOutcome`, `Rejection` and the order of its checks. `approved` stays in input order.
+- The requirement is R-659, with literal batches: the batch of Q14, a batch with all three reasons that mix (`Gross`, `WeightCap`, `OrderNotional`), the same batch with an approved reducing order inside it, two equal orders with different reasons, and an overflow rejection between two `Gross` rejections. `NoEquity` never mixes: with equity at most 0 every order has it.
+- No existing test asserts the order of a list that mixes a `Gross` rejection with a per-order rejection after it. On a trial of step J09 (15 lines added and 14 removed in `pretrade.rs`, not committed) every test of `pt-risk`, `pt-engine`, `pt-validate` and `pt-shadow` passed with no edit: 323 passed, none failed. The tests of `pt-live` and `pt-cli` were not run on the trial; CHECK_T1 at the chain tip runs them.
+- No file of `pt-engine`, `pt-validate` or `pt-shadow` changes. Their copy of the list is not tested again.
+
+**What changes downstream of `rejected`**
+- The `rejected` array of a stored decision (`outputs_json`) and `SimResult.rejected` list a mixed batch in input order. The JSON layout, its keys and the text of each entry do not change. No stored backtest record holds the list.
+- `trader backtest crosscheck` prints the `NotComparable` message on standard output and exits 1. The message names the first entry of `SimResult.rejected`. For a run whose first rejecting trade date has a mixed batch, the order named can differ. The count in the message, the date and the exit code do not change.
+- A decision stored before step J09 whose batch has a per-order rejection after an order rejected `Gross` replays with one diff line, `rejected: stored ... but replayed ...`. `fidelity` counts it as one replay mismatch, and `signoff.max_replay_mismatches` defaults to 0. `replay_decision` is not changed: it reports that the code no longer gives the stored output, which is true. Whether the owner's store holds such a decision was not examined: no agent reads `var/`.
+- A decision whose batch has no such pair replays as before.
+
+**The inputs and the clauses of R-614** (the two notes of step V22)
+- The inputs are those of the draft test of step V22: four symbols; one reference price per symbol; 0 to 12 orders; quantities 1 to `u64::MAX`; positions over the whole `i64` range; prices 0.01 to 10^12; equity -10^9 to 10^12; `max_order_notional` in (0, 10^15]; `max_weight` and `max_gross` in (0, 1] in steps of 0.0001. `pt-config` gives `max_order_notional` no upper bound; 10^15 is 1000 times the largest equity drawn. A quantity of 0 is outside the property: R-599 pins it (D-99).
+- "The price" of an order is the `prices` entry of its symbol, else its reference price, as in `check_orders`.
+- "Reducing" is the test of `check_orders`: the position after the order is 0 or on the side of the position before it, and smaller in absolute size.
+- Clause (f), the weight clause, is not the one of the draft. The draft applied the approved orders alone to the input positions, for every symbol. That clause fails for `check_orders` as built: the case of Q15, and 1162 of 675122 checked symbols in 3,000,000 generated batches (quantities to 60, positions to 40, prices to 5.00). The 256 fixed cases of the draft did not draw one.
+- Clause (f) as written leaves out a symbol with an order rejected `Gross`. For every other symbol the approved orders are the orders that passed the first three checks, so the position `check_orders` tested is the position the clause computes. It failed for none of the 675122 checked symbols.
+- On the trial of step J09, 2,000,000 more generated batches, half of them over the ranges of R-614: clauses (b) to (e) held for every batch, clause (f) failed for none of 639289 checked symbols, and the clause of the draft failed for 2446.
+- Step V22 keeps its row. It asserts R-614 as reworded.
+
+**Structure of the revision.**
+- The landed chains and the chains in flight get no new step and no changed step row. Steps V19, V20 and V21 are committed and keep their rows; the row of V22 keeps its text.
+- Source changes: `crates/risk/src/pretrade.rs` (J09). One observable behaviour changes, that of Q14 (`architecture.md` 6.4 row 21).
+- `standards.md` and `guardrails.md` do not change: the revision adds no rule with `lint` or `archtest` enforcement, no non-functional requirement and no `CLAUDE.md` invariant.
+- New IDs start at R-659, D-110, AF-32 and J09.
+- Not part of this revision: the gap line of step R69 (`cli-wiring`) logged in `.devteam/state/gaps/codebase-audit.md`.
