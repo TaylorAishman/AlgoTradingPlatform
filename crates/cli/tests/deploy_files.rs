@@ -218,3 +218,93 @@ fn launchd_example_has_four_quarter_hour_intervals_without_hour() {
 fn launchd_example_contains_no_key_or_webhook_url() {
     assert_no_secrets(PLIST, &deploy_file(PLIST));
 }
+
+// R-593
+#[test]
+fn cron_example_schedule_line_changes_directory_and_runs_if_due() {
+    let text = deploy_file("cron.example");
+    let schedule: Vec<&str> = text
+        .lines()
+        .filter(|l| l.starts_with("*/15 * * * *"))
+        .collect();
+    assert_eq!(
+        schedule.len(),
+        1,
+        "expected one schedule line: {schedule:?}"
+    );
+    let line = schedule[0];
+    assert!(line.contains("cd "), "no working directory: {line}");
+    assert!(
+        line.contains("trader run --if-due"),
+        "does not invoke trader run --if-due: {line}"
+    );
+    assert!(
+        !text.contains("CRON_TZ"),
+        "cron.example must not mention CRON_TZ"
+    );
+}
+
+// R-593
+#[test]
+fn cron_example_names_config_and_secrets_paths() {
+    let text = deploy_file("cron.example");
+    assert_eq!(
+        text.lines().filter(|l| l.starts_with("PT_CONFIG=")).count(),
+        1,
+        "expected one PT_CONFIG= line"
+    );
+    assert_eq!(
+        text.lines()
+            .filter(|l| l.starts_with("PT_SECRETS_FILE="))
+            .count(),
+        1,
+        "expected one PT_SECRETS_FILE= line"
+    );
+}
+
+/// The `<dict>` that follows `<key>name</key>` in the plist, up to its `</dict>`.
+fn plist_dict_after(text: &str, name: &str) -> String {
+    let marker = format!("<key>{name}</key>");
+    let start = text
+        .find(&marker)
+        .unwrap_or_else(|| panic!("missing key {name}"));
+    let after = &text[start + marker.len()..];
+    let open = after
+        .find("<dict>")
+        .unwrap_or_else(|| panic!("{name} has no dict"));
+    let close = after
+        .find("</dict>")
+        .unwrap_or_else(|| panic!("{name} dict unclosed"));
+    assert!(
+        after[..open].trim().is_empty(),
+        "{name} is not followed by a dict"
+    );
+    after[open..close].to_string()
+}
+
+// R-593
+#[test]
+fn launchd_example_names_working_directory() {
+    let text = deploy_file(PLIST);
+    let marker = "<key>WorkingDirectory</key>";
+    let start = text.find(marker).expect("missing WorkingDirectory");
+    let rest = text[start + marker.len()..].trim_start();
+    assert!(
+        rest.starts_with("<string>") && !rest.starts_with("<string></string>"),
+        "WorkingDirectory has no string value"
+    );
+}
+
+// R-593
+#[test]
+fn launchd_example_environment_names_config_and_secrets_paths() {
+    let text = deploy_file(PLIST);
+    let env = plist_dict_after(&text, "EnvironmentVariables");
+    for key in ["PT_CONFIG", "PT_SECRETS_FILE"] {
+        assert!(
+            env.contains(&format!("<key>{key}</key>")),
+            "EnvironmentVariables lacks {key}"
+        );
+    }
+    assert_well_formed(&text);
+}
