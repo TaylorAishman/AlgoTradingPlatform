@@ -387,6 +387,12 @@ fn validate(cfg: &Config) -> Result<(), ConfigError> {
             cfg.risk.cash_tolerance
         )));
     }
+    if cfg.data.max_requests_per_minute < 1 {
+        return Err(ConfigError::Invalid(format!(
+            "data.max_requests_per_minute must be at least 1, got {}",
+            cfg.data.max_requests_per_minute
+        )));
+    }
     let counts = [
         ("stats.periods_per_year", cfg.stats.periods_per_year),
         ("strategy.vol_com_days", cfg.strategy.vol_com_days),
