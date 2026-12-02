@@ -21,13 +21,11 @@ use pt_engine::decision::{
     decide, decision_to_json, params_from_config, record_to_json, DecisionInputs, DecisionRecord,
 };
 use pt_gate::gate::Capability;
-use pt_ops::alert::Level;
-use pt_ops::error::OpsError;
 use pt_store::error::StoreError;
 use pt_store::trading::{Book, DecisionRow, Mode, OrderRow};
 use rust_decimal::Decimal;
 
-use crate::context::LiveContext;
+use crate::context::{warn, LiveContext};
 use crate::error::LiveError;
 use crate::ids::client_order_id;
 use crate::snapshot::trade_session;
@@ -281,24 +279,6 @@ pub fn rebalance(ctx: &LiveContext, wire_clock: &WireClock) -> Result<RebalanceO
         decision_id,
         orders: decision.orders.len(),
     })
-}
-
-/// Logs, posts and stores a rebalance warning through the alerter. A failed
-/// store write is returned, so the state change it announces does not happen.
-fn warn(
-    ctx: &LiveContext,
-    code: &str,
-    message: &str,
-    at: chrono::DateTime<chrono::Utc>,
-) -> Result<(), LiveError> {
-    match ctx
-        .alerter
-        .try_alert(ctx.store, Level::Warn, code, message, None, at)
-    {
-        Ok(_) => Ok(()),
-        Err(OpsError::Store(e)) => Err(LiveError::Store(e)),
-        Err(OpsError::Io(e)) => Err(LiveError::Invalid(format!("alert {code}: {e}"))),
-    }
 }
 
 /// One planned order as stored in a decision's outputs.
