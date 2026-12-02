@@ -71,13 +71,26 @@ pub fn check_gaps(store: &Store, cfg: &Config, through: NaiveDate) -> Result<Vec
     Ok(gaps)
 }
 
+/// First date of the `symbols_without_bars` window, 0001-01-01. Built at
+/// compile time, so an invalid date fails the build and no panic path remains.
+const NO_BARS_FIRST: NaiveDate = match NaiveDate::from_ymd_opt(1, 1, 1) {
+    Some(date) => date,
+    None => panic!("0001-01-01 is a valid date"),
+};
+
+/// Last date of the `symbols_without_bars` window, 9999-12-31.
+const NO_BARS_LAST: NaiveDate = match NaiveDate::from_ymd_opt(9999, 12, 31) {
+    Some(date) => date,
+    None => panic!("9999-12-31 is a valid date"),
+};
+
 /// R-443: universe symbols with no stored raw bar at all, in universe order.
 /// `check_gaps` skips such symbols, so this is the only place they are reported.
 pub fn symbols_without_bars(store: &Store, cfg: &Config) -> Result<Vec<Symbol>, DataError> {
     // Dates are stored as ISO text, so the bounds must keep four-digit years:
     // `NaiveDate::MIN`/`MAX` render with a sign and would not compare as dates.
-    let first = NaiveDate::from_ymd_opt(1, 1, 1).expect("valid date");
-    let last = NaiveDate::from_ymd_opt(9999, 12, 31).expect("valid date");
+    let first = NO_BARS_FIRST;
+    let last = NO_BARS_LAST;
     let mut missing = Vec::new();
     for item in &cfg.universe {
         let name = item.symbol.as_str();
