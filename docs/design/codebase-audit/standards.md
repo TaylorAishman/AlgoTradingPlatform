@@ -4,6 +4,10 @@ Stage 2 of the design. Built from the reference digest, the standards registry, 
 
 Revision 2026-11-30 (gap closure, `decisions.md` Q7 to Q9): ST-13, precedence row 8 and section 5.2 changed. Code read for the revision: `chain/codebase-audit/skeleton` at `39eeabb`. No standard was added or removed.
 
+Revision 2026-12-01 (`decisions.md` Q10): section 5.2 gained `try_alert` and `reply_next`.
+
+Revision 2026-12-01 (wave-3 gap closure, `decisions.md` Q11): precedence rows 5 and 9 changed or added. Code read for the revision: `integration/codebase-audit` at `81253b7`. No standard was added or removed. No new item needs an exception: the revision adds no `pub fn`.
+
 ## 1. Languages and domain
 
 | Item | Value |
@@ -78,10 +82,11 @@ Order: digest and `decisions.md`, then domain standard, then language standard, 
 | 2 | Registry "UTC instants with stated precision" against pin G-16 (second precision in `ops.rs`, insertion order breaks ties) | `decisions.md` "Pinned behaviours": G-16 stays |
 | 3 | ST-10 against `pt-mock-alpaca`, a test double with seven `expect` calls | Domain use wins: the crate carries `#![allow(clippy::expect_used)]`; a panic in the double fails the test that uses it |
 | 4 | ST-10 and ST-12 against helper functions of integration tests, which use `expect` | The strict lints run on `--lib --bins` only; ST-20 still covers every target |
-| 5 | Clippy `pedantic` and `restriction` lints not selected: `cast_precision_loss` (26 findings), `indexing_slicing` (57), `arithmetic_side_effects` (155), `float_cmp` (2), measured on `--lib --bins` at `0708e82` | Default style "Plain over clever": the findings are index and float code that is correct by construction; overflow is covered by requirements R-599, R-600 and the property tests |
+| 5 | Clippy `pedantic` and `restriction` lints not selected: `cast_precision_loss` (26 findings), `indexing_slicing` (57), `arithmetic_side_effects` (155), `float_cmp` (2), measured on `--lib --bins` at `0708e82` | Default style "Plain over clever": the findings are index and float code that is correct by construction; overflow is covered by requirements R-599, R-600, R-606 and R-646 and the property tests |
 | 6 | ST-14 against accounting loops that update one book in order | Section 5 exceptions |
 | 7 | Old architecture 7.3 "no random-number crate" against `decisions.md` "`proptest` is added as a dev-dependency only" | `decisions.md`; ST-27 keeps runs reproducible |
 | 8 | ST-13 against `pt_data::capture::redact(file: &str, body: &str, scrub: &[String])`, built and reviewed in chain `skeleton` with two adjacent `&str` parameters | `decisions.md` Q8: the signature stays; section 5.2 lists the exception |
+| 9 | ST-10 against `Price::notional`, an unchecked `Decimal` multiplication that panics above `Decimal::MAX` and that `clippy::panic` does not see (`arithmetic_side_effects` is not selected, row 5) | `decisions.md` Q11: the call in `crates/ops/src/report.rs` is replaced by a checked multiplication (R-606); `Price::notional` and its four other call sites (`crates/engine/src/book.rs`, `simulate.rs`, `cost.rs`, `crates/shadow/src/daily.rs`) are not changed |
 
 ## 5. Exceptions
 
