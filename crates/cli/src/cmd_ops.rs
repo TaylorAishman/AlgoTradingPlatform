@@ -68,6 +68,7 @@ pub fn halt(action: &HaltCmd) -> anyhow::Result<i32> {
 /// `reporting.rs`, shared with `run`.
 pub fn report() -> anyhow::Result<i32> {
     let cfg = wiring::load_config()?;
+    wiring::require_running_strategy(&cfg)?;
     let owner = wiring::load_owner()?;
     let store = wiring::open_store(&cfg.run.db_path)?;
     let (md, json) = reporting::write_report(
@@ -122,6 +123,7 @@ pub fn signoff(action: &SignoffCmd) -> anyhow::Result<i32> {
 
 fn signoff_report() -> anyhow::Result<i32> {
     let cfg = wiring::load_config()?;
+    wiring::require_running_strategy(&cfg)?;
     let store = wiring::open_store(&cfg.run.db_path)?;
     let params = TsmomParams {
         lookback_months: cfg.strategy.lookback_months.clone(),

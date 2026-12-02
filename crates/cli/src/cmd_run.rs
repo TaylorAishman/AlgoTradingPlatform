@@ -36,6 +36,7 @@ pub struct RunArgs {
 /// halted and 3 when another run holds the lock.
 pub fn run(args: &RunArgs) -> anyhow::Result<i32> {
     let cfg = wiring::load_config()?;
+    wiring::require_running_strategy(&cfg)?;
     let owner = wiring::load_owner()?;
     let keys = wiring::load_keys()?;
     let _lock = match acquire_run_lock(Path::new(&cfg.run.db_path)) {
@@ -57,7 +58,7 @@ pub fn run(args: &RunArgs) -> anyhow::Result<i32> {
             return Ok(0);
         }
     }
-    let http = wiring::build_client()?;
+    let http = wiring::build_client(cfg.data.max_requests_per_minute)?;
 
     let alerter = Alerter::new(
         wiring::alert_webhook(owner.alert_webhook_url.clone()),

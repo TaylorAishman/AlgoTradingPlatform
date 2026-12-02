@@ -51,9 +51,10 @@ fn dispatch(cli: &Cli) -> anyhow::Result<i32> {
             wiring::log("error", &message);
             return Ok(EXIT_STAGE_FORBIDS);
         }
-        // Every command with a minimum stage talks to the network. The client is
-        // not used by every command module yet.
-        let _client = wiring::build_client()?;
+        // Every command with a minimum stage talks to the network. Keys come
+        // first: a missing key is reported before any config problem. Each
+        // command module loads the config once and builds its own client.
+        wiring::load_keys()?;
     }
     match &cli.command {
         Command::Config { action } => cmd_config::config(action),

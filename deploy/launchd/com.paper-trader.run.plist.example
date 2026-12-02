@@ -10,6 +10,17 @@
         <string>run</string>
         <string>--if-due</string>
     </array>
+    <!-- Relative paths in the config file (such as `var/`) resolve against this directory. -->
+    <key>WorkingDirectory</key>
+    <string>/Users/you/paper-trader</string>
+    <!-- PT_SECRETS_FILE is a TOML file with key_id and secret_key, kept outside the repository. -->
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>PT_CONFIG</key>
+        <string>/Users/you/paper-trader/config/paper-trader.toml</string>
+        <key>PT_SECRETS_FILE</key>
+        <string>/Users/you/.config/paper-trader/secrets.toml</string>
+    </dict>
     <!-- Fires every fifteen minutes; `run --if-due` decides whether a run is due, using America/New_York market time. -->
     <key>StartCalendarInterval</key>
     <array>
