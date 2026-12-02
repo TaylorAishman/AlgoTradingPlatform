@@ -372,3 +372,50 @@ Answer: yes, fix it (option A). In a batch over the gross cap, an order is appro
 - `standards.md` and `guardrails.md` do not change: the revision adds no rule with `lint` or `archtest` enforcement, no non-functional requirement and no `CLAUDE.md` invariant.
 - New IDs start at R-659, D-110, AF-32 and J09. The answer to Q15 adds R-660, D-113 and J10.
 - Not part of this revision: the gap line of step R69 (`cli-wiring`) logged in `.devteam/state/gaps/codebase-audit.md`.
+
+## Re-plan 2026-12-02: chain live-faults, step O95
+
+Goal: fix the defect that the locked test of step O95 found. Branch `design/codebase-audit-replan-live-faults-1`. Code state: `main` at `b8c3273`; `chain/codebase-audit/live-faults` at `bea1ed0` (steps O91 to O94 committed; O95 not committed). No question was put to the owner.
+
+### Assumptions (stated by the architect, not challenged by the owner)
+
+**The defect** (Arch AF-34)
+- Step O95 is tests only. Of the 16 cases of R-569, 15 pass. With the body `{` on `GET /v2/orders` the run is `Failed`, with one critical alert and no POST, and the paper ledger goes from 0 to 1 entry.
+- The cause: on the first run `reconcile` (`crates/live/src/reconcile.rs`) appends the opening balance after its third broker request and makes up to three more afterwards (`/v2/orders`, `/v2/positions`, `/v2/account`). A failure of one of the three returns an error after the write.
+- Measured at `b8c3273`: `reject_nth(k, 400)` before a first `reconcile`, for `k` from 1 to 6, leaves 0, 0, 0, 1, 1 and 1 paper ledger entries.
+- The entry of a failed run holds the true account cash, and the next run goes on from it. No wrong money results. The defect is a store write by a run that failed.
+
+**Why the owner was not asked**
+- R-569 already states the result: a failed run leaves the number of ledger entries it had before.
+- The "Finding rule" lists a non-atomic write as a defect that is fixed.
+- No requirement, pin or decision of the three designs states that a failed first run keeps the opening balance. Old 295 to old 299 hold before and after.
+- No command, flag, config key, output or exit code changes (Q2). No formula, client order id or run phase changes.
+- `CLAUDE.md`: the code is fixed, the check is not weakened. R-569 keeps its text.
+
+**The fix** (step O106, D-114)
+- `reconcile` makes every broker request of a call before the first store write of that call. On the first run the opening-balance entry is built from the reads and appended after the last request of the path.
+- Changed: a first `reconcile` that fails on its fourth, fifth or sixth request writes no opening balance. The next call writes it, with the cash and the date of its own reads.
+- Unchanged: the requests of each path and their order; the return value, the halt, the alert and the ledger of every call that returns `Ok`.
+- A first run that halts `foreign_order`, `reconciliation_position` or `reconciliation_cash` still writes the opening balance, before the halt. `account_not_flat` writes no ledger entry (old 296).
+- Not chosen: narrowing R-569 to leave out the opening balance.
+- Not chosen: moving only the order read before the write. The second `/v2/positions` and `/v2/account` requests would still follow it.
+- Not chosen: one read of the positions and one of the account per first run. It changes the requests of a run and the `n` of R-567.
+- Not chosen: a store transaction around the call. It needs a new `Store` interface in a second component.
+- Not chosen: no opening balance on a first run that halts. It is outside the defect.
+
+**The pin** (step O105, D-115)
+- No test asserts the requests of a path of `reconcile`, and step O106 rewrites its body. A tests-only step pins them first, as built at `b8c3273`.
+- First call, empty paper ledger, with `P` `GET /v2/positions`, `A` `GET /v2/account`, `C` `GET /v2/clock`, `O` `GET /v2/orders`: clean P, A, C, O, P, A; `account_not_flat` P; `foreign_order` P, A, C, O; `reconciliation_position` P, A, C, O, P; `reconciliation_cash` P, A, C, O, P, A.
+- Later call: clean and `reconciliation_cash` O, P, A; `reconciliation_position` O, P; `foreign_order` O.
+
+**Trials** (in the re-plan worktree at `b8c3273`, not committed, removed afterwards)
+- The cases of R-661 and R-662 were run as written against `reconcile` as built: every case of R-661 held, and R-662 failed first at `k` 4, with the entries stated above.
+- The same cases were run on the trial of the fix: every case of R-661 and of R-662 held, and the six existing `reconcile_*.rs` test files passed with no edit.
+- The fix was tried with 43 lines added and 28 removed in `reconcile.rs`, with the test files of steps O91 to O94 from `bea1ed0` and the uncommitted test file of step O95 (253 lines) from the chain worktree. Every test of `pt-live` passed with no edit: 380 passed, none failed, among them the 16 cases of O95, the sweep of O93 and 7 trial cases. The sweep left 0 entries for every `k`.
+- `cargo clippy -p pt-live --all-targets --locked -- -D warnings` reported nothing on the trial. The strict Clippy pass and the tests of `pt-cli` were not run on the trial; CHECK_T1 at the chain tip runs them.
+
+**Structure of the re-plan.**
+- Chain `live-faults` gains steps O105 (tests only) and O106 before O95. The rows of O91 to O94 are committed and keep their text; the row of O95 keeps its text. No new chain; no After column changes.
+- Source change: `crates/live/src/reconcile.rs` (O106). One observable behaviour changes (`architecture.md` 6.4 row 23).
+- `standards.md` and `guardrails.md` do not change: the re-plan adds no rule with `lint` or `archtest` enforcement, no non-functional requirement and no `CLAUDE.md` invariant. `reconcile.rs` is not a file of the mutation rule of R-620.
+- New IDs: R-661, R-662, D-114, D-115, AF-34, O105, O106.
