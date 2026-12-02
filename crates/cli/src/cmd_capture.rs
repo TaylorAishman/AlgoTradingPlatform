@@ -17,7 +17,7 @@ pub fn capture(out: &Path) -> anyhow::Result<i32> {
         keys.key_id.expose().to_string(),
         keys.secret_key.expose().to_string(),
     ];
-    let http = wiring::build_client()?;
+    let http = wiring::build_client(cfg.data.max_requests_per_minute)?;
     let today = chrono::Utc::now().date_naive();
     let entries = pt_data::capture::capture(&http, &cfg, out, &scrub, today)?;
     let mut failed = false;

@@ -118,11 +118,6 @@ pub fn alert_webhook(owner_url: Option<String>) -> Option<String> {
     }
 }
 
-/// Calls per minute the client allows itself. The Basic plan allows 200
-/// historical data requests per minute; architecture.md (line 82) says the
-/// client limits itself to 180, leaving headroom.
-const REQUESTS_PER_MINUTE: u32 = 180;
-
 /// Load the API keys from the environment or `PT_SECRETS_FILE`. A failure names
 /// the variables to set and never includes a key value.
 pub fn load_keys() -> anyhow::Result<ApiKeys> {
@@ -142,8 +137,10 @@ pub fn load_keys() -> anyhow::Result<ApiKeys> {
 
 /// Load the keys and build the Alpaca client. The hosts come from
 /// `pt_alpaca::endpoints`; `PT_ALPACA_TRADING_URL` and `PT_ALPACA_DATA_URL`
-/// override them only for loopback hosts.
-pub fn build_client() -> anyhow::Result<HttpClient> {
+/// override them only for loopback hosts. The client sends at most
+/// `max_requests_per_minute` requests per minute, the value of
+/// `data.max_requests_per_minute` in the config.
+pub fn build_client(max_requests_per_minute: u32) -> anyhow::Result<HttpClient> {
     let keys = load_keys()?;
     let trading = std::env::var("PT_ALPACA_TRADING_URL").ok();
     let data = std::env::var("PT_ALPACA_DATA_URL").ok();
@@ -158,7 +155,7 @@ pub fn build_client() -> anyhow::Result<HttpClient> {
     );
     let sleeper: Arc<dyn Sleeper> = Arc::new(ThreadSleeper);
     let limiter = RateLimiter::new(
-        REQUESTS_PER_MINUTE,
+        max_requests_per_minute,
         Arc::new(SystemClock::new()),
         sleeper.clone(),
     )?;

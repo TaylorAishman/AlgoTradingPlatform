@@ -92,7 +92,8 @@ fn config_or_account_capital(cfg: &Config) -> anyhow::Result<(Decimal, CapitalSo
         );
         return Ok(fallback);
     }
-    let read = wiring::build_client().and_then(|http| Ok(pt_alpaca::account::account(&http)?));
+    let read = wiring::build_client(cfg.data.max_requests_per_minute)
+        .and_then(|http| Ok(pt_alpaca::account::account(&http)?));
     match read {
         Ok(a) => Ok((a.equity, CapitalSource::Account)),
         Err(e) => {

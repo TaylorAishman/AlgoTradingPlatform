@@ -95,7 +95,7 @@ fn broker_today(http: &pt_alpaca::http::HttpClient) -> anyhow::Result<(chrono::N
 pub fn calendar_sync() -> anyhow::Result<i32> {
     let cfg = wiring::load_config()?;
     let store = wiring::open_store(&wiring::load_config()?.run.db_path)?;
-    let http = wiring::build_client()?;
+    let http = wiring::build_client(cfg.data.max_requests_per_minute)?;
     let (today, _) = broker_today(&http)?;
     let n = sync_calendar(&store, &http, cfg.data.start, today)?;
     println!("synced {n} sessions");
@@ -131,7 +131,7 @@ fn through_date(
 pub fn universe_verify() -> anyhow::Result<i32> {
     let cfg = wiring::load_config()?;
     let store = wiring::open_store(&wiring::load_config()?.run.db_path)?;
-    let http = wiring::build_client()?;
+    let http = wiring::build_client(cfg.data.max_requests_per_minute)?;
     let through = through_date(&store, &http)?;
     let checks = pt_data::universe::verify_universe(&store, &http, &cfg, through)?;
     let mut failed = false;
@@ -150,7 +150,7 @@ pub fn universe_verify() -> anyhow::Result<i32> {
 fn data_ingest() -> anyhow::Result<i32> {
     let cfg = wiring::load_config()?;
     let store = wiring::open_store(&wiring::load_config()?.run.db_path)?;
-    let http = wiring::build_client()?;
+    let http = wiring::build_client(cfg.data.max_requests_per_minute)?;
     let through = through_date(&store, &http)?;
     let report = ingest(&store, &http, &cfg, through, chrono::Utc::now())?;
     for (name, stats) in [("raw", report.raw), ("adjusted", report.adjusted)] {
@@ -170,7 +170,7 @@ fn data_ingest() -> anyhow::Result<i32> {
 /// any check fails (R-387).
 pub fn doctor() -> anyhow::Result<i32> {
     let cfg = wiring::load_config()?;
-    let http = wiring::build_client()?;
+    let http = wiring::build_client(cfg.data.max_requests_per_minute)?;
     let mut failed = false;
     for l in pt_data::doctor::doctor(&http, &cfg) {
         let status = if l.pass { "PASS" } else { "FAIL" };

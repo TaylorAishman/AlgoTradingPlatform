@@ -57,7 +57,7 @@ pub fn run(args: &RunArgs) -> anyhow::Result<i32> {
             return Ok(0);
         }
     }
-    let http = wiring::build_client()?;
+    let http = wiring::build_client(cfg.data.max_requests_per_minute)?;
 
     let alerter = Alerter::new(
         wiring::alert_webhook(owner.alert_webhook_url.clone()),

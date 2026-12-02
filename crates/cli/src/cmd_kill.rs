@@ -56,7 +56,7 @@ fn kill_switch(
     let cfg = wiring::load_config()?;
     let owner = wiring::load_owner()?;
     let store = wiring::open_store(&cfg.run.db_path)?;
-    let http = wiring::build_client()?;
+    let http = wiring::build_client(cfg.data.max_requests_per_minute)?;
     let alerter = Alerter::new(
         wiring::alert_webhook(owner.alert_webhook_url.clone()),
         vec![
