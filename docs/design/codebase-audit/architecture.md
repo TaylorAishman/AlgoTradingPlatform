@@ -73,8 +73,8 @@ Every confirmed finding of the source audit (section 4) is fixed or pinned in th
 - Chains `guardrails` (landed) and `skeleton`, `mock-faults`, `redact`, `alpaca-timeout`, `gate-doors`, `store-atomic` and `ops-alerts` (reviewed, merged into `integration/codebase-audit`) get no new step. The signatures of 6.1 they built do not change.
 - The 2026-12-01 revision changes one source file, `crates/ops/src/report.rs`. `pt-mock-alpaca` and `pt-store` get tests only; `pt-gate` and `pt-alpaca` get nothing. No `Store` accessor is added (D-86).
 - `Price::notional` and its four call sites outside `pt-ops` do not change (`decisions.md` Q11).
-- Chains `risk-overflow`, `engine-book`, `stats-pbo`, `config-rate`, `live-hygiene`, `live-rebalance`, `data-hygiene`, `strategy-cast`, `mock-pins`, `capture` and `store-pins` are built. They get no new step. The signatures and the behaviour they built do not change.
-- The second 2026-12-01 revision changes no source file. Its five new steps (K33, G42, G43, O96, O97) are tests only.
+- Chains `risk-overflow`, `engine-book`, `stats-pbo`, `config-rate`, `live-hygiene`, `live-rebalance`, `data-hygiene`, `strategy-cast`, `mock-pins`, `capture` and `store-pins` are built. This revision gives them no new step. The signatures and the behaviour they built do not change. Chain `live-hygiene` got the tests-only step O96 from its own re-plan.
+- The second 2026-12-01 revision changes no source file. Its five new steps (K33, G42, G43, O97, O98) are tests only. O96 belongs to chain `live-hygiene` (re-plan 1 of that chain).
 - Not reopened: pin G-03 / old 457; `decisions.md` Q11; old 146 and old 448 (an ineligible symbol closes with its reason recorded and no alert).
 - `OrderIntent` keeps its public fields (standards precedence row 10).
 - Pins of `decisions.md` stay: G-01 to G-04, G-26, G-27, G-50 to G-52, G-57 to G-59, G-61 to G-63, G-90, G-91, G-93.
@@ -534,8 +534,8 @@ Source: `.devteam/state/gaps/codebase-audit.md` (21 lines of chains `engine-book
 | 6 | J08 | The check of R-552 is a `pt-archtest` scan outside the Files of J08 | spec | D-97; R-552 clauses (a) and (b); step W11 Uses the six `lib.rs` files |
 | 7 | J08 | The inputs of the gross-sum case of R-599 | spec | R-599 takes the inputs as built |
 | 8 | O83 | "Every bar missing" is not tested; the message for several symbols | spec | D-96; R-560 and its edge row reworded to the built test (every `all` bar missing); every raw bar missing: R-651 |
-| 9 | O83 | A held position outside the universe is not checked for an adjusted close | pin | D-94; section 4; R-560 reworded; R-650; step O96 |
-| 10 | O83 | With every bar missing the reference-date check alerts first | pin | D-95; 6.3; R-651; step O97 |
+| 9 | O83 | A held position outside the universe is not checked for an adjusted close | pin | D-94; section 4; R-560 reworded; R-650; step O97 |
+| 10 | O83 | With every bar missing the reference-date check alerts first | pin | D-95; 6.3; R-651; step O98 |
 | 11 | G28 | An empty universe | pin | D-92; 6.1; 6.2 "Refused before any request"; R-648; step G42 |
 | 12 | G28 | `today` minus 30 days before `NaiveDate::MIN` | pin | D-92; 6.2 "Refused before any request"; R-648; step G42 |
 | 13 | G29 | `today` minus 14 days and minus 1 day before `NaiveDate::MIN` | spec | 6.2: both dates exist whenever the 30-day date does |
