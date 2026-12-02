@@ -185,7 +185,7 @@ fn trade(
         .rejected
         .extend(gate.rejected.into_iter().map(|(o, r)| (date, o, r)));
     for fill in broker.execute(date, &gate.approved, view)? {
-        book.apply_fill(&fill);
+        book.apply(&fill)?;
         result.cost_total += fill.cost.0;
         result.traded_notional += fill.price.value() * Decimal::from(fill.qty);
         result.fills.push((date, fill));
