@@ -8,6 +8,8 @@ Revision 2026-12-01 (`decisions.md` Q10): section 5.2 gained `try_alert` and `re
 
 Revision 2026-12-01 (wave-3 gap closure, `decisions.md` Q11): precedence rows 5 and 9 changed or added. Code read for the revision: `integration/codebase-audit` at `81253b7`. No standard was added or removed. No new item needs an exception: the revision adds no `pub fn`.
 
+Revision 2026-12-01 (second gap closure, `decisions.md` "Revision 2026-12-01 (second)"): ST-31 and ST-32 added, both with `review` enforcement; precedence row 3 changed; precedence row 10 added. Code read for the revision: `integration/codebase-audit` at `1b50b28`, `chain/codebase-audit/risk-overflow` at `bd95f59`, `chain/codebase-audit/live-rebalance` at `70044ca`, `chain/codebase-audit/capture` at `634ad2e`. No standard was removed. No new item needs an exception: the revision adds no `pub fn` and no source change.
+
 ## 1. Languages and domain
 
 | Item | Value |
@@ -31,7 +33,7 @@ Revision 2026-12-01 (wave-3 gap closure, `decisions.md` Q11): precedence rows 5 
 | "Security-sensitive services": dependency audit and secret scan at T2 | registry, domain table | `cargo-deny`, secret scan |
 | CWE-400 (uncontrolled resource consumption) | research, cwe.mitre.org; `ureq` 3.5 `Timeouts::default()` has every limit `None` | A total timeout on every HTTP agent |
 | `CLAUDE.md` conventions | repository | Toolchain pin, `rustfmt`, Clippy with warnings denied, no `unsafe`, decimals, one error enum per crate |
-| Default style rules | registry, "Default style" | Rows ST-08 to ST-17 |
+| Default style rules | registry, "Default style" | Rows ST-08 to ST-17, ST-31, ST-32 |
 
 ## 3. Rules
 
@@ -71,6 +73,8 @@ Money files (ST-01): `crates/core/src/money.rs`, `crates/core/src/cost.rs`, `cra
 | ST-28 | A floating-point result is compared within a named tolerance. | registry numerical | review: a diff adds `assert_eq!` or `==` on an `f64` under `crates/*/tests` |
 | ST-29 | Every HTTP agent has a total timeout. | CWE-400 | archtest: every `Agent::config_builder()` under `crates/*/src` is followed, before `.build()`, by `.timeout_global(Some(` |
 | ST-30 | A statement that ignores a conflict ignores only the documented key. | registry data pipelines | review: a diff adds `OR IGNORE`, `OR REPLACE` or `DO NOTHING` under `crates/store/src` |
+| ST-31 | Library and binary code builds an `OrderIntent` only through `OrderIntent::new`. | default style (illegal states unrepresentable); S1-R55 | review: a diff adds the text `OrderIntent {` under `crates/*/src` outside `crates/core/src/types.rs` |
+| ST-32 | An item-level `allow` attribute names no lint of ST-10 or ST-12. | default style (errors as values); Clippy `pedantic` and `restriction` subsets of section 2 | review: a diff adds `#[allow(clippy::` under `crates/*/src` |
 
 ## 4. Precedence
 
@@ -80,13 +84,14 @@ Order: digest and `decisions.md`, then domain standard, then language standard, 
 | --- | --- | --- |
 | 1 | ST-13 against existing boundary types (`OrderSummary.side: String`, the four `bool` fields of `AuthContext`, `FirstOrderApproval.side: String`) | `decisions.md` Q2 and Q3: no interface changes; ST-13 applies to new items only |
 | 2 | Registry "UTC instants with stated precision" against pin G-16 (second precision in `ops.rs`, insertion order breaks ties) | `decisions.md` "Pinned behaviours": G-16 stays |
-| 3 | ST-10 against `pt-mock-alpaca`, a test double with seven `expect` calls | Domain use wins: the crate carries `#![allow(clippy::expect_used)]`; a panic in the double fails the test that uses it |
+| 3 | ST-10 against `pt-mock-alpaca`, a test double with seven `expect` calls | Domain use wins: the crate carries `#![allow(clippy::expect_used)]` in `crates/mock-alpaca/src/lib.rs`; a panic in the double fails the test that uses it. Once the six fix steps of R-552 have landed, no other file under `crates/*/src` holds an inner `#![allow(clippy::` attribute, the other files of the mock included (scan of step W11). An item-level `#[allow(clippy::` is outside that scan and under ST-32; the three at `1b50b28` name `too_many_arguments` (`crates/engine/src/simulate.rs`, `crates/store/src/ops.rs`) and `type_complexity` (`crates/mock-alpaca/src/server.rs`) |
 | 4 | ST-10 and ST-12 against helper functions of integration tests, which use `expect` | The strict lints run on `--lib --bins` only; ST-20 still covers every target |
 | 5 | Clippy `pedantic` and `restriction` lints not selected: `cast_precision_loss` (26 findings), `indexing_slicing` (57), `arithmetic_side_effects` (155), `float_cmp` (2), measured on `--lib --bins` at `0708e82` | Default style "Plain over clever": the findings are index and float code that is correct by construction; overflow is covered by requirements R-599, R-600, R-606 and R-646 and the property tests |
 | 6 | ST-14 against accounting loops that update one book in order | Section 5 exceptions |
 | 7 | Old architecture 7.3 "no random-number crate" against `decisions.md` "`proptest` is added as a dev-dependency only" | `decisions.md`; ST-27 keeps runs reproducible |
 | 8 | ST-13 against `pt_data::capture::redact(file: &str, body: &str, scrub: &[String])`, built and reviewed in chain `skeleton` with two adjacent `&str` parameters | `decisions.md` Q8: the signature stays; section 5.2 lists the exception |
 | 9 | ST-10 against `Price::notional`, an unchecked `Decimal` multiplication that panics above `Decimal::MAX` and that `clippy::panic` does not see (`arithmetic_side_effects` is not selected, row 5) | `decisions.md` Q11: the call in `crates/ops/src/report.rs` is replaced by a checked multiplication (R-606); `Price::notional` and its four other call sites (`crates/engine/src/book.rs`, `simulate.rs`, `cost.rs`, `crates/shadow/src/daily.rs`) are not changed |
+| 10 | Default style "Illegal states unrepresentable" against `pt_core::types::OrderIntent`, whose public fields let a caller build a quantity of 0 or a leg outside 1 and 2 without `OrderIntent::new` | Row 1 applies: an existing boundary type is not changed. No file under `crates/*/src` other than `crates/core/src/types.rs` holds the text `OrderIntent {` at `bd95f59` and at `1b50b28`; ST-31 keeps it so. `check_orders` does not exempt a zero-quantity order (R-599) |
 
 ## 5. Exceptions
 
