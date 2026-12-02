@@ -257,3 +257,48 @@ Answer: `fidelity` returns it (option B).
 - The landed chains and the six chains in flight (`ops-overflow`, `live-rebalance-pins`, `validate-fixes`, `shadow-fixes`, `live-alerts`, `live-killswitch-intents`) get no new step and no changed step row.
 - Source changes: `crates/alpaca/src/error.rs` (E41), `crates/live/src/killswitch.rs` (O100), `crates/live/src/context.rs`, `rebalance.rs` and `settle.rs` (O104), `crates/shadow/src/fidelity.rs` (P24). One observable behaviour changes, that of Q12; E41, O100 and O104 change none.
 - New IDs start at R-652, D-101, E41, O100 and P24. Every ID from `O01` to `O99` is a commit subject on `main` or a step of the plan, and a step is done when `[<ID>]` is in the history, so the steps of `pt-live` go on with three digits.
+
+## Revision 2026-12-01 (fourth): close the gaps of chains properties-money, engine-close, capture-pins and cli-wiring
+
+Goal: close the 10 requirement gaps logged by steps V19, V20, V21, K32, K33, G41 and R72 after the third revision. Q13 answered by the owner on 2026-12-01. Code state: `main` at `d875c5d`, `chain/codebase-audit/properties-money` at `bbeab1c` (steps V19 and V20 committed; V21 and V22 not built), `chain/codebase-audit/engine-close` at `17d2720`, `chain/codebase-audit/capture-pins` at `730eb50`, `chain/codebase-audit/cli-wiring` at `a125b69`.
+
+### Question
+
+**Q13. Does `target_weights` keep the order of paper-trader architecture 5.10.3, where the rounding comes after the clamp?** (raised by step V21; answered by the owner on 2026-12-01, relayed by the coordinator)
+Answer: keep the order (option A).
+- The problem: R-613 asked `|w| <= max_weight` for every weight. `target_weights` clamps each weight to `[-max_weight, +max_weight]`, scales all weights to `max_gross`, then rounds each to 6 places with midpoints away from zero (5.10.3 steps 5 to 7). A weight at the cap can round up: `max_weight = 0.1234567` gives a weight of 0.123457.
+- The ruling: the order of 5.10.3 stays (clamp, gross scale, `round6`). The cap clause of R-613 becomes "every weight has `|w| <= round6(max_weight)`", compared exactly as decimals, with no float tolerance.
+- No source file changes. `crates/portfolio/src/weights.rs` stays as built.
+- Not chosen: any change to the order of 5.10.3.
+
+### Assumptions (stated by the architect, not challenged by the owner)
+
+**The inputs of the sizing property** (the R-613 line of step V21)
+- Signals and volatilities are each a finite value or one of NaN, `+inf` and `-inf`. Ranges of the finite values: signals in [-3, 3], volatilities in [0.001, 1].
+- The covariance has a finite entry for every ordered pair, is symmetric and has a positive diagonal. It is not forced positive semi-definite: when `u' C u` is not finite and positive, `target_weights` returns every weight 0, and every clause holds.
+- "A symbol with a non-finite input" is a symbol whose signal or volatility is not finite. A non-finite covariance entry is outside the property and is not tested.
+- `target_vol`, `max_weight` and `max_gross` are each an `f64` in (0, 1], the range `pt-config` accepts for the two caps. `risk.ineligible` is empty.
+- `round6(max_weight)` is `round6` of the decimal that `max_weight` prints as in shortest round-trip form. A text that `Decimal::from_scientific` refuses is a value below 10^-12 and counts as 0, as in `target_weights`.
+- The row of step V21 keeps its text. V21 is not built.
+
+**Gaps the built tests already close.** Each requirement cell is reworded to the built test. No new step.
+- V19 / R-611, decimals: a `Decimal` holds a 96-bit mantissa, so a value with 12 places cannot reach 10^18. The generator takes a mantissa below the smaller of 10^(18 + places) and 2^96 - 1, in magnitude. Up to 10 places the magnitude stays below 10^18; at 11 places below about 7.9 * 10^17; at 12 places below about 7.9 * 10^16.
+- V19 / R-611, errors: a finite `x <= 0`, `-0.0` included, gives `CoreError::NonPositivePrice`. NaN, `-NaN`, `+inf` and `-inf` give `CoreError::NotFinite`. The doc comment of `Price::from_f64_shortest` states both.
+- V19 / R-618: "failure persistence is off" is `runner().config().failure_persistence.is_none()`. The case count is `runner().config().cases == 256`, and one run calls its body 256 times. The fixed seed is checked inside one test process: two runners draw the same `u64`. No test compares two processes; the seed is a constant of `crates/validate/tests/common/prop.rs`.
+- V20 / R-612, dates: a first date 0 to 2999 days after 2010-01-01, then 1 to 399 gaps of 1 to 45 days each.
+- V20 / R-612, "another calendar month": the `trade_date` has a year and month that differ from those of the `signal_date`.
+- K33 / R-647 edge rows: the two rows state the costs and the starting book of the built test (cost 2 from an entry of 0; costs 3 and 2 on +10 A).
+- G41 / R-637: after five 500 replies the `clock.json` entry has status 500 and `records == None`. That is R-585, built by step G33 in `crates/data/tests/capture_failed.rs`. R-637 asserts the request counts of that case and nothing else.
+- K32 / R-601: "unchanged" means the existing tests pass with no edit and no new test: `crates/engine/tests/simulate_zero_cost.rs` and `simulate_costed.rs` for old 199 and old 200, `crates/shadow/tests/shadow_trade_day.rs`, `shadow_quiet_day.rs` and `shadow_states.rs` for old 333, old 334 and old 520. The Uses entry `crates/shadow/src/daily.rs` of step K32 names a file its scan reads; that file has called `Book::apply` since step P20. The row of K32 is committed and keeps its text.
+
+**The store of the read-only commands** (the outside-scope line of step R72)
+- `backtest crosscheck`, `validate dsr`, `validate pbo` and `validate benchmark` open the store with `Store::open` and create no directory. With a `run.db_path` whose parent directory is missing, each exits 1 with `opening store <db_path>: ...` on standard error, and the directory is not created.
+- This stays as built. Q2 allows no change to a command, and `wiring::open_store` would create the directory and an empty database in it. D-59 removed the copy of `open_store` in `backtest run` only.
+- `gates` opens the store only when its file exists. It is unchanged and not part of the pin.
+- R-592 is narrowed to the config load and to the commands that create the store's directory. R-658 pins the four commands and counts the `Store::open(` calls of `crates/cli/src` per file.
+- New chain `cli-store-pins`: After `skeleton`, `cli-wiring`. One tests-only step, R75.
+
+**Structure of the revision.**
+- The landed chains and the seven chains in flight (`properties-money`, `cli-wiring`, `capture-pins`, `engine-close`, `shadow-replay-store`, `live-killswitch-intents`, `alpaca-not-cancelable`) get no new step and no changed step row.
+- Source changes: none.
+- New IDs start at R-658, D-106 and R75.
