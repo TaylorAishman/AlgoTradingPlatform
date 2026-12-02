@@ -195,7 +195,7 @@ pub fn flatten(ctx: &LiveContext) -> Result<FlattenReport, LiveError> {
         if stored.is_none() {
             let symbol = Symbol::new(&p.symbol)
                 .map_err(|e| LiveError::Invalid(format!("position symbol: {e}")))?;
-            ctx.store.insert_order(&OrderRow {
+            let row = OrderRow {
                 client_order_id: order.client_order_id.clone(),
                 decision_id: None,
                 symbol,
@@ -207,11 +207,14 @@ pub fn flatten(ctx: &LiveContext) -> Result<FlattenReport, LiveError> {
                 filled_qty: 0,
                 reference_price: Decimal::ZERO,
                 trade_date: today,
-            })?;
+            };
             // Before the opening balance exists the paper book does not hold
-            // this position, so its closing fill must stay off the ledger.
+            // this position, so its closing fill must stay off the ledger. The
+            // row is stored off-ledger in one transaction (R-564).
             if ctx.store.ledger(Book::Paper)?.is_empty() {
-                ctx.store.mark_off_ledger(&order.client_order_id)?;
+                ctx.store.insert_order_off_ledger(&row)?;
+            } else {
+                ctx.store.insert_order(&row)?;
             }
         }
         if let Some(held) = order_by_client_id(ctx.http, &order.client_order_id)? {
