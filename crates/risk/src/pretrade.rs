@@ -47,6 +47,8 @@ pub struct GateOutcome {
 /// a resulting position value too large for `Decimal`, is rejected `WeightCap`.
 /// A gross exposure too large for `Decimal` cannot be valued, so every order
 /// that passed the earlier checks is rejected `Gross`, reducing orders included.
+///
+/// `approved` and `rejected` each list their orders in input order.
 pub fn check_orders(
     orders: &[OrderIntent],
     positions: &Positions,
@@ -60,10 +62,13 @@ pub fn check_orders(
     };
     let mut running: BTreeMap<Symbol, i64> =
         positions.iter().map(|(k, v)| (k.clone(), *v)).collect();
-    let mut passed: Vec<(OrderIntent, bool)> = Vec::new();
+    // One outcome per input order, in input order: `Ok(reducing)` when the
+    // order passed the per-order checks, else the reason it was rejected.
+    let mut outcomes: Vec<Result<bool, Rejection>> = Vec::with_capacity(orders.len());
+    let mut any_passed = false;
     for o in orders {
         if equity.0 <= Decimal::ZERO {
-            out.rejected.push((o.clone(), Rejection::NoEquity));
+            outcomes.push(Err(Rejection::NoEquity));
             continue;
         }
         let price = prices.get(&o.symbol).copied().unwrap_or(o.reference_price);
@@ -74,7 +79,7 @@ pub fn check_orders(
             None => true,
         };
         if over_notional {
-            out.rejected.push((o.clone(), Rejection::OrderNotional));
+            outcomes.push(Err(Rejection::OrderNotional));
             continue;
         }
         // A quantity or resulting position outside `i64` cannot be held.
@@ -87,7 +92,7 @@ pub fn check_orders(
             Err(_) => None,
         };
         let Some(after) = after else {
-            out.rejected.push((o.clone(), Rejection::WeightCap));
+            outcomes.push(Err(Rejection::WeightCap));
             continue;
         };
         let same_side = after == 0 || after.signum() == before.signum();
@@ -99,12 +104,13 @@ pub fn check_orders(
                 None => true,
             };
             if over_weight {
-                out.rejected.push((o.clone(), Rejection::WeightCap));
+                outcomes.push(Err(Rejection::WeightCap));
                 continue;
             }
         }
         running.insert(o.symbol.clone(), after);
-        passed.push((o.clone(), reducing));
+        outcomes.push(Ok(reducing));
+        any_passed = true;
     }
     let mut ref_prices: BTreeMap<&Symbol, Price> = BTreeMap::new();
     for o in orders {
@@ -131,14 +137,19 @@ pub fn check_orders(
             None => unpriced = true,
         }
     }
-    let over_gross = !passed.is_empty() && (unpriced || gross > cap(limits.max_gross, equity.0));
-    for (o, reducing) in passed {
-        // A reducing order is exempt from the gross cap, but not when the
-        // batch cannot be valued at all.
-        if over_gross && (unpriced || !reducing) {
-            out.rejected.push((o, Rejection::Gross));
-        } else {
-            out.approved.push(o);
+    let over_gross = any_passed && (unpriced || gross > cap(limits.max_gross, equity.0));
+    for (o, outcome) in orders.iter().zip(outcomes) {
+        match outcome {
+            Err(reason) => out.rejected.push((o.clone(), reason)),
+            // A reducing order is exempt from the gross cap, but not when the
+            // batch cannot be valued at all.
+            Ok(reducing) => {
+                if over_gross && (unpriced || !reducing) {
+                    out.rejected.push((o.clone(), Rejection::Gross));
+                } else {
+                    out.approved.push(o.clone());
+                }
+            }
         }
     }
     out
