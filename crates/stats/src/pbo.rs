@@ -30,6 +30,9 @@ pub fn n_combinations(partitions: usize) -> Result<u64, StatsError> {
     u64::try_from(result).map_err(|_| overflow())
 }
 
+/// Largest number of combinations `pbo_cscv` evaluates (R-602, D-50).
+const MAX_COMBINATIONS: u64 = 1_000_000;
+
 /// Result of a CSCV run.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PboResult {
@@ -124,6 +127,7 @@ fn next_combination(idx: &mut [usize], n: usize) -> bool {
 /// Probability of backtest overfitting over a returns matrix (rows are periods, columns are trials).
 ///
 /// Returns the logits and PBO over every combination of partitions; a zero-std Sharpe counts as 0.0.
+/// More than 1,000,000 combinations is `OutOfDomain`, refused before any allocation.
 pub fn pbo_cscv(returns: &[Vec<f64>], partitions: usize) -> Result<PboResult, StatsError> {
     if partitions == 0 || !partitions.is_multiple_of(2) {
         return Err(StatsError::InvalidPartition(format!(
@@ -144,6 +148,13 @@ pub fn pbo_cscv(returns: &[Vec<f64>], partitions: usize) -> Result<PboResult, St
             "returns must be finite numbers".to_string(),
         ));
     }
+    // Refuse before allocating: the logits vector holds one f64 per combination.
+    let combinations = n_combinations(partitions)?;
+    if combinations > MAX_COMBINATIONS {
+        return Err(StatsError::OutOfDomain(format!(
+            "{partitions} partitions give {combinations} combinations, above the limit of {MAX_COMBINATIONS}"
+        )));
+    }
     let block = returns.len() / partitions;
     let rows_used = block * partitions;
     let used = &returns[returns.len() - rows_used..];
@@ -152,7 +163,7 @@ pub fn pbo_cscv(returns: &[Vec<f64>], partitions: usize) -> Result<PboResult, St
     let mut idx: Vec<usize> = (0..half).collect();
     let mut mask = vec![false; partitions];
     let mut oos = vec![0.0; cols];
-    let mut logits = Vec::with_capacity(usize::try_from(n_combinations(partitions)?).unwrap_or(0));
+    let mut logits = Vec::with_capacity(usize::try_from(combinations).unwrap_or(0));
     loop {
         mask.iter_mut().for_each(|m| *m = false);
         for &b in &idx {
