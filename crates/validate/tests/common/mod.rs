@@ -2,6 +2,8 @@
 //! bars for S1 to S5 and BIL on every weekday of 2024, and a matching config.
 #![allow(dead_code)]
 
+pub mod prop;
+
 use chrono::{DateTime, Datelike, NaiveDate, TimeZone, Utc, Weekday};
 use pt_config::config::{parse, Config};
 use pt_core::money::Price;
