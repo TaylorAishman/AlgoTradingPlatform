@@ -46,7 +46,8 @@ fn mean(values: &[f64]) -> f64 {
 }
 
 /// Summarises the stored paper, shadow and slippage records. Each paper
-/// decision is replayed with `replay_decision`, skipped_late ones included.
+/// decision is replayed with `replay_decision`, skipped_late ones included;
+/// a decision whose replay returns an error counts as a replay mismatch.
 pub fn fidelity(
     store: &Store,
     cfg: &Config,
@@ -78,8 +79,15 @@ pub fn fidelity(
     let decisions = store.decisions(Mode::Paper)?;
     let mut replay_mismatches = 0;
     for row in &decisions {
-        if !replay_decision(store, cfg, strategy, row.id)?.matches {
-            replay_mismatches += 1;
+        // A decision that cannot be replayed counts as a mismatch, so the
+        // reports are still written and the sign-off fails (D-48).
+        match replay_decision(store, cfg, strategy, row.id) {
+            Ok(result) => {
+                if !result.matches {
+                    replay_mismatches += 1;
+                }
+            }
+            Err(_) => replay_mismatches += 1,
         }
     }
 
@@ -88,7 +96,12 @@ pub fn fidelity(
         if row.status == "skipped_late" {
             late_rebalances += 1;
         } else if row.status == "planned" {
-            let record = record_from_json(&row.inputs_json)?;
+            // Inputs that cannot be parsed are already counted as a replay
+            // mismatch; they give no bootstrap flag, so they are not late.
+            let record = match record_from_json(&row.inputs_json) {
+                Ok(record) => record,
+                Err(_) => continue,
+            };
             let next = calendar.next_session(row.signal_date);
             if !record.bootstrap
                 && matches!((row.trade_date, next), (Some(trade), Some(next)) if trade > next)

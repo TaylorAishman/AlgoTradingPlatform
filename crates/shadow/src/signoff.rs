@@ -112,7 +112,8 @@ pub fn evaluate(f: &Fidelity, cfg: &Config) -> SignoffReport {
     }
 }
 
-/// Write the sign-off report to `signoff.md` in `out_dir`.
+/// Write the sign-off report to `signoff.md` in `out_dir`, replacing any
+/// earlier one atomically through a temporary file in the same directory.
 pub fn write_signoff(report: &SignoffReport, out_dir: &Path) -> Result<PathBuf, ShadowError> {
     let word = match report.verdict {
         Verdict::Pass => "PASS",
@@ -132,7 +133,16 @@ pub fn write_signoff(report: &SignoffReport, out_dir: &Path) -> Result<PathBuf, 
         ));
     }
     text.push_str("\nPaper trading validates the system, not the strategy.\n");
+    // Write beside the report, then rename over it, so a reader never sees a
+    // half-written sign-off (R-604).
     let path = out_dir.join("signoff.md");
-    fs::write(&path, text).map_err(|e| ShadowError::Io(e.to_string()))?;
+    let tmp = out_dir.join("signoff.md.tmp");
+    fs::write(&tmp, text).map_err(|e| ShadowError::Io(e.to_string()))?;
+    if let Err(e) = fs::rename(&tmp, &path) {
+        // Best-effort cleanup: the rename error is the one returned, so a
+        // failure to remove the temporary file is ignored.
+        let _ = fs::remove_file(&tmp);
+        return Err(ShadowError::Io(e.to_string()));
+    }
     Ok(path)
 }

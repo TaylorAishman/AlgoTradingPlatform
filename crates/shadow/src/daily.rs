@@ -28,8 +28,9 @@ const SENT: [OrderState; 5] = [
 /// Compare the paper return of `date` with a shadow simulation of the same day.
 ///
 /// The shadow book starts from the paper ledger at the previous session's
-/// close, fills every order sent for `date` completely at the raw open with
-/// `cost.shadow`, charges borrow on shorts and marks at the raw close. The
+/// close, fills every order sent for `date` that is not off-ledger completely
+/// at the raw open with `cost.shadow`, charges borrow on shorts and marks at
+/// the raw close. The
 /// paper return comes from the paper equity snapshots of the previous session
 /// and `date`. `diff` is paper minus shadow. A date that is not a session, has
 /// no previous session, or lacks either snapshot is `NotFound`.
@@ -50,22 +51,27 @@ pub fn shadow_day(store: &Store, cfg: &Config, date: NaiveDate) -> Result<Shadow
     book.positions = store.positions_at(Book::Paper, prev)?;
     let shadow_start = book.equity(&raw_closes(store, cfg, &book, prev)?)?;
 
-    let mut orders: Vec<_> = store
-        .orders_in_states(&SENT)?
-        .into_iter()
-        .filter(|o| o.trade_date == date)
-        .collect();
+    let mut orders = Vec::new();
+    for order in store.orders_in_states(&SENT)? {
+        if order.trade_date != date {
+            continue;
+        }
+        if store.is_off_ledger(&order.client_order_id)? {
+            continue;
+        }
+        orders.push(order);
+    }
     orders.sort_by(|a, b| a.client_order_id.cmp(&b.client_order_id));
     for order in orders {
         let open = raw_bar(store, cfg, &order.symbol, date)?.open;
         let cost = fill_cost(&cfg.cost.shadow, order.qty, open, None)?;
-        book.apply_fill(&Fill {
+        book.apply(&Fill {
             symbol: order.symbol,
             side: order.side,
             qty: order.qty,
             price: open,
             cost,
-        });
+        })?;
     }
 
     let closes = raw_closes(store, cfg, &book, date)?;
