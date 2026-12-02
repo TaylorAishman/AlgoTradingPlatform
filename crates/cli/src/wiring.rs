@@ -99,6 +99,20 @@ pub fn stage_refusal(command: &str, required: Stage) -> anyhow::Result<Option<St
     )))
 }
 
+/// Refuse a config whose `strategy.id` is not the id of the strategy this
+/// binary runs (D-44). Called by `run`, `report` and `signoff report` before
+/// they open the store or send a request.
+pub fn require_running_strategy(cfg: &Config) -> anyhow::Result<()> {
+    let running = pt_strategy::tsmom::ID;
+    if cfg.strategy.id != running {
+        return Err(anyhow!(
+            "strategy.id is {:?}; this binary runs only {running:?}",
+            cfg.strategy.id
+        ));
+    }
+    Ok(())
+}
+
 /// Open the store at `db_path`, creating its parent directory first.
 pub fn open_store(db_path: &str) -> anyhow::Result<Store> {
     let path = Path::new(db_path);
