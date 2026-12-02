@@ -125,8 +125,10 @@ fn count_records(body: &str) -> Option<usize> {
 /// `account_number`, and in every file the values of `account_id` and
 /// `account_number` at any depth, become `"REDACTED"`; every occurrence of a
 /// non-empty scrub string inside a key or a string value becomes `***`; the
-/// result is pretty-printed JSON. A body that is not JSON (including the empty
-/// body) changes only by the scrub strings.
+/// result is pretty-printed JSON, and every scrub string still found in that
+/// text (inside a number, or across the JSON layout) becomes `***` too, so the
+/// output may then not be valid JSON. A body that is not JSON (including the
+/// empty body) changes only by the scrub strings.
 pub fn redact(file: &str, body: &str, scrub: &[String]) -> String {
     let Ok(mut value) = serde_json::from_str::<Value>(body) else {
         return scrub_text(body, scrub);
@@ -141,7 +143,8 @@ pub fn redact(file: &str, body: &str, scrub: &[String]) -> String {
     redact_value(&mut value, scrub);
     // Serializing a `Value` fails only for non-string map keys, which a parsed
     // `Value` cannot hold; an empty result never leaks the original body.
-    serde_json::to_string_pretty(&value).unwrap_or_default()
+    let pretty = serde_json::to_string_pretty(&value).unwrap_or_default();
+    scrub_text(&pretty, scrub)
 }
 
 /// Replaces account fields at any depth and scrubs keys and string values.
