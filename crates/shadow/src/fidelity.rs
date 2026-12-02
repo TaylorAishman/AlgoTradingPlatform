@@ -3,6 +3,7 @@
 use crate::error::ShadowError;
 use crate::replay::replay_decision;
 use pt_config::config::Config;
+use pt_data::error::DataError;
 use pt_engine::decision::record_from_json;
 use pt_store::db::Store;
 use pt_store::error::StoreError;
@@ -47,7 +48,8 @@ fn mean(values: &[f64]) -> f64 {
 
 /// Summarises the stored paper, shadow and slippage records. Each paper
 /// decision is replayed with `replay_decision`, skipped_late ones included;
-/// a decision whose replay returns an error counts as a replay mismatch.
+/// a decision whose replay returns an error counts as a replay mismatch,
+/// except a store failure, which is returned (D-105).
 pub fn fidelity(
     store: &Store,
     cfg: &Config,
@@ -80,13 +82,16 @@ pub fn fidelity(
     let mut replay_mismatches = 0;
     for row in &decisions {
         // A decision that cannot be replayed counts as a mismatch, so the
-        // reports are still written and the sign-off fails (D-48).
+        // reports are still written and the sign-off fails (D-48). A store
+        // failure is not such a decision and is returned (D-105).
         match replay_decision(store, cfg, strategy, row.id) {
             Ok(result) => {
                 if !result.matches {
                     replay_mismatches += 1;
                 }
             }
+            Err(e @ ShadowError::Store(_)) => return Err(e),
+            Err(e @ ShadowError::Data(DataError::Store(_))) => return Err(e),
             Err(_) => replay_mismatches += 1,
         }
     }
