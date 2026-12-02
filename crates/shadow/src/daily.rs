@@ -59,13 +59,13 @@ pub fn shadow_day(store: &Store, cfg: &Config, date: NaiveDate) -> Result<Shadow
     for order in orders {
         let open = raw_bar(store, cfg, &order.symbol, date)?.open;
         let cost = fill_cost(&cfg.cost.shadow, order.qty, open, None)?;
-        book.apply_fill(&Fill {
+        book.apply(&Fill {
             symbol: order.symbol,
             side: order.side,
             qty: order.qty,
             price: open,
             cost,
-        });
+        })?;
     }
 
     let closes = raw_closes(store, cfg, &book, date)?;
