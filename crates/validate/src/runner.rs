@@ -19,7 +19,7 @@ use pt_engine::simulate::{SimConfig, SimResult};
 use pt_stats::descriptive::returns_from_equity;
 use pt_stats::perf::{annualized_sharpe, annualized_vol, cagr, max_drawdown, sharpe};
 use pt_store::db::Store;
-use pt_store::ops::TrialRow;
+use pt_store::ops::{BacktestSave, TrialRow};
 use pt_strategy::benchmark::LongOnly;
 use pt_strategy::strategy::Strategy;
 use pt_strategy::tsmom::{Tsmom, TsmomParams};
@@ -364,23 +364,26 @@ pub fn run_and_record_with(
     let n_obs = u32::try_from(excess.len())
         .map_err(|_| ValidateError::Invalid("too many observations".into()))?;
     let hash = trial_hash(cfg, req, &strategy.params_canonical());
-    let run_id = store.save_backtest_with_capital(
-        strategy.id(),
-        &hash,
-        &config_hash(cfg),
-        req.initial_capital,
-        source.as_str(),
-        &result.equity,
-        clock.now_utc(),
-    )?;
+    let cfg_hash = config_hash(cfg);
+    let run = BacktestSave {
+        family: strategy.id(),
+        trial_hash: &hash,
+        config_hash: &cfg_hash,
+        initial_capital: req.initial_capital,
+        capital_source: source.as_str(),
+        equity: &result.equity,
+        at: clock.now_utc(),
+    };
     // A repeat of the same family and hash counts as another run, not another trial.
-    store.register_trial(&TrialRow {
+    let trial = TrialRow {
         family: strategy.id().to_string(),
         trial_hash: hash.clone(),
         sharpe: sharpe(&excess),
         n_obs,
         runs: 1,
-    })?;
+    };
+    // One transaction: a stop cannot leave a run whose trial is not counted.
+    let run_id = store.save_backtest_and_register(&run, &trial)?;
     Ok(BacktestOutcome {
         run_id,
         trial_hash: hash,
