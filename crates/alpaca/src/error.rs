@@ -39,4 +39,10 @@ impl AlpacaError {
             }
         )
     }
+
+    /// True exactly for `Rejected` with status 422: the broker's answer to the cancel of
+    /// an order that can no longer be cancelled (D-101). `is_order_reject` is unchanged.
+    pub fn is_not_cancelable(&self) -> bool {
+        matches!(self, AlpacaError::Rejected { status: 422, .. })
+    }
 }
