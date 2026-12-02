@@ -117,7 +117,8 @@ impl Gate {
 
     /// Authorise one order. Fails closed: below `FirstOrder` the stage forbids
     /// it, and in `Paper` the strategy must be on the allowlist exactly.
-    /// In `FirstOrder` only the single approved order may go, once.
+    /// In `FirstOrder` only the single approved order may go, once. A
+    /// kill-switch (`pt-flatten-`) id is refused in every stage.
     pub fn authorize(
         &self,
         order: &OrderSummary,
@@ -133,6 +134,12 @@ impl Gate {
         // is flat. Checked before every other rule, so no flag waives it.
         if self.owner.account_flat_confirmed_on.is_none() {
             return Err(GateError::FlatNotConfirmed);
+        }
+        // R-553 (D-33): a `pt-flatten-` order is valid only for the positions
+        // read when the owner asked; only `authorize_kill_switch` may permit it.
+        // Checked in every stage, before any flag can waive it.
+        if order.client_order_id.starts_with("pt-flatten-") {
+            return Err(GateError::KillSwitchOnly);
         }
         if self.owner.stage == Stage::FirstOrder {
             return self.authorize_first_order(order, ctx);
@@ -177,7 +184,8 @@ impl Gate {
     }
 
     /// R-268: the `FirstOrder` stage. Fails closed: a permit is issued only for
-    /// the order the owner approved in `[first_order]`, on its day, once. The
+    /// the order the owner approved in `[first_order]`, on its day, once, with
+    /// a `pt-first-` client order id. The
     /// caller has already checked the flat confirmation. The allowlist does not
     /// apply: the approval itself authorises this one order.
     fn authorize_first_order(
@@ -206,7 +214,10 @@ impl Gate {
         // Exact comparison: no case or whitespace folding.
         // Only the approved quantity is authorised: `max_qty` is not a ceiling
         // for the order. A zero quantity is never approved.
-        let matches = order.symbol == approved.symbol
+        // R-554 (D-34): the first order carries a `pt-first-` id, so a
+        // strategy order cannot use the approval. Case-sensitive.
+        let matches = order.client_order_id.starts_with("pt-first-")
+            && order.symbol == approved.symbol
             && order.side == approved.side
             && order.qty >= 1
             && order.qty == approved.qty

@@ -36,7 +36,7 @@ fn gate() -> Gate {
 
 fn order(symbol: &str, side: &str, qty: u64) -> OrderSummary {
     OrderSummary {
-        client_order_id: "fake-id-1".to_string(),
+        client_order_id: "pt-first-20261202-SPY".to_string(),
         symbol: symbol.to_string(),
         side: side.to_string(),
         qty,
