@@ -15,7 +15,7 @@ use pt_config::hash::config_hash;
 use pt_core::money::Money;
 use pt_core::order_state::OrderState;
 use pt_core::types::{PriceBasis, Side, Symbol};
-use pt_core::view::MarketView;
+use pt_core::view::{HistoryView, MarketView};
 use pt_data::view::StoreView;
 use pt_engine::decision::{
     decide, decision_to_json, params_from_config, record_to_json, DecisionInputs, DecisionRecord,
@@ -37,7 +37,8 @@ pub enum RebalanceOutcome {
     NotDue,
     /// A decision was recorded with this many planned orders.
     Recorded { decision_id: i64, orders: usize },
-    /// A needed symbol has no stored bar for the reference date; nothing was decided.
+    /// A needed symbol has no stored bar for the reference date, or no adjusted
+    /// close for the signal date; nothing was decided.
     DataNotReady,
     /// The trade date is past the allowed delay; the decision was stored as skipped.
     SkippedLate,
@@ -165,6 +166,32 @@ pub fn rebalance(ctx: &LiveContext, wire_clock: &WireClock) -> Result<RebalanceO
             "warn",
             "data_not_ready",
             &format!("no bar for {} on {ref_date}", missing.join(", ")),
+            false,
+            ctx.clock.now_utc(),
+        )?;
+        return Ok(RebalanceOutcome::DataNotReady);
+    }
+    // The signal is computed from adjusted closes up to the signal date; a
+    // missing one would silently make a symbol ineligible (D-36), so fail closed.
+    let mut needed: BTreeSet<Symbol> = inputs.universe.iter().cloned().collect();
+    needed.insert(symbol(&ctx.cfg.strategy.risk_free_symbol)?);
+    let no_adjusted: Vec<&str> = needed
+        .iter()
+        .filter(|s| {
+            let last = view.adj_closes(s, due.signal_date, 1);
+            !matches!(last.last(), Some((date, _)) if *date == due.signal_date)
+        })
+        .map(Symbol::as_str)
+        .collect();
+    if !no_adjusted.is_empty() {
+        ctx.store.record_alert(
+            "warn",
+            "data_not_ready",
+            &format!(
+                "no adjusted close for {} on {}",
+                no_adjusted.join(", "),
+                due.signal_date
+            ),
             false,
             ctx.clock.now_utc(),
         )?;
