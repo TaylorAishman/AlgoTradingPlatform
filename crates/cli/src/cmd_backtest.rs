@@ -127,12 +127,7 @@ fn run(
         to: date("--to", to)?,
         initial_capital,
     };
-    let path = Path::new(&cfg.run.db_path);
-    if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
-        std::fs::create_dir_all(parent)
-            .with_context(|| format!("creating {}", parent.display()))?;
-    }
-    let store = Store::open(path).with_context(|| format!("opening store {}", path.display()))?;
+    let store = wiring::open_store(&cfg.run.db_path)?;
     let out = run_and_record_with(&store, &cfg, &req, source, &SystemClock)?;
     let dsr = dsr_for_run(&store, &cfg, out.run_id, family(&req.strategy))?;
     let m = &out.metrics;
