@@ -6,6 +6,8 @@ Revision 2026-11-30 (gap closure, `decisions.md` Q7 to Q9): sections 3, 4, 6.1, 
 
 Revision 2026-12-01 (wave-3 gap closure, `decisions.md` Q11): sections 2.1, 2.3, 3, 4, 5, 6.1, 6.3, 6.4, 7 and 8 changed; sections 6.5 and 10 are new. Code state for the revision: `integration/codebase-audit` at `81253b7` (chains `skeleton`, `mock-faults`, `redact`, `alpaca-timeout`, `gate-doors`, `store-atomic` and `ops-alerts`, built, reviewed and merged there).
 
+Revision 2026-12-01 (second gap closure, `decisions.md` "Revision 2026-12-01 (second)"): sections 2.1, 2.3, 3, 4, 5, 6.1, 6.2, 6.3, 6.4 and 7 changed; section 11 is new. Code state for the revision: `integration/codebase-audit` at `1b50b28` (also holds chains `engine-book`, `stats-pbo`, `config-rate` and `live-hygiene`, and step J08 as `197599d`); `chain/codebase-audit/risk-overflow` at `bd95f59` (step J08 as rebuilt); `chain/codebase-audit/live-rebalance` at `70044ca`; `chain/codebase-audit/capture` at `634ad2e`. The revision changes no source file.
+
 ## 1. Scope
 
 Every confirmed finding of the source audit (section 4) is fixed or pinned in the crate that owns it. One read-only command, `trader capture`, stores the real Alpaca paper responses so that parsers and `pt-mock-alpaca` are tested against them. Property tests, fault injection, strict lints and T2 and T3 guardrails are added.
@@ -28,7 +30,7 @@ Every confirmed finding of the source audit (section 4) is fixed or pinned in th
 | S1-R76 | Failure drills leave ledger and broker in agreement: R-567, R-569; the fault hooks that drive them: R-638 to R-642 |
 | S1-R77 | Heartbeat with alerting: AF-04 |
 | S1-R78 | A kill switch that flattens: AF-02, AF-05, AF-07 |
-| S1-X15, S2-X07 | Credentials stay out of the repository: capture redaction (R-583, R-628, R-630, R-631), ST-25 |
+| S1-X15, S2-X07 | Credentials stay out of the repository: capture redaction (R-583, R-628, R-630, R-631, R-649), ST-25 |
 | S2-I02, S2-I04, S2-I05, S2-I06, S2-I09 | Paper host, data host, order endpoint, client order id, auth headers: the capture requests |
 | S2-C27 | 200 historical requests per minute on Basic: AF-14 |
 | S2-C20, S2-R18 | Random partial fills on paper: R-567 seeds partial fills |
@@ -53,6 +55,7 @@ Every confirmed finding of the source audit (section 4) is fixed or pinned in th
 | Declarations only | `crates/mock-alpaca/src/{server,state,routes}.rs`; `error.rs` and `lib.rs` of `data`, `engine`, `ops`, `shadow`, `validate`, `vector`, `stats`, `calendar`, `config`, `portfolio` |
 | By scan | `crates/*/tests`: wall-clock calls, fixture includes, the tests named in section 4; every item name under `crates/*/src` counted against `src` and `tests`; Clippy with the lints of ST-10 and ST-12 and four candidate lints on `--lib --bins` |
 | Read for the 2026-12-01 revision, at `81253b7` | In full: `crates/mock-alpaca/src/server.rs`, `crates/mock-alpaca/src/state.rs`, `crates/ops/src/report.rs`. In part: `crates/core/src/money.rs` (`Price`), `crates/store/src/ops.rs` (trials and backtests), `crates/gate/src/gate.rs` (`authorize`, `authorize_first_order`), `crates/mock-alpaca/src/routes.rs` (`respond`). The test files `reply_next.rs`, `reject_nth.rs`, `backtest_register.rs`, `off_ledger_insert.rs`, `status_gross.rs`, `percent_encode_single.rs`, `first_order_id_prefix.rs`, `try_alert.rs` |
+| Read for the second 2026-12-01 revision | In full: `crates/engine/src/book.rs`, `crates/engine/tests/book_apply.rs`, `crates/risk/src/pretrade.rs` and `crates/config/tests/validation_rate.rs` at `1b50b28`; `crates/risk/src/pretrade.rs` and `crates/risk/tests/overflow.rs` at `bd95f59`; `crates/live/src/rebalance.rs` and `crates/live/tests/rebalance_signal_close.rs` at `70044ca`; `crates/data/src/capture.rs`, `crates/data/tests/capture_failed.rs`, `capture_replace.rs` and `capture_common/mod.rs` at `634ad2e`. In part: `crates/engine/src/decision.rs` (`decide`, `finish`), `crates/portfolio/src/orders.rs` (`plan_orders`), `crates/core/src/types.rs` (`OrderIntent`), `crates/config/src/config.rs` (`Config`, `validate`), `crates/live/tests/rebalance_legs.rs`, `crates/live/tests/rebalance_late_pins.rs`. By scan: the text `OrderIntent {` and the attributes `allow(clippy::` under `crates/` at `1b50b28` and `bd95f59`; `record_alert` under `crates/live/src` at `70044ca`; the diff of `crates/config` and `crates/core` from `0708e82` to the parent of step C18 (`crates/config/src/lib.rs` only) |
 | Not examined, by `decisions.md` Q11 | Whether a real input can overflow `Price::notional` at its four call sites outside `pt-ops`: `crates/engine/src/book.rs`, `crates/engine/src/simulate.rs`, `crates/engine/src/cost.rs`, `crates/shadow/src/daily.rs` |
 | Not read | `config/.secrets.toml`, any `.env`, `var/` |
 
@@ -70,6 +73,10 @@ Every confirmed finding of the source audit (section 4) is fixed or pinned in th
 - Chains `guardrails` (landed) and `skeleton`, `mock-faults`, `redact`, `alpaca-timeout`, `gate-doors`, `store-atomic` and `ops-alerts` (reviewed, merged into `integration/codebase-audit`) get no new step. The signatures of 6.1 they built do not change.
 - The 2026-12-01 revision changes one source file, `crates/ops/src/report.rs`. `pt-mock-alpaca` and `pt-store` get tests only; `pt-gate` and `pt-alpaca` get nothing. No `Store` accessor is added (D-86).
 - `Price::notional` and its four call sites outside `pt-ops` do not change (`decisions.md` Q11).
+- Chains `risk-overflow`, `engine-book`, `stats-pbo`, `config-rate`, `live-hygiene`, `live-rebalance`, `data-hygiene`, `strategy-cast`, `mock-pins`, `capture` and `store-pins` are built. They get no new step. The signatures and the behaviour they built do not change.
+- The second 2026-12-01 revision changes no source file. Its five new steps (K33, G42, G43, O96, O97) are tests only.
+- Not reopened: pin G-03 / old 457; `decisions.md` Q11; old 146 and old 448 (an ineligible symbol closes with its reason recorded and no alert).
+- `OrderIntent` keeps its public fields (standards precedence row 10).
 - Pins of `decisions.md` stay: G-01 to G-04, G-26, G-27, G-50 to G-52, G-57 to G-59, G-61 to G-63, G-90, G-91, G-93.
 - `docs/reference/`, `REVIEW.md`, earlier design documents: not edited. `.devteam/config` and `.github/workflows/`: edited only by the `guardrails` chain.
 
@@ -82,7 +89,7 @@ Order: order safety, money correctness, data integrity, broker contract, hygiene
 | AF-01 | order safety | `crates/live/src/rebalance.rs` `PlannedOrder`, `order_rows`, `stored_orders` | Drops `OrderIntent.leg`; every row gets leg 1 and id suffix `-1` | A position that changes sign plans two rows with one id; `insert_decision_with_orders` returns `Duplicate`; every run fails; no position can ever flip | R-557, R-558, R-559 |
 | AF-02 | order safety | `crates/alpaca/src/http.rs` `HttpClient::new` | Builds the `ureq` agent with no timeout | A stalled connection blocks `trader run` for ever with the run lock held; later runs exit 3; `flatten` can block the same way | R-573, R-574 |
 | AF-03 | order safety | `crates/live/src/rebalance.rs` readiness check | Checks the raw bar on the reference date only | A universe symbol with no adjusted close on the signal date becomes ineligible, gets weight 0 and a held position in it is closed without a warning (carried finding) | R-560 |
-| AF-04 | order safety | `crates/live/src/rebalance.rs` (4 calls), `crates/live/src/settle.rs` (2 calls) | Writes `data_not_ready`, `late_rebalance_skipped`, `asset_missing`, `not_tradable`, `incomplete_fill`, `order_abandoned` with `Store::record_alert` | These six warnings are never logged, scrubbed or posted to the webhook | R-561, R-562, R-607 |
+| AF-04 | order safety | `crates/live/src/rebalance.rs` (4 calls at `0708e82`, 5 since step O83), `crates/live/src/settle.rs` (2 calls) | Writes `data_not_ready`, `late_rebalance_skipped`, `asset_missing`, `not_tradable`, `incomplete_fill`, `order_abandoned` with `Store::record_alert` | These six warnings are never logged, scrubbed or posted to the webhook | R-561, R-562, R-607 |
 | AF-05 | order safety | `crates/live/src/submit.rs` `submit_planned`; `crates/gate/src/gate.rs` `authorize` | Sends every `Intent` row; `authorize` accepts a `pt-flatten-` id | A flatten row left `Intent` by a failed POST is sent by the next daily run without the position check of `authorize_kill_switch`; it can open a short | R-553, R-563 |
 | AF-06 | order safety | `crates/gate/src/gate.rs` `authorize_first_order` | Compares symbol, side, quantity and day, not the id | Any `Intent` row with those values is sent as the first order | R-554 |
 | AF-07 | order safety | `crates/live/src/killswitch.rs` `flatten` | Calls `insert_order`, then `mark_off_ledger` | A stop between the two leaves an on-ledger flatten order in an empty ledger; its fill is booked before the opening balance and reconciliation breaks for ever | R-596, R-564 |
@@ -126,7 +133,7 @@ Behaviours examined and left as they are:
 | Behaviour | Reason |
 | --- | --- |
 | An intent one session late is still sent (`submit_planned`) | Pinned by R-285 |
-| A held symbol outside the universe fails with `MissingPrice` | Pin G-03 |
+| A held symbol outside the decision universe (not configured, without a stored asset snapshot, or not tradable) is checked for a raw bar of the reference date and not for an adjusted close. With the raw bar present, `plan_orders` returns `PortfolioError::MissingPrice`; `rebalance` returns `LiveError::Engine` and writes no decision, no order and no alert | Pin G-03 / old 457, not reopened: the position is not closed silently, the call fails; pinned by R-650 (D-94) |
 | Reconciliation can halt while the broker's activity feed lags its positions | Fails closed; the owner clears the halt (old D-21) |
 | A cleared `daily_loss` or `drawdown` halt is set again by the next run while the breach persists | Unspecified; pinned by R-565 |
 | `estimate_risk` makes a symbol with a shorter history than the shared window ineligible (`gap`) | Conservative; R-146 and R-448 unchanged |
@@ -143,6 +150,13 @@ Behaviours examined and left as they are:
 | In the first-order stage `first_order_already_sent` is reported before the id prefix is looked at | The order of checks of 6.3 is unchanged; pinned in R-554 (D-87) |
 | `Price::notional` multiplies unchecked at `crates/engine/src/book.rs`, `simulate.rs`, `cost.rs` and `crates/shadow/src/daily.rs` | `decisions.md` Q11: not changed and not examined (2.3) |
 | Until chain `live-killswitch-intents` lands, `submit_planned` returns `LiveError::Gate(GateError::KillSwitchOnly)` at a `pt-flatten-` `Intent` row and sends no row after it | Fails closed; accepted (`decisions.md` revision 2026-12-01, D-89); R-563 replaces it |
+| In `rebalance` the raw-bar check of the reference date comes before the adjusted-close check of the signal date; when both fail, only `no bar for <symbols> on <reference date>` is raised | As built by step O83; the message of old 304 stays; pinned by R-651 (D-95) |
+| `Book::apply` with a quantity of 0 moves cash by the cost, creates no position entry and leaves a held quantity unchanged | Unspecified; pinned by R-647 (D-90) |
+| `Book::apply` reports its overflow cases with `EngineError::Invalid` texts that no test pins | `simulate`, its one caller at `1b50b28`, passes the error on unread; the variant is the contract (D-91) |
+| `capture` returns `DataError::Invalid` for an empty universe and for a `today` with no date 30 days before it, before `out_dir` is created and before any request | Unspecified; fails closed; the binary reaches neither; pinned by R-648 (D-92) |
+| A scrub string that occurs in the layout text, a key or a number of `MANIFEST.json` is replaced there too; with the scrub string `"` the file does not parse and `capture` returns `Ok` | D-65: the scrub wins over valid JSON; pinned by R-649 (D-93) |
+| `check_orders` does not treat an order of quantity 0 as reducing: it gets the `WeightCap` and `Gross` checks | `OrderIntent::new` refuses quantity 0, and no library or binary code builds an `OrderIntent` another way; fails closed; pinned in R-599 (D-99) |
+| `OrderIntent` has public fields, so a caller can build one without the checks of `OrderIntent::new` | Standards precedence row 10: the type is not changed; ST-31 keeps `OrderIntent::new` the only constructor in library and binary code (D-100) |
 
 ## 5. Components
 
@@ -157,15 +171,15 @@ Letters are those of the old design. `Z` is guardrails.
 | D | `pt-store` | effectful | Migration 0006; two atomic writes; two pins of `save_backtest_and_register` (tests only) | `crates/store/migrations/0006_order_events.sql`, `crates/store/src/{db,trading,ops}.rs`, `crates/store/tests/` |
 | E | `pt-alpaca` | effectful | Timeout; one `percent_encode`; captured fixtures | `crates/alpaca/src/{http,data}.rs`, `crates/alpaca/tests/` |
 | F | `pt-mock-alpaca` | effectful (test double) | Two fault hooks; the rules of 6.5 pinned (tests only); conformance to captured responses | `crates/mock-alpaca/src/{server,state,routes}.rs`, `crates/mock-alpaca/tests/` |
-| G | `pt-data` | effectful | `capture`; no `expect` | `crates/data/src/{capture,lib,quality}.rs`, `crates/data/Cargo.toml`, `Cargo.lock`, `crates/data/tests/` |
+| G | `pt-data` | effectful | `capture`; no `expect`; the refusals before any request and the scrub limit of the manifest pinned (tests only) | `crates/data/src/{capture,lib,quality}.rs`, `crates/data/Cargo.toml`, `Cargo.lock`, `crates/data/tests/` |
 | H | `pt-strategy` | pure | One cast | `crates/strategy/src/vol.rs` |
 | I | `pt-portfolio` | pure | None; property tests only (in V) | none |
 | J | `pt-risk` | pure | Checked arithmetic | `crates/risk/src/pretrade.rs`, `crates/risk/tests/` |
-| K | `pt-engine` | pure | `Book::apply`; explicit rounding | `crates/engine/src/{book,simulate,cost}.rs`, `crates/engine/tests/` |
+| K | `pt-engine` | pure | `Book::apply`; explicit rounding; the zero-quantity fill pinned (tests only) | `crates/engine/src/{book,simulate,cost}.rs`, `crates/engine/tests/` |
 | L | `pt-vector` | pure | None; property tests only (in V) | none |
 | M | `pt-stats` | pure | Combination limit | `crates/stats/src/pbo.rs`, `crates/stats/tests/` |
 | N | `pt-gate` | pure, except `load_owner_file` | Two id-prefix rules | `crates/gate/src/{gate,error}.rs`, `crates/gate/tests/` |
-| O | `pt-live` | effectful | Legs; readiness; alerts; kill-switch intents; atomic flatten row; casts; dead variant | `crates/live/src/{rebalance,settle,submit,killswitch,first_order,cycle,error}.rs`, `crates/live/tests/` |
+| O | `pt-live` | effectful | Legs; readiness; alerts; kill-switch intents; atomic flatten row; casts; dead variant; the failure of a held symbol outside the decision universe and the order of the readiness checks pinned (tests only) | `crates/live/src/{rebalance,settle,submit,killswitch,first_order,cycle,error}.rs`, `crates/live/tests/` |
 | P | `pt-shadow` | effectful | Off-ledger orders; atomic sign-off; replay errors | `crates/shadow/src/{daily,signoff,fidelity}.rs`, `crates/shadow/tests/` |
 | Q | `pt-ops` | effectful | Gross exposure; `try_alert`; checked position value in `status_json` | `crates/ops/src/{report,alert}.rs`, `crates/ops/tests/` |
 | V | `pt-validate` | effectful | Periods per year; atomic record; all property tests | `crates/validate/src/runner.rs`, `crates/validate/Cargo.toml`, `crates/validate/tests/`, `Cargo.toml`, `Cargo.lock` |
@@ -229,8 +243,10 @@ impl MockAlpaca {
 pub struct CaptureEntry { pub file: String, pub request: String, pub status: u16, pub records: Option<usize> }
 /// Pure. Output as 6.2 "File format" and "Redaction". ST-13 exception (standards 5.2).
 pub fn redact(file: &str, body: &str, scrub: &[String]) -> String;
-/// Returns the entries unscrubbed, in request order. `Err` only for a file or directory
-/// that cannot be written; a failed request is an entry, never an `Err`.
+/// Returns the entries unscrubbed, in request order. `Err(DataError::Invalid)` for an empty
+/// universe and for a `today` with no date 30 days before it (both before `out_dir` is
+/// created and before any request, D-92), and for a file or directory that cannot be
+/// written. A failed request is an entry, never an `Err`.
 pub fn capture(http: &HttpClient, cfg: &Config, out_dir: &Path, scrub: &[String], today: NaiveDate)
     -> Result<Vec<CaptureEntry>, DataError>;
 
@@ -243,7 +259,12 @@ impl Alerter {
 
 // pt-engine, book.rs
 impl Book {
-    /// Replaces `apply_fill`. On any error the book is unchanged.
+    /// Replaces `apply_fill`. Cash moves by the signed notional and the cost; a position
+    /// that becomes 0 has no entry. A quantity above `i64::MAX`, a position outside `i64`
+    /// and a sum or a cash value outside `Decimal` give `EngineError::Invalid`; the text is
+    /// not a contract (D-91). On any error the book is unchanged. A quantity of 0 moves
+    /// cash by the cost only and changes no position (D-90). The multiplication inside
+    /// `Price::notional` stays unchecked (`decisions.md` Q11).
     pub fn apply(&mut self, fill: &Fill) -> Result<(), EngineError>;
 }
 
@@ -266,12 +287,13 @@ Step names: "identifier step", "tree scrub" and "text scrub" are the three steps
 | `<today>` | The UTC date of the system clock, `chrono::Utc::now().date_naive()`, read once in `cmd_capture::capture` and passed to `capture`. The broker clock is not asked. `<today-Nd>` is `today` minus `N` whole days. Every date is written `YYYY-MM-DD` |
 | Requests | GET only, in this order: `/v2/account`, `/v2/clock`, `/v2/calendar?start=<today-30d>&end=<today>`, `/v2/assets/<first universe symbol>`, `/v2/positions`, `/v2/orders?status=all&direction=desc&limit=50`, `/v2/account/activities/FILL?direction=desc&page_size=50`, then on the data host `/v2/stocks/bars?symbols=<symbol>&timeframe=1Day&start=<today-14d>&end=<today-1d>&adjustment=<a>&feed=<f>&limit=10000&sort=asc` for (`sip`, `raw`), (`sip`, `all`), (`iex`, `raw`), (`iex`, `all`). The first universe symbol is sent verbatim, with no percent-encoding |
 | Retries and pages | Only those of `HttpClient` (6.3): a 429 is sent again four times, a 5xx four times, anything else never. `capture` adds no retry. A `next_page_token` is not followed: eleven requests when none is retried |
+| Refused before any request | An empty `cfg.universe`, then a `today` with no date 30 days before it (`today` within 30 days of `NaiveDate::MIN`): `capture` returns `DataError::Invalid`, sends no request and does not create `<dir>`. The 14-day and the 1-day date exist whenever the 30-day date does. The binary reaches neither case: config validation refuses an empty universe, and `<today>` is the system date (D-92) |
 | Files | `account.json`, `clock.json`, `calendar.json`, `asset.json`, `positions.json`, `orders.json`, `activities.json`, `bars_sip_raw.json`, `bars_sip_all.json`, `bars_iex_raw.json`, `bars_iex_all.json`, `MANIFEST.json`. All twelve exist after a capture that returns `Ok`, whatever the status of each request |
 | Status of an entry | From the result of `get_trading` or `get_data`: `Ok` (any 2xx) gives 200; `AlpacaError::Rejected { status, .. }` gives `status`; `RateLimited` gives 429; `Server { status }` gives `status`; every other error gives 0 (no HTTP status was obtained) |
 | File content | Status 200: `redact` of the body. `Rejected` (a status that is not 2xx, 429 or 5xx): `redact` of the reply body. 429, 5xx and 0: an empty file of 0 bytes |
 | File format | A body that parses as JSON is written by `serde_json::to_string_pretty`: two-space indent, no trailing newline, object keys in ascending byte order, numbers re-serialised (`1.50` becomes `1.5`, `1e2` becomes `100.0`), whitespace around the document dropped, escapes re-serialised, non-ASCII text written as UTF-8. A duplicate key keeps its last value. The broker's key order and whitespace are not kept. A body that does not parse as JSON, the empty body included, is kept byte for byte apart from the text scrub |
 | Redaction | Identifier step, JSON bodies only: in `account.json` the value of the top-level `id`; in every file the values of `account_id` and `account_number` at any depth; each becomes the string `"REDACTED"` whatever its JSON type. Tree scrub, JSON bodies only: in every key and every string value each occurrence of a non-empty scrub string becomes `***`, scrub strings applied in list order; the value under `account_id` or `account_number` is not visited. Text scrub, every body: the whole output text passes through the same replacement once more, so a scrub string in a number or across separators is removed. An empty scrub string is ignored |
-| Redaction guarantee | For scrub strings that contain no `*`, the output of `redact` contains no scrub string. Where the text scrub changes text outside a JSON string, the output is not valid JSON; this is accepted (D-65) |
+| Redaction guarantee | For scrub strings that contain no `*`, the output of `redact` contains no scrub string. Where the text scrub changes text outside a JSON string, the output is not valid JSON; this is accepted (D-65). The same holds for `MANIFEST.json`: its layout and its validity as JSON are kept only when no scrub string occurs in its layout text (quotation marks, braces, brackets, colons, commas, spaces, line feeds), in one of its keys, in `null` or in a number. With the scrub string `"` the file holds no quotation mark and does not parse, and `capture` still returns `Ok` (D-93) |
 | Key collision | When two keys of one object are equal after the tree scrub, the value of the key that is later in byte order before scrubbing is kept |
 | `records` | Status 200 only; counted on the body as received, before `redact`. An array: its length. An object in a file whose name starts with `bars_`: the sum of the lengths of the arrays under its `bars` object, a value there that is not an array adding 0, so `{"bars":{}}` gives 0; `null` when `bars` is missing or not an object. An object in any other file: 1. A scalar or a body that is not JSON: `null`. Any other status: `null` |
 | `MANIFEST.json` | Written last. `serde_json::to_string_pretty` of `{"captured_on": "<today>", "entries": [...]}`, then the text scrub. Top-level keys exactly `captured_on` and `entries`. `entries` holds one object per request in request order, with exactly the keys `file`, `records`, `request`, `status`, serialised in that order. `request` is path and query; `status` is a number, 0 when no HTTP status was obtained; `records` is a number or `null`. No trailing newline. The entries `capture` returns are not scrubbed |
@@ -281,6 +303,8 @@ Step names: "identifier step", "tree scrub" and "text scrub" are the three steps
 
 ### 6.3 Behaviour of existing interfaces that callers can observe
 
+The decision universe is `DecisionInputs.universe`: every configured universe symbol that has a stored asset snapshot and is tradable there (D-94).
+
 | Interface | Observable today | Stays |
 | --- | --- | --- |
 | `trader` commands of old 5.8 and fixes 5.14 | Names, flags, standard output lines and their order, exit codes 0 to 4, JSON lines on standard error for `run` | Yes, except 6.4 |
@@ -289,7 +313,8 @@ Step names: "identifier step", "tree scrub" and "text scrub" are the three steps
 | Alerts | Codes and levels of fixes 5.10; one stored row per alert; webhook JSON keys `ts`, `level`, `code`, `message`, `run_id` | Yes; six codes gain delivery (6.4 row 3) |
 | Halt reasons | Old 5.11 list | Yes |
 | `Gate::authorize`, `authorize_kill_switch` | Error variants and the order of checks: stage, flat confirmation, first-order rules or allowlist, halt. First-order rules in order: `is_first_order`, halt, already sent, match with the approval | Yes; the kill-switch id check is added after the flat confirmation (6.4 row 9) and the id prefix joins the match with the approval (6.4 row 10) |
-| `check_orders` | Order of checks `NoEquity`, `OrderNotional`, `WeightCap`, `Gross`; output order | Yes |
+| `check_orders` | Order of checks `NoEquity`, `OrderNotional`, `WeightCap`, `Gross`; output order; an order that leaves a smaller position on the same side, or none, is reducing and exempt from `WeightCap` and `Gross`; an order of quantity 0 is not reducing | Yes |
+| Readiness check of `rebalance` | `DataNotReady` with one `data_not_ready` alert `no bar for <symbols> on <reference date>` when a symbol of the decision universe, a held symbol or the risk-free symbol has no raw bar on the reference date; symbols sorted and joined by `, `; no decision and no order | Yes; the adjusted-close check comes after it (6.4 row 2) |
 | Store schema | Versions 1 to 5; column names; text encodings | Yes; version becomes 6 |
 | Timing | Rate-limit waits 15, 30, 45, 60 s; server-error waits 1, 2, 4, 8 s; first-order waits 1, 2, 4, 8, 16 s; webhook timeout 5 s | Yes |
 | Defaults | Every config default of old 5.3 and fixes 5.2 | Yes |
@@ -302,7 +327,7 @@ Each row has a requirement sourced to the decision named.
 | # | Change | Decision | Requirement |
 | --- | --- | --- | --- |
 | 1 | A sign-changing rebalance stores two rows, `-1` and `-2`, where it failed before | D-32 | R-557 |
-| 2 | `rebalance` returns `DataNotReady` when a universe symbol or the risk-free symbol has no adjusted close on the signal date | D-36 | R-560 |
+| 2 | `rebalance` returns `DataNotReady` when a symbol of the decision universe or the risk-free symbol has no adjusted close on the signal date, with one alert `no adjusted close for <symbols> on <signal date>`, symbols sorted and joined by `, `. The raw-bar check of 6.3 still comes first | D-36, D-94, D-95, D-96 | R-560, R-651 |
 | 3 | Six warning codes are logged to standard error, scrubbed and posted to the webhook | D-37 | R-561 |
 | 4 | `status.json` `gross_exposure` is the sum of absolute position values over equity | D-39 | R-606 |
 | 5 | A request to Alpaca fails with `AlpacaError::Transport` after 30 s without a complete response | D-35 | R-573 |
@@ -318,7 +343,7 @@ Each row has a requirement sourced to the decision named.
 | 15 | `Book::apply_fill` is replaced by `Book::apply`; `LiveError::FirstOrderExhausted` is removed | D-42, D-59 | R-600, R-601, R-571 |
 | 16 | `check_orders` rejects where it wrapped or panicked | D-41 | R-599 |
 | 17 | The deploy examples set a working directory, `PT_CONFIG` and `PT_SECRETS_FILE` | D-60 | R-593 |
-| 18 | New command `trader capture`, with the behaviour of 6.2 | D-51, D-62 to D-77 | R-582 to R-588, R-626 to R-637 |
+| 18 | New command `trader capture`, with the behaviour of 6.2 | D-51, D-62 to D-77, D-92, D-93 | R-582 to R-588, R-626 to R-637, R-648, R-649 |
 | 19 | Six wall-clock tests run at T3, not in CHECK | D-56 | R-622 |
 | 20 | `status.json`: a position whose value exceeds `Decimal::MAX` has `value: null` and `gross_exposure` is `null`; `write_status` panicked before | D-78 | R-606 |
 
@@ -402,6 +427,17 @@ As built at `81253b7` and pinned (D-79 to D-82). No source change.
 | D-87 | In the first-order stage the already-sent check stays before the match with the approval, which holds the id prefix rule | The id prefix first | The order of checks of 6.3 stays; as built and tested |
 | D-88 | The edge rows of R-572 are reached through `daily_bars` (page token) and `order_by_client_id` (empty id); `percent_encode` stays `pub(crate)` | Making `percent_encode` public for a direct test | Section 3: the visibility does not change |
 | D-89 | Chain `live-killswitch-intents` comes after chain `gate-doors`; until it lands `submit_planned` fails closed at a `pt-flatten-` `Intent` row | Moving step O86 into `gate-doors` | Chains follow components; `gate-doors` is reviewed; accepted in `decisions.md` |
+| D-90 | A fill of quantity 0 moves cash by the cost, creates no position entry and leaves a held quantity unchanged; pinned as built | `EngineError::Invalid` for quantity 0 | `decisions.md` "Finding rule": unspecified behaviour is pinned as built; the R-600 edge row already fixed the cash |
+| D-91 | Of the errors of `Book::apply` only the variant `EngineError::Invalid` is pinned, not the text | Pinning the three texts | `decisions.md`, second revision; `simulate` passes the error on unread |
+| D-92 | `capture` refuses an empty universe and a `today` with no date 30 days before it with `DataError::Invalid`, before `out_dir` is created and before any request; pinned as built, variant only | A panic; a window clamped to `NaiveDate::MIN` | Fails closed; the 14-day and 1-day floors cannot be reached after the 30-day one |
+| D-93 | The layout and JSON validity of `MANIFEST.json` (R-631, R-635) are guaranteed only when no scrub string occurs in its layout text, keys, `null` or numbers; otherwise the scrub is applied, `capture` returns `Ok` and the file may not parse; pinned with the scrub string `"` | An error from `capture`; leaving such a scrub string out of the manifest scrub | D-65: a scrub string reaches no file; the scrub wins over valid JSON |
+| D-94 | "Every universe symbol" of D-36 is every symbol of the decision universe: configured, with a stored asset snapshot, tradable. A held symbol outside it is not checked for an adjusted close; it fails `rebalance` through `PortfolioError::MissingPrice`; pinned as built | Adding held symbols to the adjusted-close check | Pin G-03 / old 457 is not reopened; the strategy reads no adjusted close of a symbol outside the universe; the position is not closed silently |
+| D-95 | The raw-bar check of the reference date stays before the adjusted-close check; when both fail only the raw-bar alert is raised; pinned as built | One alert that names both | The message of old 304 stays; one alert per call |
+| D-96 | Several symbols without an adjusted close are named in one alert, sorted and joined by `, ` | One alert per symbol | As built and tested by step O83; same form as the raw-bar message |
+| D-97 | The check of R-552 has two clauses: (a) per crate, proven by the step that removes that crate's exemption; (b) the workspace scan, proven by step W11. The scan reads every `.rs` file under `crates/<crate>/src` recursively and matches `#![allow(clippy::` with whitespace removed; an item-level `#[allow(` is outside it (ST-32) | The archtest path in the Files of six fix steps; W11 alone proving R-552 | Chains follow components: `pt-archtest` belongs to W; a fix step proves its own crate with CHECK_T0 |
+| D-98 | Both `data_not_ready` call sites of `rebalance` go through `try_alert`; R-561 holds a scan for `.record_alert(` in `rebalance.rs` and `settle.rs` | Listing the call sites by number | The count of AF-04 went stale when step O83 added a call |
+| D-99 | `check_orders` does not treat an order of quantity 0 as reducing; pinned as built by step J08 | A new `Rejection` variant; treating it as reducing | `OrderIntent::new` refuses quantity 0; not exempting it fails closed; `Rejection` is a contract (6.3) |
+| D-100 | `OrderIntent` keeps its public fields; ST-31 keeps `OrderIntent::new` the only constructor in library and binary code | Private fields with accessors | Standards precedence row 10: existing boundary types are not changed; no literal construction exists under `crates/*/src` at `bd95f59` |
 
 ## 8. Testing
 
@@ -483,3 +519,35 @@ Source: `.devteam/state/gaps/codebase-audit.md` (15 lines of chains `mock-faults
 | 18 | `decisions.md` Q11 | A position value above `Decimal::MAX` panics in `status_json` | fix | AF-31; D-78; 6.4 row 20; R-606; step Q21 |
 
 Rows 3 and 4 are one line of the gap file. Rows 5 and 18 are not in it.
+
+## 11. Gap closure (second revision 2026-12-01)
+
+Source: `.devteam/state/gaps/codebase-audit.md` (21 lines of chains `engine-book`, `config-rate`, `risk-overflow`, `live-rebalance` and `capture`) and `decisions.md`, "Revision 2026-12-01 (second)". "Kind" is as in section 9.
+
+| # | Logged by | Gap | Kind | Closed by |
+| --- | --- | --- | --- | --- |
+| 1 | K30 | The signature of `Book::apply` was assumed | spec | 6.1 states it with its error cases; R-600 names it |
+| 2 | K30 | The position entry after a zero-quantity fill | pin | D-90; R-647; step K33 |
+| 3 | K30 | The text of `EngineError::Invalid` | spec | D-91; R-600: the variant only |
+| 4 | C18 | The pre-design hash value was not given | spec | R-594 names the config and the hash |
+| 5 | C18 | The error variant of a negative limit | spec | R-594 edge row: neither `Ok` nor `ConfigError::Invalid`; the variant is not asserted |
+| 6 | J08 | The check of R-552 is a `pt-archtest` scan outside the Files of J08 | spec | D-97; R-552 clauses (a) and (b); step W11 Uses the six `lib.rs` files |
+| 7 | J08 | The inputs of the gross-sum case of R-599 | spec | R-599 takes the inputs as built |
+| 8 | O83 | "Every bar missing" is not tested; the message for several symbols | spec | D-96; R-560 and its edge row reworded to the built test (every `all` bar missing); every raw bar missing: R-651 |
+| 9 | O83 | A held position outside the universe is not checked for an adjusted close | pin | D-94; section 4; R-560 reworded; R-650; step O96 |
+| 10 | O83 | With every bar missing the reference-date check alerts first | pin | D-95; 6.3; R-651; step O97 |
+| 11 | G28 | An empty universe | pin | D-92; 6.1; 6.2 "Refused before any request"; R-648; step G42 |
+| 12 | G28 | `today` minus 30 days before `NaiveDate::MIN` | pin | D-92; 6.2 "Refused before any request"; R-648; step G42 |
+| 13 | G29 | `today` minus 14 days and minus 1 day before `NaiveDate::MIN` | spec | 6.2: both dates exist whenever the 30-day date does |
+| 14 | G39 | G29 had built the `records` rule; G39 holds tests only | none | Plan: G39 is marked tests only, as built |
+| 15 | G33 | "The ten other entries are those of R-584" | spec | R-585: equal to a capture of the same mock without the fault |
+| 16 | G33 | The UTF-8 test pins the whole file text | spec | R-582 edge row cites the form of R-626 |
+| 17 | G34 | The rename itself is not observable | spec | R-587: checked by "no `.tmp` file" and the two `clock.json` faults (D-74) |
+| 18 | G34 | The cash of the first capture is unstated | spec | R-587: no claim on the first capture |
+| 19 | G37 | A scrub string that holds JSON syntax | pin | D-93; 6.2 "Redaction guarantee"; R-649; step G43 |
+| 20 | J08 | A zero-quantity order in `check_orders` | pin | D-99; 6.3; R-599 edge row states the built test |
+| 21 | J08 | `OrderIntent` has public fields (logged as outside scope) | spec | D-100; standards ST-31 and precedence row 10; section 4 |
+| 22 | `decisions.md` | Step O83 added a fifth `record_alert` call to `rebalance.rs` | spec | D-98; R-561 gains the case and the scan; steps O84 and O85 reworded |
+| 23 | `decisions.md` | Steps F19 and F20 must not widen the mock's exemption | spec | R-552 clause (b) scans every file of the mock; chain `contract-mock` comes after chain `policy-close` |
+
+Rows 20 and 21 were added to the gap file after `decisions.md` was written; they are closed under its "Finding rule" and standards precedence row 1. Rows 22 and 23 are not in the gap file.
