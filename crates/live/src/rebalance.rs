@@ -15,7 +15,7 @@ use pt_config::hash::config_hash;
 use pt_core::money::Money;
 use pt_core::order_state::OrderState;
 use pt_core::types::{PriceBasis, Side, Symbol};
-use pt_core::view::MarketView;
+use pt_core::view::{HistoryView, MarketView};
 use pt_data::view::StoreView;
 use pt_engine::decision::{
     decide, decision_to_json, params_from_config, record_to_json, DecisionInputs, DecisionRecord,
@@ -37,7 +37,8 @@ pub enum RebalanceOutcome {
     NotDue,
     /// A decision was recorded with this many planned orders.
     Recorded { decision_id: i64, orders: usize },
-    /// A needed symbol has no stored bar for the reference date; nothing was decided.
+    /// A needed symbol has no stored bar for the reference date, or no adjusted
+    /// close for the signal date; nothing was decided.
     DataNotReady,
     /// The trade date is past the allowed delay; the decision was stored as skipped.
     SkippedLate,
@@ -170,6 +171,32 @@ pub fn rebalance(ctx: &LiveContext, wire_clock: &WireClock) -> Result<RebalanceO
         )?;
         return Ok(RebalanceOutcome::DataNotReady);
     }
+    // The signal is computed from adjusted closes up to the signal date; a
+    // missing one would silently make a symbol ineligible (D-36), so fail closed.
+    let mut needed: BTreeSet<Symbol> = inputs.universe.iter().cloned().collect();
+    needed.insert(symbol(&ctx.cfg.strategy.risk_free_symbol)?);
+    let no_adjusted: Vec<&str> = needed
+        .iter()
+        .filter(|s| {
+            let last = view.adj_closes(s, due.signal_date, 1);
+            !matches!(last.last(), Some((date, _)) if *date == due.signal_date)
+        })
+        .map(Symbol::as_str)
+        .collect();
+    if !no_adjusted.is_empty() {
+        ctx.store.record_alert(
+            "warn",
+            "data_not_ready",
+            &format!(
+                "no adjusted close for {} on {}",
+                no_adjusted.join(", "),
+                due.signal_date
+            ),
+            false,
+            ctx.clock.now_utc(),
+        )?;
+        return Ok(RebalanceOutcome::DataNotReady);
+    }
     let decision = decide(&inputs, ctx.strategy, &view, &params_from_config(ctx.cfg))?;
 
     let now = ctx.clock.now_utc();
@@ -214,6 +241,7 @@ pub fn rebalance(ctx: &LiveContext, wire_clock: &WireClock) -> Result<RebalanceO
             symbol: o.symbol.clone(),
             side: o.side,
             qty: o.qty,
+            leg: o.leg,
             reference_price: o.reference_price.value(),
         })
         .collect();
@@ -263,6 +291,8 @@ struct PlannedOrder {
     symbol: Symbol,
     side: Side,
     qty: u64,
+    /// 1, or 2 for the open of a position that changes sign.
+    leg: u8,
     reference_price: Decimal,
 }
 
@@ -279,14 +309,14 @@ fn order_rows(
     orders
         .iter()
         .map(|o| {
-            let id = client_order_id(ctx.strategy.id(), signal_date, o.symbol.as_str(), 1);
+            let id = client_order_id(ctx.strategy.id(), signal_date, o.symbol.as_str(), o.leg);
             OrderRow {
                 client_order_id: if dry { format!("dry-{id}") } else { id },
                 decision_id: None,
                 symbol: o.symbol.clone(),
                 side: o.side,
                 qty: o.qty,
-                leg: 1,
+                leg: o.leg,
                 state: if dry {
                     OrderState::DryRun
                 } else {
@@ -349,10 +379,16 @@ fn stored_orders(outputs_json: &str) -> Result<Vec<PlannedOrder>, LiveError> {
                 .as_str()
                 .and_then(|p| p.parse::<Decimal>().ok())
                 .ok_or_else(|| bad("reference_price"))?;
+            let leg = match field("leg")?.as_u64() {
+                Some(1) => 1,
+                Some(2) => 2,
+                _ => return Err(bad("leg")),
+            };
             Ok(PlannedOrder {
                 symbol: symbol(sym)?,
                 side,
                 qty,
+                leg,
                 reference_price,
             })
         })
