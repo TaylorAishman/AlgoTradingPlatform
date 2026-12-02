@@ -2,6 +2,8 @@
 
 Stage 5 of the design. Built from `standards.md`, `requirements.md` and `CLAUDE.md`. Toolchain: cargo 1.100.0, `rustfmt`, Clippy, `pt-archtest`, GitHub Actions, the devteam scripts.
 
+Revision 2026-12-01 (second gap closure): GR-17 reworded to clause (b) of R-552 (architecture D-97). ST-31 and ST-32 have `review` enforcement and get no row. The revision adds no non-functional requirement and no `CLAUDE.md` invariant. The `Exists` column is as written at `0708e82`; chain `guardrails` has landed, and section 3 names the step that built each row.
+
 ## 1. Tiers
 
 | Tier | Trigger | Command | Budget |
@@ -31,7 +33,7 @@ Stage 5 of the design. Built from `standards.md`, `requirements.md` and `CLAUDE.
 | GR-14 | ST-26: no sleep or elapsed-time assertion outside T3 | T1 | `crates/archtest/tests/determinism.rs` | no |
 | GR-15 | ST-27: property tests use the one fixed-seed runner | T1 | `crates/archtest/tests/determinism.rs` | no |
 | GR-16 | ST-29: every HTTP agent has a total timeout | T1 | `crates/archtest/tests/http_timeouts.rs` | no |
-| GR-17 | Only `pt-mock-alpaca` keeps a crate-level lint exemption | T1 | `crates/archtest/tests/lint_exemptions.rs` | no |
+| GR-17 | R-552 clause (b): no file under `crates/*/src` holds an inner `#![allow(clippy::` attribute except `crates/mock-alpaca/src/lib.rs`, which names `expect_used` only | T1 | `crates/archtest/tests/lint_exemptions.rs`: every `.rs` file below each `src` directory, matched with whitespace removed | no |
 | GR-18 | ST-24: licences, advisories, bans, sources | T2 | `cargo deny check -W unmaintained licenses advisories bans sources` with `deny.toml`, job `audit` in `.github/workflows/ci.yml` | no |
 | GR-19 | Licence expressions hold no GPL or SSPL part | T1 | `crates/archtest/tests/licences.rs` | yes |
 | GR-20 | ST-25: no secret committed | T2 | `gitleaks detect` with `.gitleaks.toml`, job `secrets` in `.github/workflows/ci.yml` | no |
