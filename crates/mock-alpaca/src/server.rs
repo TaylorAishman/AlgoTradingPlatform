@@ -52,6 +52,18 @@ impl MockAlpaca {
                         body,
                     };
                     let mut st = state.lock().unwrap_or_else(|e| e.into_inner());
+                    // Every request counts toward `reject_nth`, whatever else answers it.
+                    let nth = match st.reject_nth {
+                        Some((1, code)) => {
+                            st.reject_nth = None;
+                            Some(code)
+                        }
+                        Some((k, code)) => {
+                            st.reject_nth = Some((k - 1, code));
+                            None
+                        }
+                        None => None,
+                    };
                     let injected = match st.fail_next {
                         Some((n, code)) if n > 0 => {
                             st.fail_next = (n > 1).then_some((n - 1, code));
@@ -59,7 +71,7 @@ impl MockAlpaca {
                         }
                         _ => None,
                     };
-                    let injected = injected.or_else(|| {
+                    let injected = injected.or(nth).or_else(|| {
                         let r = st
                             .reject_routes
                             .iter_mut()
@@ -67,8 +79,18 @@ impl MockAlpaca {
                         r.2 -= 1;
                         Some(r.3)
                     });
+                    let reply = match injected {
+                        Some(_) => None,
+                        None => st
+                            .replies
+                            .iter()
+                            .position(|r| r.0 == rec.method && rec.path.starts_with(r.1.as_str()))
+                            .map(|i| st.replies.remove(i)),
+                    };
                     let (status, text) = if let Some(code) = injected {
                         (code, r#"{"message":"injected failure"}"#.to_string())
+                    } else if let Some((_, _, code, body)) = reply {
+                        (code, body)
                     } else if authed {
                         routes::respond(&rec, &mut st)
                     } else {
@@ -307,6 +329,16 @@ impl MockAlpaca {
             .fail_next = (n > 0).then_some((n, status));
     }
 
+    /// Answer exactly the `k`th request from now, on any route, with `status`;
+    /// it is still recorded and changes no other state. `k == 0` rejects nothing,
+    /// and a second call replaces the first.
+    pub fn reject_nth(&self, k: u32, status: u16) {
+        self.state
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .reject_nth = (k > 0).then_some((k, status));
+    }
+
     /// Refuse the next `n` requests of one route (`method` and `path`) with
     /// `status`; they are still recorded, and other routes are served normally.
     pub fn reject_next(&self, method: &str, path: &str, n: u32, status: u16) {
@@ -316,6 +348,22 @@ impl MockAlpaca {
             st.reject_routes
                 .push((method.to_string(), path.to_string(), n, status));
         }
+    }
+
+    /// Answer the next request with this `method` whose path starts with `path`
+    /// with `status` and exactly `body`; it is still recorded and changes no other
+    /// state. Several matching replies are used in the order they were added.
+    pub fn reply_next(&self, method: &str, path: &str, status: u16, body: &str) {
+        self.state
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .replies
+            .push((
+                method.to_string(),
+                path.to_string(),
+                status,
+                body.to_string(),
+            ));
     }
 
     /// Answer the next order POST with `status` but still hold the order, as a

@@ -142,8 +142,13 @@ pub struct State {
     pub fail_next: Option<(u32, u16)>,
     /// Route refusals: (method, path, requests left, status).
     pub reject_routes: Vec<(String, String, u32, u16)>,
+    /// Scripted replies, oldest first: (method, path prefix, status, body). Each
+    /// answers one matching request and is then removed.
+    pub replies: Vec<(String, String, u16, String)>,
     /// Status for the next order POST, which is answered with it but still held.
     pub reject_keep: Option<u16>,
+    /// One-shot rejection: (requests until it fires, counting this one; status).
+    pub reject_nth: Option<(u32, u16)>,
 }
 
 impl State {
