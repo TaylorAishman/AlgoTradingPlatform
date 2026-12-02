@@ -171,8 +171,8 @@ Goal: close the 19 requirement gaps logged by the chains built after the first r
   - R-561 gains a scan: no `.record_alert(` in `crates/live/src/rebalance.rs` or `settle.rs`.
   - Unbuilt steps O84 and O85 are reworded to assert both. Their IDs are kept.
 - New tests-only chain `live-rebalance-pins` (After `skeleton`, `live-rebalance`):
-  - O96: a held, untradable symbol gives an error that is not `DataNotReady`, with no decision row, no order row and no `data_not_ready` alert.
-  - O97: when the raw bar and the adjusted bar are both missing, the raw-bar alert comes alone.
+  - O97: a held, untradable symbol gives an error that is not `DataNotReady`, with no decision row, no order row and no `data_not_ready` alert.
+  - O98: when the raw bar and the adjusted bar are both missing, the raw-bar alert comes alone.
 
 **R-552 and the W11 scan**
 - R-552's check splits into two clauses under the same ID:
@@ -207,5 +207,9 @@ Goal: close the 19 requirement gaps logged by the chains built after the first r
 - R-146 and R-448: an ineligible symbol closes with its reason recorded and no alert.
 
 **IDs**
-- New IDs start at R-647, D-90, G42, K33 and O96.
+- New IDs start at R-647, D-90, G42, K33 and O97. O96 is taken: re-plan 1 of chain `live-hygiene` (2026-12-01) gave it to the step "Pin that a rejected `-r6` of an edited approval is retried as `-r7`".
 - Reviewed chains get no new step.
+
+**Gap lines logged after this section was written** (two lines of step J08 as rebuilt, 21 lines in all)
+- A zero-quantity order in `check_orders` is pinned as built: it is not reducing, so it gets the `WeightCap` and `Gross` checks. The R-599 edge row states the built test. No new step.
+- `OrderIntent` keeps its public fields. No library or binary code builds one except through `OrderIntent::new`. `standards.md` gains ST-31 with review enforcement and precedence row 10. No new step. Private fields with accessors were not chosen: `standards.md` precedence row 1 leaves existing boundary types as they are.
