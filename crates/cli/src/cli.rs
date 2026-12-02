@@ -1,7 +1,4 @@
 //! The command tree. Parsing only; no command reads or writes anything here.
-//!
-//! Fields are read by the command modules as they are implemented.
-#![allow(dead_code)]
 
 use std::path::PathBuf;
 
