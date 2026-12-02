@@ -98,6 +98,20 @@ Revision 2026-12-02 (owner decisions, `decisions.md` "Revision 2026-12-02"): bui
 | `decisions.md` Q14 | Answered: `rejected` in input order. Step J09 builds it |
 | `decisions.md` Q15 | Answered: option A, fix it. Step J10 builds it |
 
+Re-plan 2026-12-02 (chain `live-faults`, re-plan 1; reason `stuck` at step O95: its locked test found a defect outside its Files, Arch AF-34; `decisions.md` "Re-plan 2026-12-02"): builds R-661 and R-662. Code state: `main` at `b8c3273`, `chain/codebase-audit/live-faults` at `bea1ed0` (steps O91 to O94 committed; O95 not committed).
+
+| Item | Value |
+| --- | --- |
+| Unchanged | Every other chain; `standards.md`, `guardrails.md`; the Scope and the After of `live-faults`; the rows of O91 to O94 (committed) and the row of O95 (not committed) |
+| New steps | O105 (tests only) and O106, both before O95 in chain `live-faults` |
+| New chains | none |
+| Changed After | none |
+| Requirements | R-661 (step O105), R-662 (step O106). R-569 keeps its text and its step O95 |
+| Source change | `crates/live/src/reconcile.rs` in O106. One observable behaviour changes: Arch 6.4 row 23 (D-114) |
+| Planned size | O105 about 170 changed lines; O106 about 150, about 70 of them in `crates/live/src/reconcile.rs` (the trial: 43 added, 28 removed); O95 253, its locked test file |
+| `guardrails.md` | Unchanged: the re-plan adds no rule with `lint` or `archtest` enforcement, no non-functional requirement and no `CLAUDE.md` invariant |
+| Owner question | none: R-569 and the "Finding rule" of `decisions.md` state the result |
+
 Rules for every step:
 
 - A path ending in `/` means any file under it.
@@ -139,6 +153,11 @@ Rules for every step:
 - Step J10 changes approvals in a batch over the gross cap that can be valued, and nowhere else (R-660, D-113, `decisions.md` Q15). It adds no approval and changes no rejection and no reason. The first walk, the projected gross exposure and the rule for a batch that cannot be valued stay as built. The position of the second walk uses checked `i64` arithmetic. Every existing test under `crates/risk/tests` and `crates/risk/tests/rejected_order.rs` of step J09 pass unedited; a test that fails after J10 is reported with the source line, and the test is not edited. The doc comment of `check_orders` states the rule. J10 changes no file outside `crates/risk`.
 - Step V22 is built only on a branch from which the commits `[J09]` and `[J10]` are reachable. Chain `properties-money` was started before chain `risk-rejected-order` existed; before J09, clause (c) of R-614 fails as built, and before J10 clauses (f) and (g) can fail.
 - Step V22 asserts clauses (a) to (g) of R-614 as written there, with the inputs of D-111. A case that fails is reported with its inputs; neither the property nor `check_orders` is bent to pass. It edits no file under `crates/risk`.
+- Step O105 pins `reconcile` as built at `b8c3273` (R-661, D-115). A pin that fails is reported with the line of `crates/live/src/reconcile.rs` that differs from the `reconcile` row of Arch 6.3; neither the test nor the source is bent to pass. It builds its helpers in its own file; `crates/live/tests/common/mod.rs` is read, not edited.
+- Step O106 changes when `reconcile` writes the opening balance, and nothing else (R-662, D-114). The requests of each path and their order, the halt reasons, the order of the checks and every call that returns `Ok` are as before. `reconcile` keeps its signature and `ReconcileReport`. The step adds no `Store` interface, no `pub fn` and no variant to `LiveError`. The tests of step O105 and the files `reconcile_open.rs`, `reconcile_not_flat.rs`, `reconcile_foreign_order.rs`, `reconcile_position.rs`, `reconcile_cash.rs` and `reconcile_paging.rs` under `crates/live/tests` pass unedited; a test of an earlier step that fails after O106 is reported with the source line, and the test is not edited.
+- The tests of steps O91 to O94 pass unedited after step O106: the requests of a run and the `n` of R-567 do not change.
+- Step O95 is built after step O106, on a branch from which the commit `[O106]` is reachable. Its locked test file is not edited. Before O106 its case `orders_that_are_not_json_fail_the_run` fails (Arch AF-34); on the trial of O106 its 16 cases passed (`decisions.md` "Re-plan 2026-12-02").
+- Split requirements. R-569: step O95 asserts every clause; step O106 changes the source that its `/v2/orders` case needs and asserts the same body at `reconcile` (R-662).
 
 ## Chains
 
@@ -286,6 +305,8 @@ Rules for every step:
 | O92 | live-faults | Pin that a second run changes nothing | R-566 | `crates/live/tests/cycle_idempotent.rs` | `crates/live/src/cycle.rs#run_cycle`, `crates/live/tests/common/mod.rs#LiveFixture` | `docs/reference/digest/cards/paper-validation.md` | `cargo test -p pt-live --test cycle_idempotent` |
 | O93 | live-faults | Sweep a failure over every request of a run | R-567 | `crates/live/tests/cycle_fault_sweep.rs` | `crates/mock-alpaca/src/server.rs#reject_nth`, `crates/alpaca/src/orders_read.rs#orders_since`, `crates/mock-alpaca/src/server.rs#fill` | `docs/reference/digest/cards/paper-validation.md` | `cargo test -p pt-live --test cycle_fault_sweep` |
 | O94 | live-faults | Pin adoption of an order the broker kept | R-568 | `crates/live/tests/cycle_kept_order.rs` | `crates/mock-alpaca/src/server.rs#reject_but_keep_next_order` | `docs/reference/digest/cards/alpaca-paper.md` | `cargo test -p pt-live --test cycle_kept_order` |
+| O105 | live-faults | Pin the requests and the rows of each path of `reconcile` (tests only). Tests assert the whole acceptance check of R-661: cases (a) to (e) of a first call and cases (f) to (i) of a later call, each on a fresh fixture, with the requests of the call compared as a whole list of method and path, the halt reason, the detail where R-661 states one, and the paper ledger. Not asserted: a call that fails on a request (O106) | R-661 | `crates/live/tests/reconcile_paths.rs` | `crates/live/src/reconcile.rs#reconcile`, `crates/live/tests/common/mod.rs#LiveFixture`, `crates/mock-alpaca/src/server.rs#requests`, `crates/mock-alpaca/src/server.rs#reply_next`, `crates/mock-alpaca/src/server.rs#seed_position`, `crates/mock-alpaca/src/server.rs#seed_foreign_order`, `crates/mock-alpaca/src/server.rs#seed_account`, `crates/store/src/trading.rs#ledger`, `crates/store/src/ops.rs#active_halts`, `crates/store/src/ops.rs#alerts` | `docs/reference/digest/cards/paper-validation.md` | `cargo test -p pt-live --test reconcile_paths` |
+| O106 | live-faults | Make every broker request of `reconcile` before its first store write. Tests assert the whole acceptance check of R-662: the sweep of `reject_nth(k, 400)` for `k` from 1 to 6 with the second call, and the body `{` on `/v2/orders`. The opening-balance entry of a first run is built from the reads and appended after the last request of the path, before a halt of `foreign_order`, `reconciliation_position` or `reconciliation_cash` (D-114). The tests of step O105 and the six `reconcile_*.rs` files of the Proof pass unedited | R-662 | `crates/live/src/reconcile.rs`, `crates/live/tests/reconcile_reads_first.rs` | `crates/live/tests/reconcile_paths.rs`, `crates/live/tests/reconcile_open.rs`, `crates/live/tests/reconcile_not_flat.rs`, `crates/live/tests/reconcile_foreign_order.rs`, `crates/live/tests/reconcile_position.rs`, `crates/live/tests/reconcile_cash.rs`, `crates/live/tests/reconcile_paging.rs`, `crates/live/tests/common/mod.rs#LiveFixture`, `crates/live/src/error.rs#Alpaca`, `crates/live/src/halts.rs#set_halt`, `crates/live/src/snapshot.rs#expected_last_session`, `crates/alpaca/src/error.rs#Parse`, `crates/alpaca/src/account.rs#positions`, `crates/alpaca/src/account.rs#account`, `crates/alpaca/src/reference.rs#clock`, `crates/alpaca/src/orders_read.rs#orders_since`, `crates/mock-alpaca/src/server.rs#reject_nth`, `crates/mock-alpaca/src/server.rs#reply_next`, `crates/mock-alpaca/src/server.rs#requests`, `crates/store/src/trading.rs#append_ledger`, `crates/store/src/trading.rs#ledger`, `crates/store/src/trading.rs#cash`, `crates/store/src/ops.rs#active_halts`, `crates/store/src/ops.rs#alerts` | `docs/reference/digest/cards/paper-validation.md` | `cargo test -p pt-live --test reconcile_reads_first --test reconcile_paths --test reconcile_open --test reconcile_not_flat --test reconcile_foreign_order --test reconcile_position --test reconcile_cash --test reconcile_paging` |
 | O95 | live-faults | Feed malformed broker responses to a run | R-569 | `crates/live/tests/cycle_hostile_bodies.rs` | `crates/mock-alpaca/src/server.rs#reply_next` | `docs/reference/digest/cards/paper-validation.md` | `cargo test -p pt-live --test cycle_hostile_bodies` |
 | V17 | validate-fixes | Annualise backtest metrics with `stats.periods_per_year` | R-608 | `crates/validate/src/runner.rs`, `crates/validate/tests/metrics_periods.rs` | `crates/validate/tests/common/mod.rs#FEED`, `crates/validate/tests/metrics.rs` | `docs/reference/digest/cards/backtest-methodology.md` | `cargo test -p pt-validate --test metrics_periods --test metrics` |
 | V18 | validate-fixes | Record the run and its trial with `save_backtest_and_register` | R-609 | `crates/validate/src/runner.rs`, `crates/validate/tests/record_atomic.rs` | `crates/store/src/ops.rs#save_backtest_and_register`, `crates/validate/tests/run_and_record.rs` | - | `cargo test -p pt-validate --test record_atomic --test run_and_record --test run_capital` |
@@ -316,11 +337,11 @@ Wave | Chains that can run together
 2 | skeleton (4)
 3 | mock-faults (2), redact (2), alpaca-timeout (2), alpaca-not-cancelable (1), gate-doors (2), store-atomic (3), ops-alerts (2), risk-overflow (1), engine-book (2), stats-pbo (1), config-rate (2), live-rebalance (4), live-hygiene (3), data-hygiene (1), strategy-cast (1)
 4 | mock-pins (4), capture (6), store-pins (2), ops-overflow (2), risk-rejected-order (2), shadow-fixes (4), live-rebalance-pins (2), live-alerts (3), live-killswitch-intents (3), validate-fixes (2), cli-wiring (5)
-5 | capture-pins (5), cli-capture (2), shadow-replay-store (1), engine-close (2), live-warn (4), live-cancel-predicate (1), live-faults (5), properties-money (4), cli-store-pins (1)
+5 | capture-pins (5), cli-capture (2), shadow-replay-store (1), engine-close (2), live-warn (4), live-cancel-predicate (1), live-faults (7), properties-money (4), cli-store-pins (1)
 6 | owner-capture (1), properties-system (4), policy-close (2)
 7 | contract-fixtures (3), contract-mock (2)
 
-42 chains, 116 steps. Widest wave: 15 chains. Longest chain: 11 steps.
+42 chains, 118 steps. Widest wave: 15 chains. Longest chain: 11 steps.
 
 ## Open questions
 
