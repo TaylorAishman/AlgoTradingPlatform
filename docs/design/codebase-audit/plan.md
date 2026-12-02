@@ -165,6 +165,7 @@ Rules for every step:
 | O88 | live-killswitch-intents | Store off-ledger flatten orders with `insert_order_off_ledger` | R-564 | `crates/live/src/killswitch.rs`, `crates/live/tests/flatten_off_ledger_atomic.rs` | `crates/store/src/trading.rs#insert_order_off_ledger`, `crates/live/tests/flatten_off_ledger.rs` | - | `cargo test -p pt-live --test flatten_off_ledger_atomic --test flatten_off_ledger` |
 | O89 | live-hygiene | Delete `LiveError::FirstOrderExhausted` | R-571 | `crates/live/src/error.rs`, `crates/live/tests/dead_variant.rs` | `crates/live/tests/first_order_exhausted.rs` | - | `cargo test -p pt-live --test dead_variant --test first_order_exhausted` |
 | O90 | live-hygiene | Convert attempt counts without truncating casts | R-552 | `crates/live/src/first_order.rs`, `crates/live/src/cycle.rs`, `crates/live/src/lib.rs` | `crates/live/tests/first_order_retry.rs`, `crates/live/tests/first_order_edited.rs` | - | `cargo test -p pt-live --test first_order_retry --test first_order_edited` |
+| O96 | live-hygiene | Pin that a rejected `-r6` of an edited approval is retried as `-r7` | R-552, R-620 | `crates/live/tests/first_order_attempt_base.rs` | `crates/live/src/first_order.rs#first_order_attempt_base`, `crates/live/src/cycle.rs#run_cycle`, `crates/live/tests/common/mod.rs#LiveFixture`, `crates/mock-alpaca/src/server.rs#reject_next`, `crates/mock-alpaca/src/server.rs#requests`, `crates/gate/src/owner.rs#FirstOrderApproval` | - | `cargo test -p pt-live --test first_order_attempt_base` |
 | O91 | live-faults | Pin that a cleared equity halt is set again | R-565 | `crates/live/tests/halt_reset.rs` | `crates/live/src/snapshot.rs#check_halts`, `crates/store/src/ops.rs#clear_halt` | `docs/reference/digest/cards/portfolio-risk.md` | `cargo test -p pt-live --test halt_reset` |
 | O92 | live-faults | Pin that a second run changes nothing | R-566 | `crates/live/tests/cycle_idempotent.rs` | `crates/live/src/cycle.rs#run_cycle`, `crates/live/tests/common/mod.rs#LiveFixture` | `docs/reference/digest/cards/paper-validation.md` | `cargo test -p pt-live --test cycle_idempotent` |
 | O93 | live-faults | Sweep a failure over every request of a run | R-567 | `crates/live/tests/cycle_fault_sweep.rs` | `crates/mock-alpaca/src/server.rs#reject_nth`, `crates/alpaca/src/orders_read.rs#orders_since`, `crates/mock-alpaca/src/server.rs#fill` | `docs/reference/digest/cards/paper-validation.md` | `cargo test -p pt-live --test cycle_fault_sweep` |
@@ -196,13 +197,13 @@ Wave | Chains that can run together
 --- | ---
 1 | guardrails (11)
 2 | skeleton (4)
-3 | mock-faults (2), redact (2), alpaca-timeout (2), gate-doors (2), store-atomic (3), ops-alerts (2), risk-overflow (1), engine-book (2), stats-pbo (1), config-rate (2), live-rebalance (4), live-hygiene (2), data-hygiene (1), strategy-cast (1)
+3 | mock-faults (2), redact (2), alpaca-timeout (2), gate-doors (2), store-atomic (3), ops-alerts (2), risk-overflow (1), engine-book (2), stats-pbo (1), config-rate (2), live-rebalance (4), live-hygiene (3), data-hygiene (1), strategy-cast (1)
 4 | mock-pins (4), capture (6), store-pins (2), ops-overflow (2), shadow-fixes (4), live-alerts (2), live-killswitch-intents (3), validate-fixes (2), properties-money (4), cli-wiring (5)
 5 | capture-pins (3), cli-capture (2), engine-close (1), live-faults (5)
 6 | owner-capture (1), properties-system (4), policy-close (2)
 7 | contract-fixtures (3), contract-mock (2)
 
-35 chains, 99 steps. Widest wave: 14 chains. Longest chain: 11 steps.
+35 chains, 100 steps. Widest wave: 14 chains. Longest chain: 11 steps.
 
 ## Open questions
 
