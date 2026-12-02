@@ -37,7 +37,9 @@ pub struct GateOutcome {
 /// projected gross exposure over the whole batch is checked: if it exceeds
 /// `max_gross * equity`, every order that passed the earlier checks is rejected
 /// with `Gross`. Orders that only reduce a position (smaller absolute size, same
-/// side, no flip through zero) are exempt from the WeightCap and Gross checks. An ordered symbol missing from
+/// side, no flip through zero) are exempt from the WeightCap and Gross checks;
+/// over the gross cap, such an order is approved only when it also reduces the
+/// position left by the approved orders before it. An ordered symbol missing from
 /// `prices` is valued at the order's reference price; a held symbol with no price
 /// at all cannot be valued, so the whole batch is rejected with `Gross` (fail
 /// closed), reducing orders included.
@@ -65,6 +67,20 @@ pub fn check_orders(
     // One outcome per input order, in input order: `Ok(reducing)` when the
     // order passed the per-order checks, else the reason it was rejected.
     let mut outcomes: Vec<Result<bool, Rejection>> = Vec::with_capacity(orders.len());
+    // The position after `o` from `before`, and whether `o` is reducing; `None`
+    // when the quantity or the resulting position is outside `i64`.
+    let step = |before: i64, o: &OrderIntent| -> Option<(i64, bool)> {
+        let q = i64::try_from(o.qty).ok()?;
+        let after = match o.side {
+            Side::Buy => before.checked_add(q)?,
+            Side::Sell => before.checked_sub(q)?,
+        };
+        let same_side = after == 0 || after.signum() == before.signum();
+        // `cmp` instead of `<`: with a quantity of at least 1, `<=` would act
+        // the same and leave an equivalent mutant.
+        let smaller = after.unsigned_abs().cmp(&before.unsigned_abs()) == std::cmp::Ordering::Less;
+        Some((after, smaller && same_side))
+    };
     let mut any_passed = false;
     for o in orders {
         if equity.0 <= Decimal::ZERO {
@@ -84,19 +100,10 @@ pub fn check_orders(
         }
         // A quantity or resulting position outside `i64` cannot be held.
         let before = running.get(&o.symbol).copied().unwrap_or(0);
-        let after = match i64::try_from(o.qty) {
-            Ok(q) => match o.side {
-                Side::Buy => before.checked_add(q),
-                Side::Sell => before.checked_sub(q),
-            },
-            Err(_) => None,
-        };
-        let Some(after) = after else {
+        let Some((after, reducing)) = step(before, o) else {
             outcomes.push(Err(Rejection::WeightCap));
             continue;
         };
-        let same_side = after == 0 || after.signum() == before.signum();
-        let reducing = after.unsigned_abs() < before.unsigned_abs() && same_side;
         if !reducing {
             let value = price.value().checked_mul(Decimal::from(after));
             let over_weight = match value {
@@ -138,16 +145,32 @@ pub fn check_orders(
         }
     }
     let over_gross = any_passed && (unpriced || gross > cap(limits.max_gross, equity.0));
+    // Over the gross cap, an order is approved only when it also reduces the
+    // position left by the approved orders before it.
+    let mut left: BTreeMap<Symbol, i64> = positions.iter().map(|(k, v)| (k.clone(), *v)).collect();
     for (o, outcome) in orders.iter().zip(outcomes) {
         match outcome {
             Err(reason) => out.rejected.push((o.clone(), reason)),
             // A reducing order is exempt from the gross cap, but not when the
             // batch cannot be valued at all.
             Ok(reducing) => {
-                if over_gross && (unpriced || !reducing) {
-                    out.rejected.push((o.clone(), Rejection::Gross));
-                } else {
+                if !over_gross {
                     out.approved.push(o.clone());
+                    continue;
+                }
+                if unpriced || !reducing {
+                    out.rejected.push((o.clone(), Rejection::Gross));
+                    continue;
+                }
+                // The first walk held this quantity in `i64`; a position that
+                // would overflow cannot be a reduction.
+                let before = left.get(&o.symbol).copied().unwrap_or(0);
+                match step(before, o) {
+                    Some((after, true)) => {
+                        left.insert(o.symbol.clone(), after);
+                        out.approved.push(o.clone());
+                    }
+                    _ => out.rejected.push((o.clone(), Rejection::Gross)),
                 }
             }
         }
