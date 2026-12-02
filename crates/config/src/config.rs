@@ -57,11 +57,18 @@ pub struct DataCfg {
     pub max_requests_per_minute: u32,
 }
 
+/// The default first date of data, 2016-01-04. Built at compile time, so an
+/// invalid date fails the build and no panic path remains at run time.
+const DEFAULT_START: NaiveDate = match NaiveDate::from_ymd_opt(2016, 1, 4) {
+    Some(date) => date,
+    None => panic!("2016-01-04 is a valid date"),
+};
+
 impl Default for DataCfg {
     fn default() -> Self {
         Self {
             feed: "sip".into(),
-            start: NaiveDate::from_ymd_opt(2016, 1, 4).expect("valid date"),
+            start: DEFAULT_START,
             max_requests_per_minute: 180,
         }
     }
