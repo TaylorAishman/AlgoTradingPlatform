@@ -8,6 +8,8 @@ Revision 2026-12-01 (wave-3 gap closure, `decisions.md` Q11): sections 2.1, 2.3,
 
 Revision 2026-12-01 (second gap closure, `decisions.md` "Revision 2026-12-01 (second)"): sections 2.1, 2.3, 3, 4, 5, 6.1, 6.2, 6.3, 6.4 and 7 changed; section 11 is new. Code state for the revision: `integration/codebase-audit` at `1b50b28` (also holds chains `engine-book`, `stats-pbo`, `config-rate` and `live-hygiene`, and step J08 as `197599d`); `chain/codebase-audit/risk-overflow` at `bd95f59` (step J08 as rebuilt); `chain/codebase-audit/live-rebalance` at `70044ca`; `chain/codebase-audit/capture` at `634ad2e`. The revision changes no source file.
 
+Revision 2026-12-01 (third gap closure, `decisions.md` "Revision 2026-12-01 (third)"): sections 3, 5, 6.1, 6.3, 6.4 and 7 changed; section 12 is new; `decisions.md` Q12 is answered. Code state for the revision: `main` at `d77e104`; `chain/codebase-audit/live-alerts` at `15c3dd2`; `chain/codebase-audit/live-killswitch-intents` at `11c9c7b`; `chain/codebase-audit/shadow-fixes` at `f6b2e70`. The three chains have every step committed and are not reviewed.
+
 ## 1. Scope
 
 Every confirmed finding of the source audit (section 4) is fixed or pinned in the crate that owns it. One read-only command, `trader capture`, stores the real Alpaca paper responses so that parsers and `pt-mock-alpaca` are tested against them. Property tests, fault injection, strict lints and T2 and T3 guardrails are added.
@@ -78,6 +80,9 @@ Every confirmed finding of the source audit (section 4) is fixed or pinned in th
 - Not reopened: pin G-03 / old 457; `decisions.md` Q11; old 146 and old 448 (an ineligible symbol closes with its reason recorded and no alert).
 - `OrderIntent` keeps its public fields (standards precedence row 10).
 - Pins of `decisions.md` stay: G-01 to G-04, G-26, G-27, G-50 to G-52, G-57 to G-59, G-61 to G-63, G-90, G-91, G-93.
+- The landed chains and the chains in flight (`ops-overflow`, `live-rebalance-pins`, `validate-fixes`, `shadow-fixes`, `live-alerts`, `live-killswitch-intents`) get no new step from the third 2026-12-01 revision. The signatures and the behaviour they built do not change.
+- The third 2026-12-01 revision changes six source files: `crates/alpaca/src/error.rs`, `crates/live/src/killswitch.rs`, `crates/live/src/context.rs`, `crates/live/src/rebalance.rs`, `crates/live/src/settle.rs` and `crates/shadow/src/fidelity.rs`. No observable behaviour of 6.3 changes; 6.4 row 11 is narrowed (D-105). `LiveError` and `OpsError` gain no variant and no `From` implementation. `AlpacaError::is_order_reject` does not change.
+- `fidelity` keeps its signature. A store failure inside a replay is returned, not counted (`decisions.md` Q12, D-105); every other replay error stays one mismatch, as step P23 built it.
 - `docs/reference/`, `REVIEW.md`, earlier design documents: not edited. `.devteam/config` and `.github/workflows/`: edited only by the `guardrails` chain.
 
 ## 4. Findings
@@ -169,7 +174,7 @@ Letters are those of the old design. `Z` is guardrails.
 | B | `pt-calendar` | pure | None; property tests only (in V) | none |
 | C | `pt-config` | pure, except `load` and `secrets` | Rate-limit bound; no `expect` | `crates/config/src/config.rs`, `crates/config/tests/` |
 | D | `pt-store` | effectful | Migration 0006; two atomic writes; two pins of `save_backtest_and_register` (tests only) | `crates/store/migrations/0006_order_events.sql`, `crates/store/src/{db,trading,ops}.rs`, `crates/store/tests/` |
-| E | `pt-alpaca` | effectful | Timeout; one `percent_encode`; captured fixtures | `crates/alpaca/src/{http,data}.rs`, `crates/alpaca/tests/` |
+| E | `pt-alpaca` | effectful | Timeout; one `percent_encode`; captured fixtures; the predicate `is_not_cancelable` | `crates/alpaca/src/{http,data,error}.rs`, `crates/alpaca/tests/` |
 | F | `pt-mock-alpaca` | effectful (test double) | Two fault hooks; the rules of 6.5 pinned (tests only); conformance to captured responses | `crates/mock-alpaca/src/{server,state,routes}.rs`, `crates/mock-alpaca/tests/` |
 | G | `pt-data` | effectful | `capture`; no `expect`; the refusals before any request and the scrub limit of the manifest pinned (tests only) | `crates/data/src/{capture,lib,quality}.rs`, `crates/data/Cargo.toml`, `Cargo.lock`, `crates/data/tests/` |
 | H | `pt-strategy` | pure | One cast | `crates/strategy/src/vol.rs` |
@@ -179,8 +184,8 @@ Letters are those of the old design. `Z` is guardrails.
 | L | `pt-vector` | pure | None; property tests only (in V) | none |
 | M | `pt-stats` | pure | Combination limit | `crates/stats/src/pbo.rs`, `crates/stats/tests/` |
 | N | `pt-gate` | pure, except `load_owner_file` | Two id-prefix rules | `crates/gate/src/{gate,error}.rs`, `crates/gate/tests/` |
-| O | `pt-live` | effectful | Legs; readiness; alerts; kill-switch intents; atomic flatten row; casts; dead variant; the failure of a held symbol outside the decision universe and the order of the readiness checks pinned (tests only) | `crates/live/src/{rebalance,settle,submit,killswitch,first_order,cycle,error}.rs`, `crates/live/tests/` |
-| P | `pt-shadow` | effectful | Off-ledger orders; atomic sign-off; replay errors | `crates/shadow/src/{daily,signoff,fidelity}.rs`, `crates/shadow/tests/` |
+| O | `pt-live` | effectful | Legs; readiness; alerts; kill-switch intents; atomic flatten row; casts; dead variant; the failure of a held symbol outside the decision universe and the order of the readiness checks pinned (tests only); a stale cancel recognised by a named predicate; one `warn` helper; the warning texts and the error of a warning that cannot be stored pinned (tests only) | `crates/live/src/{rebalance,settle,submit,killswitch,first_order,cycle,error,context}.rs`, `crates/live/tests/` |
+| P | `pt-shadow` | effectful | Off-ledger orders; atomic sign-off; replay errors; a store failure of a replay returned | `crates/shadow/src/{daily,signoff,fidelity}.rs`, `crates/shadow/tests/` |
 | Q | `pt-ops` | effectful | Gross exposure; `try_alert`; checked position value in `status_json` | `crates/ops/src/{report,alert}.rs`, `crates/ops/tests/` |
 | V | `pt-validate` | effectful | Periods per year; atomic record; all property tests | `crates/validate/src/runner.rs`, `crates/validate/Cargo.toml`, `crates/validate/tests/`, `Cargo.toml`, `Cargo.lock` |
 | R | `pt-cli`, `deploy/` | effectful | `capture` command; wiring; strategy id check; clean-up; deploy examples | `crates/cli/src/`, `crates/cli/tests/`, `deploy/` |
@@ -270,6 +275,20 @@ impl Book {
 
 // pt-live, error.rs: `LiveError::FirstOrderExhausted` is removed.
 
+// pt-alpaca, error.rs
+impl AlpacaError {
+    /// True exactly for `Rejected` with status 422: the broker's answer to the cancel of
+    /// an order that can no longer be cancelled (D-101). `is_order_reject` is unchanged.
+    pub fn is_not_cancelable(&self) -> bool;
+}
+
+// pt-live, context.rs
+/// Raises one warning of `settle` or `rebalance` through `Alerter::try_alert` at
+/// `Level::Warn` with no run id (D-103). `OpsError::Store(e)` gives `LiveError::Store(e)`;
+/// `OpsError::Io(e)` gives `LiveError::Invalid("alert <code>: <e>")` (D-102).
+pub(crate) fn warn(ctx: &LiveContext, code: &str, message: &str, at: DateTime<Utc>)
+    -> Result<(), LiveError>;
+
 // pt-validate, tests/common/prop.rs (test support, not library code)
 pub fn runner() -> proptest::test_runner::TestRunner;   // 256 cases, fixed seed, no persistence
 ```
@@ -315,6 +334,8 @@ The decision universe is `DecisionInputs.universe`: every configured universe sy
 | `Gate::authorize`, `authorize_kill_switch` | Error variants and the order of checks: stage, flat confirmation, first-order rules or allowlist, halt. First-order rules in order: `is_first_order`, halt, already sent, match with the approval | Yes; the kill-switch id check is added after the flat confirmation (6.4 row 9) and the id prefix joins the match with the approval (6.4 row 10) |
 | `check_orders` | Order of checks `NoEquity`, `OrderNotional`, `WeightCap`, `Gross`; output order; an order that leaves a smaller position on the same side, or none, is reducing and exempt from `WeightCap` and `Gross`; an order of quantity 0 is not reducing | Yes |
 | Readiness check of `rebalance` | `DataNotReady` with one `data_not_ready` alert `no bar for <symbols> on <reference date>` when a symbol of the decision universe, a held symbol or the risk-free symbol has no raw bar on the reference date; symbols sorted and joined by `, `; no decision and no order | Yes; the adjusted-close check comes after it (6.4 row 2) |
+| `cancel_open` | A cancel answered 404 or 422 is skipped and not counted, and the call goes on; any other error fails the call with `LiveError::Alpaca` (403, 429 and 500 are tested) | Yes; the 422 is recognised by `AlpacaError::is_not_cancelable` (D-101) |
+| Warnings of `settle` and `rebalance` | The five message texts of R-655 and R-656; `LiveError::Store` when the alert cannot be stored, raised before the state change | Yes; pinned (D-102, D-104) |
 | Store schema | Versions 1 to 5; column names; text encodings | Yes; version becomes 6 |
 | Timing | Rate-limit waits 15, 30, 45, 60 s; server-error waits 1, 2, 4, 8 s; first-order waits 1, 2, 4, 8, 16 s; webhook timeout 5 s | Yes |
 | Defaults | Every config default of old 5.3 and fixes 5.2 | Yes |
@@ -336,7 +357,7 @@ Each row has a requirement sourced to the decision named.
 | 8 | `pbo_cscv`, and so `trader validate pbo`, refuses more than 1,000,000 combinations | D-50 | R-602 |
 | 9 | `Gate::authorize` returns `KillSwitchOnly` for a `pt-flatten-` id; `submit_planned` abandons such an intent | D-33 | R-553, R-563 |
 | 10 | First-order authorisation returns `FirstOrderMismatch` for an id without the `pt-first-` prefix; `FirstOrderAlreadySent` still comes first | D-34, D-87 | R-554 |
-| 11 | A decision that cannot be replayed counts as one replay mismatch; the reports are written | D-48 | R-605 |
+| 11 | A decision that cannot be replayed counts as one replay mismatch; the reports are written. A store failure inside the replay is not such a decision: `fidelity` returns it, as before step P23 | D-48, D-105 | R-605 |
 | 12 | The shadow comparison leaves out off-ledger orders | D-40 | R-603 |
 | 13 | Backtest metrics annualise with `stats.periods_per_year` | D-43 | R-608 |
 | 14 | `order_events` rejects `UPDATE` and `DELETE`; schema version 6 | D-49 | R-598 |
@@ -346,6 +367,8 @@ Each row has a requirement sourced to the decision named.
 | 18 | New command `trader capture`, with the behaviour of 6.2 | D-51, D-62 to D-77, D-92, D-93 | R-582 to R-588, R-626 to R-637, R-648, R-649 |
 | 19 | Six wall-clock tests run at T3, not in CHECK | D-56 | R-622 |
 | 20 | `status.json`: a position whose value exceeds `Decimal::MAX` has `value: null` and `gross_exposure` is `null`; `write_status` panicked before | D-78 | R-606 |
+
+The third 2026-12-01 revision adds no row: steps E41, O100 and O104 change no observable behaviour, and step P24 narrows row 11.
 
 Row 10 and the `Gate::authorize` half of row 9 are built by chain `gate-doors`. The `submit_planned` half of row 9 is built by chain `live-killswitch-intents`, which comes after it (D-89).
 
@@ -385,7 +408,7 @@ As built at `81253b7` and pinned (D-79 to D-82). No source change.
 | D-45 | `wiring::build_client` takes the limit from the config; config validation requires at least 1 | A constant | Carried finding of `decisions.md` |
 | D-46 | `Store::save_backtest_and_register` replaces the two calls in `run_and_record_with` | Registering the trial first | One transaction leaves no partial state |
 | D-47 | `write_signoff` writes a temporary file and renames it | `fs::write` | Same rule as `write_status` (R-359) |
-| D-48 | `fidelity` counts a replay error as a mismatch | Returning the error | A mismatch fails the sign-off; an error hides every report |
+| D-48 | `fidelity` counts a replay error as a mismatch; narrowed by D-105 to the errors that are not a store failure | Returning the error | A mismatch fails the sign-off; an error hides every report |
 | D-49 | Migration `0006_order_events.sql` adds no-update and no-delete triggers on `order_events` | Triggers on `decisions`, `alerts`, `runs`, `halts` too | `runs` and `halts` are updated by design; the order audit trail is the gap |
 | D-50 | `pbo_cscv` returns `OutOfDomain` above 1,000,000 combinations and allocates nothing first | A config bound | The limit belongs with the allocation; 22 partitions (705,432) still run |
 | D-51 | `trader capture` is its own command and module | Extending `doctor` | `doctor` prints verdicts; the capture stores bodies |
@@ -438,6 +461,11 @@ As built at `81253b7` and pinned (D-79 to D-82). No source change.
 | D-98 | Both `data_not_ready` call sites of `rebalance` go through `try_alert`; R-561 holds a scan for `.record_alert(` in `rebalance.rs` and `settle.rs` | Listing the call sites by number | The count of AF-04 went stale when step O83 added a call |
 | D-99 | `check_orders` does not treat an order of quantity 0 as reducing; pinned as built by step J08 | A new `Rejection` variant; treating it as reducing | `OrderIntent::new` refuses quantity 0; not exempting it fails closed; `Rejection` is a contract (6.3) |
 | D-100 | `OrderIntent` keeps its public fields; ST-31 keeps `OrderIntent::new` the only constructor in library and binary code | Private fields with accessors | Standards precedence row 10: existing boundary types are not changed; no literal construction exists under `crates/*/src` at `bd95f59` |
+| D-101 | `AlpacaError::is_not_cancelable` names the 422 answer to a cancel; `cancel_matching` skips a cancel answered 404 or one for which it is true, and compares no status by order | `status >= 404 && (status == 404 \|\| is_order_reject())` as built by step O87; a carve-out for `422` in the scan of R-570; one predicate that also covers 404 | The scan of R-570 keeps `403` and `422` out of `pt-live`; a comparison by order hides which status is meant; 404 is "not found", a literal the scan allows |
+| D-102 | A warning of `settle` or `rebalance` that cannot be stored fails the call with `LiveError::Store` carrying the store's error; `OpsError::Io` maps to `LiveError::Invalid("alert <code>: <text>")`; pinned as built, the variant only | A `LiveError::Ops` variant; `impl From<OpsError> for LiveError` | `LiveError` is a public enum that callers match (6.3); the `Io` text needs the alert code, which a `From` cannot see; `decisions.md` "Finding rule": unspecified behaviour is pinned as built |
+| D-103 | One `pub(crate) fn warn` in `crates/live/src/context.rs` holds the call of `try_alert` and the mapping of D-102; `rebalance.rs` and `settle.rs` call it with the instant they passed before | The two private copies as built by steps O84 and O85 | `decisions.md` Q2: duplicate helpers are removed; ST-15: two callers; steps O84 and O85 each owned one file |
+| D-104 | The message texts of `late_rebalance_skipped`, `asset_missing`, `not_tradable`, `incomplete_fill` and `order_abandoned` for a leg 2 are pinned as built | Asserting only that the posted and the stored message are equal | The owner reads the text at the webhook; `decisions.md` "Finding rule": unspecified behaviour is pinned as built |
+| D-105 | `fidelity` returns `ShadowError::Store(_)` and `ShadowError::Data(DataError::Store(_))` raised by `replay_decision`; every other replay error stays one mismatch (narrows D-48) | Counting every replay error as a mismatch, as step P23 built it | `decisions.md` Q12 and "Finding rule": a swallowed error is a defect; `fidelity` already returns the error of its own store reads; no command reports the cause of a mismatch |
 
 ## 8. Testing
 
@@ -551,3 +579,20 @@ Source: `.devteam/state/gaps/codebase-audit.md` (21 lines of chains `engine-book
 | 23 | `decisions.md` | Steps F19 and F20 must not widen the mock's exemption | spec | R-552 clause (b) scans every file of the mock; chain `contract-mock` comes after chain `policy-close` |
 
 Rows 20 and 21 were added to the gap file after `decisions.md` was written; they are closed under its "Finding rule" and standards precedence row 1. Rows 22 and 23 are not in the gap file.
+
+## 12. Gap closure (third revision 2026-12-01)
+
+Source: `.devteam/state/gaps/codebase-audit.md` (10 lines of chains `live-alerts`, `live-killswitch-intents` and `shadow-fixes`) and `decisions.md`, "Revision 2026-12-01 (third)". "Kind" is as in section 9.
+
+| # | Logged by | Gap | Kind | Closed by |
+| --- | --- | --- | --- | --- |
+| 1 | O84 | The error variant of R-562 for blocked alerts | pin | D-102; R-654; step O101 |
+| 2 | O84 | The message texts of the late skip and of the missing asset | pin | D-104; R-655, R-656 (all five unpinned texts); steps O102, O103 |
+| 3 | P22 | The rename of R-604 is not observable; the tests pass on a plain write | spec | R-604 reworded to the built test: on Unix a hard link to the first report keeps the first verdict |
+| 4 | O87 | The scan of R-570 against the 404 and 422 of a stale cancel | fix | D-101; 6.1; 6.3; R-652, R-653; steps E41, O100 |
+| 5 | O87 | Status 429 of the R-570 edge row is not tested | none | Built by step O87 with `reject_next(.., 10, 429)`; the R-570 edge row states it |
+| 6 | P23 | "Deleted from a copy of the store" is built as a store without the bars | spec | R-605 reworded |
+| 7 | P23 | Every `Err` of `replay_decision` counts as a mismatch, a store failure too | fix | `decisions.md` Q12; D-105; 6.4 row 11; R-605 gains the clause; step P24 |
+| 8 | O84 | The mapping from `OpsError` to `LiveError`; the private `warn` helper, copied by step O85 | fix | D-102, D-103; 6.1; R-657; step O104 |
+| 9 | O88 | The scan of R-564 for `mark_off_ledger` has no test | none | Built by step O88 in `crates/live/tests/flatten_off_ledger_atomic.rs` |
+| 10 | O87 | `killswitch.rs` encodes 422 by the order of the statuses | fix | As row 4 |
