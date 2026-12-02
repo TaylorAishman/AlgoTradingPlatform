@@ -19,7 +19,7 @@ use pt_engine::simulate::{SimConfig, SimResult};
 use pt_stats::descriptive::returns_from_equity;
 use pt_stats::perf::{annualized_sharpe, annualized_vol, cagr, max_drawdown, sharpe};
 use pt_store::db::Store;
-use pt_store::ops::TrialRow;
+use pt_store::ops::{BacktestSave, TrialRow};
 use pt_strategy::benchmark::LongOnly;
 use pt_strategy::strategy::Strategy;
 use pt_strategy::tsmom::{Tsmom, TsmomParams};
@@ -124,8 +124,6 @@ pub struct Metrics {
     pub n_obs: usize,
 }
 
-const PERIODS_PER_YEAR: f64 = 252.0;
-
 fn to_f64(d: Decimal) -> Result<f64, ValidateError> {
     d.to_f64()
         .ok_or_else(|| ValidateError::Invalid(format!("{d} does not fit in f64")))
@@ -179,10 +177,12 @@ impl Metrics {
     /// The metrics of `result`. `rf_closes` are the closes of the risk-free instrument
     /// `rf_symbol` by date; they are aligned to the equity dates, and a missing close is an
     /// error. Sharpe is taken on the excess return, which is returned with the metrics.
+    /// Sharpe, volatility, CAGR and turnover are annualised with `periods_per_year`.
     fn from_result(
         result: &SimResult,
         rf_symbol: &str,
         rf_closes: &BTreeMap<NaiveDate, f64>,
+        periods_per_year: f64,
     ) -> Result<(Metrics, Vec<f64>), ValidateError> {
         let equity = result
             .equity
@@ -195,13 +195,13 @@ impl Metrics {
             0.0
         } else {
             let mean_eq = equity.iter().sum::<f64>() / equity.len() as f64;
-            let years = rets.len() as f64 / PERIODS_PER_YEAR;
+            let years = rets.len() as f64 / periods_per_year;
             to_f64(result.traded_notional)? / mean_eq / years
         };
         let metrics = Metrics {
-            sharpe: annualized_sharpe(&excess, PERIODS_PER_YEAR),
-            cagr: cagr(&equity, PERIODS_PER_YEAR),
-            vol: annualized_vol(&rets, PERIODS_PER_YEAR),
+            sharpe: annualized_sharpe(&excess, periods_per_year),
+            cagr: cagr(&equity, periods_per_year),
+            vol: annualized_vol(&rets, periods_per_year),
             max_drawdown: max_drawdown(&equity),
             turnover,
             cost_total: result.cost_total,
@@ -357,28 +357,33 @@ pub fn run_and_record_with(
     )?;
 
     let rf_closes = risk_free_closes(store, cfg, req.from, req.to)?;
-    let (metrics, excess) = Metrics::from_result(&result, rf_sym.as_str(), &rf_closes)?;
+    let periods_per_year = f64::from(cfg.stats.periods_per_year);
+    let (metrics, excess) =
+        Metrics::from_result(&result, rf_sym.as_str(), &rf_closes, periods_per_year)?;
 
     let n_obs = u32::try_from(excess.len())
         .map_err(|_| ValidateError::Invalid("too many observations".into()))?;
     let hash = trial_hash(cfg, req, &strategy.params_canonical());
-    let run_id = store.save_backtest_with_capital(
-        strategy.id(),
-        &hash,
-        &config_hash(cfg),
-        req.initial_capital,
-        source.as_str(),
-        &result.equity,
-        clock.now_utc(),
-    )?;
+    let cfg_hash = config_hash(cfg);
+    let run = BacktestSave {
+        family: strategy.id(),
+        trial_hash: &hash,
+        config_hash: &cfg_hash,
+        initial_capital: req.initial_capital,
+        capital_source: source.as_str(),
+        equity: &result.equity,
+        at: clock.now_utc(),
+    };
     // A repeat of the same family and hash counts as another run, not another trial.
-    store.register_trial(&TrialRow {
+    let trial = TrialRow {
         family: strategy.id().to_string(),
         trial_hash: hash.clone(),
         sharpe: sharpe(&excess),
         n_obs,
         runs: 1,
-    })?;
+    };
+    // One transaction: a stop cannot leave a run whose trial is not counted.
+    let run_id = store.save_backtest_and_register(&run, &trial)?;
     Ok(BacktestOutcome {
         run_id,
         trial_hash: hash,
