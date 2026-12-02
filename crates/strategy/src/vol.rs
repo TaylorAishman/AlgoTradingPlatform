@@ -7,7 +7,15 @@
 pub fn ewma_weights(n: usize, com: f64) -> Vec<f64> {
     let delta = com / (1.0 + com);
     let raw: Vec<f64> = (0..n)
-        .map(|i| (1.0 - delta) * delta.powi(i as i32))
+        .map(|i| {
+            // `powi` for every index that fits an `i32` keeps the results bit for bit;
+            // a larger index uses `powf` instead of a truncating cast.
+            let power = match i32::try_from(i) {
+                Ok(exponent) => delta.powi(exponent),
+                Err(_) => delta.powf(i as f64),
+            };
+            (1.0 - delta) * power
+        })
         .collect();
     let total: f64 = raw.iter().sum();
     raw.into_iter().map(|w| w / total).collect()
