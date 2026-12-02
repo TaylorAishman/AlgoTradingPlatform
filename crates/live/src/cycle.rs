@@ -223,7 +223,9 @@ fn first_order_phases(
             break;
         }
         ctx.http.sleep(std::time::Duration::from_secs(*wait));
-        if !plan_first_order_retry(ctx, wire_clock, attempt_base + i as u32 + 1)? {
+        let retry = u32::try_from(i)
+            .map_err(|_| LiveError::Invalid(format!("first order retry index {i} exceeds u32")))?;
+        if !plan_first_order_retry(ctx, wire_clock, attempt_base + retry + 1)? {
             retried_all = false;
             break;
         }
