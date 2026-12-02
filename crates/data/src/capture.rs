@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use chrono::NaiveDate;
+use chrono::{Days, NaiveDate};
 use pt_alpaca::error::AlpacaError;
 use pt_alpaca::http::HttpClient;
 use pt_config::config::Config;
@@ -37,13 +37,45 @@ pub struct CaptureEntry {
 /// capture; only a file that cannot be written returns an error.
 pub fn capture(
     http: &HttpClient,
-    _cfg: &Config,
+    cfg: &Config,
     out_dir: &Path,
     scrub: &[String],
     today: NaiveDate,
 ) -> Result<Vec<CaptureEntry>, DataError> {
-    let account = capture_one(http, out_dir, scrub, "account.json", "/v2/account")?;
-    let entries = vec![account];
+    let Some(first) = cfg.universe.first() else {
+        return Err(DataError::Invalid("universe is empty".to_string()));
+    };
+    let Some(month_ago) = today.checked_sub_days(Days::new(30)) else {
+        return Err(DataError::Invalid(format!(
+            "no date 30 days before {today}"
+        )));
+    };
+    let calendar = format!(
+        "/v2/calendar?start={}&end={}",
+        month_ago.format("%Y-%m-%d"),
+        today.format("%Y-%m-%d")
+    );
+    // The symbol is sent verbatim, with no percent-encoding.
+    let asset = format!("/v2/assets/{}", first.symbol);
+    let trading: [(&str, &str); 7] = [
+        ("account.json", "/v2/account"),
+        ("clock.json", "/v2/clock"),
+        ("calendar.json", &calendar),
+        ("asset.json", &asset),
+        ("positions.json", "/v2/positions"),
+        (
+            "orders.json",
+            "/v2/orders?status=all&direction=desc&limit=50",
+        ),
+        (
+            "activities.json",
+            "/v2/account/activities/FILL?direction=desc&page_size=50",
+        ),
+    ];
+    let entries = trading
+        .into_iter()
+        .map(|(file, request)| capture_one(http, out_dir, scrub, file, request))
+        .collect::<Result<Vec<_>, _>>()?;
     write_manifest(out_dir, today, &entries)?;
     Ok(entries)
 }
@@ -111,9 +143,11 @@ fn capture_one(
     })
 }
 
-/// The record count of a 200 body: 1 for a JSON object, otherwise `None`.
+/// The record count of a 200 body: the length of a JSON array, 1 for a JSON
+/// object, otherwise `None`.
 fn count_records(body: &str) -> Option<usize> {
     match serde_json::from_str::<Value>(body) {
+        Ok(Value::Array(items)) => Some(items.len()),
         Ok(Value::Object(_)) => Some(1),
         _ => None,
     }
