@@ -26,8 +26,8 @@ fn fill(side: Side, qty: u64, price: i64, cost: i64) -> Fill {
 
 fn book_after_buy_and_sell() -> Book {
     let mut book = Book::new(dec(10000));
-    book.apply_fill(&fill(Side::Buy, 10, 100, 0));
-    book.apply_fill(&fill(Side::Sell, 15, 110, 0));
+    book.apply(&fill(Side::Buy, 10, 100, 0)).unwrap();
+    book.apply(&fill(Side::Sell, 15, 110, 0)).unwrap();
     book
 }
 
@@ -44,7 +44,7 @@ fn buy_then_larger_sell_leaves_one_net_short_position_and_cash_10650() {
 #[test]
 fn fill_cost_lowers_cash_by_a_further_amount() {
     let mut book = Book::new(dec(10000));
-    book.apply_fill(&fill(Side::Buy, 10, 100, 2));
+    book.apply(&fill(Side::Buy, 10, 100, 2)).unwrap();
     assert_eq!(book.cash, dec(8998));
 }
 
@@ -52,7 +52,7 @@ fn fill_cost_lowers_cash_by_a_further_amount() {
 #[test]
 fn buying_back_to_flat_removes_the_position_entry() {
     let mut book = book_after_buy_and_sell();
-    book.apply_fill(&fill(Side::Buy, 5, 100, 0));
+    book.apply(&fill(Side::Buy, 5, 100, 0)).unwrap();
     assert!(!book.positions.contains_key(&sym("A")));
     assert!(book.positions.is_empty());
 }

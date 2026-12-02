@@ -26,19 +26,6 @@ impl Book {
     }
 
     /// Move cash by the signed notional, subtract the cost, and update the position.
-    /// A position that goes flat is removed.
-    pub fn apply_fill(&mut self, fill: &Fill) {
-        let qty = i64::try_from(fill.qty).expect("fill quantity fits in i64");
-        let signed = fill.side.sign() * qty;
-        self.cash -= fill.price.notional(signed).0 + fill.cost.0;
-        let entry = self.positions.entry(fill.symbol.clone()).or_insert(0);
-        *entry += signed;
-        if *entry == 0 {
-            self.positions.remove(&fill.symbol);
-        }
-    }
-
-    /// Move cash by the signed notional, subtract the cost, and update the position.
     /// A position that goes flat is removed. A quantity above `i64::MAX`, a position
     /// or cash overflow is `Invalid`, and on any error the book is unchanged.
     pub fn apply(&mut self, fill: &Fill) -> Result<(), EngineError> {
