@@ -39,7 +39,11 @@ pub fn first_order(ctx: &LiveContext, wire_clock: &WireClock) -> Result<bool, Li
     let client_order_id = match stored.last() {
         None => first_order_id(approval.valid_on, &approval.symbol),
         Some(last) if last.side == side && last.qty == approval.qty => return Ok(true),
-        Some(_) => first_order_retry_id(approval.valid_on, &approval.symbol, stored.len() as u32),
+        Some(_) => first_order_retry_id(
+            approval.valid_on,
+            &approval.symbol,
+            attempt_number(stored.len())?,
+        ),
     };
     let res = ctx.store.insert_order(&OrderRow {
         client_order_id,
@@ -141,14 +145,28 @@ fn stored_attempts(
     symbol: &str,
 ) -> Result<Vec<OrderRow>, LiveError> {
     let mut rows = Vec::new();
-    while let Some(row) = ctx.store.order(&if rows.is_empty() {
-        first_order_id(valid_on, symbol)
-    } else {
-        first_order_retry_id(valid_on, symbol, rows.len() as u32)
-    })? {
+    let mut attempt: u32 = 0;
+    loop {
+        let id = if attempt == 0 {
+            first_order_id(valid_on, symbol)
+        } else {
+            first_order_retry_id(valid_on, symbol, attempt)
+        };
+        let Some(row) = ctx.store.order(&id)? else {
+            return Ok(rows);
+        };
         rows.push(row);
+        attempt = attempt.checked_add(1).ok_or_else(|| {
+            LiveError::Invalid("first order attempt count exceeds u32".to_string())
+        })?;
     }
-    Ok(rows)
+}
+
+/// A count of stored attempts as an attempt number, refused when it does not
+/// fit in `u32` (ST-12).
+fn attempt_number(count: usize) -> Result<u32, LiveError> {
+    u32::try_from(count)
+        .map_err(|_| LiveError::Invalid(format!("first order attempt count {count} exceeds u32")))
 }
 
 /// The number of retries already stored for today's approval: the attempt
@@ -164,7 +182,7 @@ pub fn first_order_attempt_base(
         return Ok(0);
     }
     let n = stored_attempts(ctx, approval.valid_on, &approval.symbol)?.len();
-    Ok(n.saturating_sub(1) as u32)
+    attempt_number(n.saturating_sub(1))
 }
 
 /// Whether today's approval differs from the first order the broker accepted
