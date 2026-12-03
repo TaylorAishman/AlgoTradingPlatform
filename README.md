@@ -118,7 +118,7 @@ sequenceDiagram
     T->>A: order status, fill activities
     T->>S: settle fills into the paper ledger
     T->>A: positions, account, orders
-    T->>S: reconcile; halt on a break
+    T->>S: reconcile, halt on a break
     T->>S: equity snapshot
     T->>S: check daily-loss and drawdown halts
     alt a rebalance is due
@@ -143,15 +143,15 @@ stateDiagram-v2
     [*] --> backtest
     backtest --> ingest: owner sets stage
     ingest --> dry_run: calendar and bars loaded
-    dry_run --> first_order: account flat confirmed,\n[first_order] approved
-    first_order --> paper: first order sent,\nstrategy allowlisted
+    dry_run --> first_order: account flat, first order approved
+    first_order --> paper: first order sent, strategy allowlisted
     paper --> paper: daily runs
 
-    backtest: backtest\nno broker access
-    ingest: ingest\nread data, no orders
-    dry_run: dry_run\nrecord decisions, send nothing
-    first_order: first_order\none approved order only
-    paper: paper\nfull strategy on the paper account
+    backtest: backtest - no broker access
+    ingest: ingest - read data, no orders
+    dry_run: dry_run - record decisions, send nothing
+    first_order: first_order - one approved order only
+    paper: paper - full strategy on the paper account
 ```
 
 `trader gates` prints the 13-item checklist and what is still pending. Kill
