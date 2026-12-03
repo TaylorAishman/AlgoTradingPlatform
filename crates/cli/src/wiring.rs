@@ -149,20 +149,30 @@ pub fn load_keys() -> anyhow::Result<ApiKeys> {
     })
 }
 
-/// Load the keys and build the Alpaca client. The hosts come from
-/// `pt_alpaca::endpoints`; `PT_ALPACA_TRADING_URL` and `PT_ALPACA_DATA_URL`
-/// override them only for loopback hosts. The client sends at most
-/// `max_requests_per_minute` requests per minute, the value of
-/// `data.max_requests_per_minute` in the config.
-pub fn build_client(max_requests_per_minute: u32) -> anyhow::Result<HttpClient> {
-    let keys = load_keys()?;
+/// The hosts of the client: `Endpoints::production()` when neither
+/// `PT_ALPACA_TRADING_URL` nor `PT_ALPACA_DATA_URL` is set, else
+/// `Endpoints::with_overrides`, which refuses a host that is not loopback.
+/// Called by `dispatch` after `load_keys`, for a command with a minimum
+/// stage, and by `build_client`.
+pub fn endpoints() -> anyhow::Result<Endpoints> {
     let trading = std::env::var("PT_ALPACA_TRADING_URL").ok();
     let data = std::env::var("PT_ALPACA_DATA_URL").ok();
-    let endpoints = if trading.is_some() || data.is_some() {
-        Endpoints::with_overrides(trading.as_deref(), data.as_deref())?
+    if trading.is_some() || data.is_some() {
+        Ok(Endpoints::with_overrides(
+            trading.as_deref(),
+            data.as_deref(),
+        )?)
     } else {
-        Endpoints::production()
-    };
+        Ok(Endpoints::production())
+    }
+}
+
+/// Load the keys and build the Alpaca client. The hosts come from
+/// `endpoints`. The client sends at most `max_requests_per_minute` requests
+/// per minute, the value of `data.max_requests_per_minute` in the config.
+pub fn build_client(max_requests_per_minute: u32) -> anyhow::Result<HttpClient> {
+    let keys = load_keys()?;
+    let endpoints = endpoints()?;
     let creds = Credentials::new(
         keys.key_id.expose().to_string(),
         keys.secret_key.expose().to_string(),
