@@ -126,6 +126,21 @@ Re-plan 2026-12-02 (new chain `deps-yanked`, owner decision: the CI `audit` job 
 | `guardrails.md` | Unchanged: the re-plan adds no rule with `lint` or `archtest` enforcement, no non-functional requirement and no `CLAUDE.md` invariant |
 | Owner question | answered: `decisions.md` Q16 |
 
+Revision 2026-12-02 (second gap closure, `decisions.md` "Revision 2026-12-02 (second)"): builds the revised `requirements.md` (R-664 to R-669). Code state: `main` at `3179fda`; every chain is landed except `owner-capture`, `contract-fixtures` and `contract-mock`, which are not built.
+
+| Item | Value |
+| --- | --- |
+| Unchanged | Every landed chain and every step row of this plan; `standards.md`, `guardrails.md`; the rows and the After columns of `owner-capture`, `contract-fixtures` and `contract-mock` |
+| Reworded requirement cells with no step | R-614 clause (f), R-615, R-616, R-617: each states what the built tests of V22, V23, V24 and V25 assert (D-121) |
+| New steps | R76, R77, R78, J11, J12, V27 |
+| New chains | `cli-endpoint-order`, `cli-deploy-cron`, `risk-comments`, `properties-comment` |
+| Changed After | none |
+| Requirements | R-664 (step R76), R-665 (step R77), R-666 (step R78), R-667 (step J11), R-668 (step J12), R-669 (step V27) |
+| Source change | `crates/cli/src/wiring.rs` and `crates/cli/src/main.rs` in R76; `crates/risk/src/pretrade.rs` in J11 (one comparison and its comment) and in J12 (doc comment); `deploy/cron.example` in R77 and R78; one doc comment of `crates/validate/tests/prop_core.rs` in V27. One observable behaviour changes: Arch 6.4 row 24 (D-118). Step R76 restores the override row of Arch 6.3 (D-117) |
+| Planned size | R76 about 190 changed lines, about 20 of them in `crates/cli/src`; R77 about 90; R78 about 50; J11, J12 and V27 under 10 each |
+| `guardrails.md` | Unchanged: the revision adds no rule with `lint` or `archtest` enforcement, no non-functional requirement and no `CLAUDE.md` invariant |
+| Owner question | none |
+
 Rules for every step:
 
 - A path ending in `/` means any file under it.
@@ -175,6 +190,15 @@ Rules for every step:
 - Step W13 runs `cargo update -p pin-project-lite --precise 0.2.19` and commits `Cargo.lock`, nothing else (R-663, D-116). It has no test file: its Proof is its acceptance test. It edits no `Cargo.toml`, `deny.toml`, `.github/workflows/` or `.devteam/config`. It needs network access to crates.io and to the advisory database.
 - A Proof of step W13 that fails on another crate or another advisory is reported with the cargo-deny output; neither `deny.toml` nor the `audit` job is bent to pass. The `unmaintained` warnings for chrono and chrono-tz stay warnings (`decisions.md` Q6).
 - Step V22 is built only on a branch from which the commit `[W13]` is reachable, as for `[J09]` and `[J10]`. Chain `properties-money` was started before chain `deps-yanked` existed; its `Cargo.lock` keeps `pin-project-lite` at 0.2.19 once `[W13]` is merged in (the two changes merge with no conflict on the trial of `decisions.md`).
+- Step R76 adds `pub fn endpoints() -> anyhow::Result<Endpoints>` to `crates/cli/src/wiring.rs` (Arch 6.1). `dispatch` calls it after `wiring::load_keys()?`, inside the branch of a command with a minimum stage; `build_client` calls it in place of its two variable reads. The step adds no `build_client` and no `load_config` to `crates/cli/src/main.rs` and edits no command module (R-664, D-117).
+- Every existing test under `crates/cli/tests` passes unedited after step R76; a test of an earlier step that fails is reported with the source line, and the test is not edited. Its test builds its config in its own file; `crates/cli/tests/common/` is read, not edited. Its refused URL is `http://127.0.0.1.invalid:9`; no test of the step names another host that is not loopback.
+- Steps R77 and R78 edit `deploy/cron.example` and `crates/cli/tests/deploy_cron.rs`, nothing else. `crates/cli/tests/deploy_files.rs` and the launchd example are read, not edited. R77 changes the schedule line only. R78 changes comment lines only and writes the two header lines of R-666 as that row gives them.
+- The `/bin/sh` tests of step R77 carry `#[cfg(unix)]`, run in a `tempfile::tempdir()` and start no `trader`: `echo` or `false` stands in its place.
+- Steps J11, J12 and V27 have no test file: the Proof is the acceptance test, as for step W13. J11 changes the comparison line of `step` and the comment above it. J12 changes `///` lines of `check_orders` only. V27 changes `///` lines of `decimals` only. No test file is edited by the three steps.
+- Each text that a Proof of J11, J12 or V27 looks for stands on one line of its file. A test that fails after step J11 is reported with its name; the comparison is not bent to pass.
+- Steps J11 and J12 change no behaviour of `check_orders` (D-119). Every test under `crates/risk/tests` and `crates/validate/tests/prop_risk.rs` pass unedited.
+- The reworded cells of R-614 clause (f), R-615, R-616 and R-617 state what committed tests assert. Steps V22, V23, V24 and V25 are not rebuilt and their tests are not edited.
+- Step IDs go on from R75, J10 and V26: R76 to R78, J11, J12, V27.
 
 ## Chains
 
@@ -223,6 +247,10 @@ Rules for every step:
 | strategy-cast | `pt-strategy` has no truncating cast | skeleton |
 | policy-close | Only the mock keeps a lint exemption and every HTTP agent has a timeout | skeleton, config-rate, data-hygiene, engine-close, risk-overflow, live-hygiene, strategy-cast, alpaca-timeout |
 | deps-yanked | The lock holds `pin-project-lite` 0.2.19 and the dependency audit passes | skeleton |
+| cli-endpoint-order | A command with a minimum stage reports a refused endpoint override before its command module runs | skeleton, cli-wiring |
+| cli-deploy-cron | The cron example creates its log directory and says where `trader` reads the keys and the webhook | skeleton, cli-wiring |
+| risk-comments | The comments of `check_orders` state what the code does and `step` compares the sizes with `<` | skeleton, risk-rejected-order |
+| properties-comment | The doc comment of the decimal generator names both scales at which the 96-bit cap binds | skeleton, properties-money |
 
 ## Steps
 
@@ -347,6 +375,12 @@ Rules for every step:
 | W11 | policy-close | Scan that only the mock keeps a crate-level lint exemption. Tests assert clause (b) of R-552: every `.rs` file below each `crates/<crate>/src` is read with whitespace removed; the four self-test samples and the whitespace sample of the edge row. Clause (a) is proven by C19, G30, H19, J08, K32 and O90 | R-552 | `crates/archtest/tests/lint_exemptions.rs` | `crates/mock-alpaca/src/lib.rs`, `crates/config/src/lib.rs`, `crates/data/src/lib.rs`, `crates/engine/src/lib.rs`, `crates/risk/src/lib.rs`, `crates/live/src/lib.rs`, `crates/strategy/src/lib.rs` | - | `cargo test -p pt-archtest --test lint_exemptions` |
 | W12 | policy-close | Scan that every HTTP agent sets a total timeout | R-574 | `crates/archtest/tests/http_timeouts.rs` | `crates/alpaca/src/http.rs#with_timeout`, `crates/ops/src/alert.rs#timeout_global` | - | `cargo test -p pt-archtest --test http_timeouts` |
 | W13 | deps-yanked | Update `pin-project-lite` past the yanked 0.2.18 | R-663 | `Cargo.lock` | `deny.toml`, `crates/archtest/tests/licences.rs#every_package_has_a_permissive_licence` | `docs/reference/digest/cards/rust-crates.md` | `grep -A1 '^name = "pin-project-lite"$' Cargo.lock \| grep -qF '"0.2.19"' && cargo deny check -W unmaintained licenses advisories bans sources && cargo test -p pt-archtest --test licences --locked` |
+| R76 | cli-endpoint-order | Check the endpoint overrides in `dispatch` before a command module runs. Tests assert the whole acceptance check of R-664 in the refused-override setup: the refusal of `calendar sync`, `data ingest`, `universe verify`, `doctor`, `capture --out <dir>/cap` and `run`, with `<dir>` holding the config file and nothing else; `calendar sync` and `run` with `run.db_path` `<dir>/pt.sqlite`; the two URLs exchanged; a `--config` that names no file; stage `backtest` with exit 4; no keys; the empty override on `doctor`; `calendar sync` run twice; the scan for `Endpoints::with_overrides(` and `wiring::endpoints()` | R-664 | `crates/cli/src/wiring.rs`, `crates/cli/src/main.rs`, `crates/cli/tests/endpoint_order.rs` | `crates/alpaca/src/endpoints.rs#with_overrides`, `crates/mock-alpaca/src/server.rs#requests`, `crates/cli/tests/common/mod.rs#stderr`, `crates/cli/tests/wiring_rate.rs#dispatch_loads_no_config_and_builds_no_client`, `crates/cli/tests/missing_keys.rs`, `crates/cli/tests/stage_refusal.rs` | `docs/reference/digest/cards/alpaca-paper.md` | `cargo test -p pt-cli --test endpoint_order --test wiring_rate --test missing_keys --test stage_refusal` |
+| R77 | cli-deploy-cron | Create `var` in the schedule line of `deploy/cron.example` before the redirect. Tests assert the whole acceptance check of R-665: the schedule command as text; no `%` in the schedule line; on Unix the command run by `/bin/sh -c` in an empty scratch directory with `echo` in place of `trader`, once and twice, and with `false` | R-665 | `deploy/cron.example`, `crates/cli/tests/deploy_cron.rs` | `crates/cli/tests/deploy_files.rs` | `docs/reference/digest/cards/owner-scope.md` | `cargo test -p pt-cli --test deploy_cron --test deploy_files` |
+| R78 | cli-deploy-cron | Name in the header of `deploy/cron.example` where `trader` reads the keys and the webhook. Tests assert the whole acceptance check of R-666: no `source` in a comment line; the two header lines, each once, before the `PT_CONFIG=` line; none of the five forbidden texts | R-666 | `deploy/cron.example`, `crates/cli/tests/deploy_cron.rs` | `crates/cli/tests/deploy_files.rs`, `crates/config/src/secrets.rs#load_api_keys`, `crates/cli/src/wiring.rs#alert_webhook` | `docs/reference/digest/cards/owner-scope.md` | `cargo test -p pt-cli --test deploy_cron --test deploy_files` |
+| J11 | risk-comments | Compare the two sizes in `step` with `<` under a comment that states the case of quantity 0 (no test file; no behaviour changes) | R-667 | `crates/risk/src/pretrade.rs` | `crates/risk/tests/overflow.rs#zero_quantity_order_on_an_overweight_long_is_not_reducing`, `crates/validate/tests/prop_risk.rs` | `docs/reference/digest/cards/portfolio-risk.md` | `! grep -qF 'Ordering::Less' crates/risk/src/pretrade.rs && ! grep -qF '.cmp(' crates/risk/src/pretrade.rs && ! grep -qF 'at least 1' crates/risk/src/pretrade.rs && grep -qF 'after.unsigned_abs() < before.unsigned_abs()' crates/risk/src/pretrade.rs && grep -qF 'quantity of 0' crates/risk/src/pretrade.rs && cargo test -p pt-risk && cargo test -p pt-validate --test prop_risk` |
+| J12 | risk-comments | Name in the doc comment of `check_orders` the position that the first walk checks an order against (doc comment only; no test file) | R-668 | `crates/risk/src/pretrade.rs` | `crates/risk/tests/gross_reducing.rs` | `docs/reference/digest/cards/portfolio-risk.md` | `! grep -qF 'sees the position left by the orders approved before it' crates/risk/src/pretrade.rs && grep -qF 'passed the first three checks' crates/risk/src/pretrade.rs && cargo test -p pt-risk` |
+| V27 | properties-comment | Name 11 and 12 places in the doc comment of `decimals` (doc comment only; no test file) | R-669 | `crates/validate/tests/prop_core.rs` | `crates/validate/tests/common/prop.rs#runner` | - | `! grep -qF 'At 12 places the' crates/validate/tests/prop_core.rs && grep -qF 'At 11 and 12 places' crates/validate/tests/prop_core.rs && cargo test -p pt-validate --test prop_core` |
 
 ## Waves
 
@@ -356,11 +390,11 @@ Wave | Chains that can run together
 2 | skeleton (4)
 3 | mock-faults (2), redact (2), alpaca-timeout (2), alpaca-not-cancelable (1), gate-doors (2), store-atomic (3), ops-alerts (2), risk-overflow (1), engine-book (2), stats-pbo (1), config-rate (2), live-rebalance (4), live-hygiene (3), data-hygiene (1), strategy-cast (1), deps-yanked (1)
 4 | mock-pins (4), capture (6), store-pins (2), ops-overflow (2), risk-rejected-order (2), shadow-fixes (4), live-rebalance-pins (2), live-alerts (3), live-killswitch-intents (3), validate-fixes (2), cli-wiring (5)
-5 | capture-pins (5), cli-capture (2), shadow-replay-store (1), engine-close (2), live-warn (4), live-cancel-predicate (1), live-faults (7), properties-money (4), cli-store-pins (1)
-6 | owner-capture (1), properties-system (4), policy-close (2)
+5 | capture-pins (5), cli-capture (2), shadow-replay-store (1), engine-close (2), live-warn (4), live-cancel-predicate (1), live-faults (7), properties-money (4), cli-store-pins (1), cli-endpoint-order (1), cli-deploy-cron (2), risk-comments (2)
+6 | owner-capture (1), properties-system (4), policy-close (2), properties-comment (1)
 7 | contract-fixtures (3), contract-mock (2)
 
-43 chains, 119 steps. Widest wave: 16 chains. Longest chain: 11 steps.
+47 chains, 125 steps. Widest wave: 16 chains. Longest chain: 11 steps.
 
 ## Open questions
 
