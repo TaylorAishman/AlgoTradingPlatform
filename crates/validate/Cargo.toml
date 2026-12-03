@@ -24,3 +24,8 @@ pt-vector.workspace = true
 rust_decimal.workspace = true
 sha2.workspace = true
 thiserror.workspace = true
+
+[dev-dependencies]
+pt-portfolio.workspace = true
+pt-risk.workspace = true
+proptest.workspace = true

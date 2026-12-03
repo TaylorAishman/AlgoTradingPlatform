@@ -49,3 +49,4 @@ clap = { version = "4", features = ["derive"] }
 sha2 = "0.11"
 csv = "1"
 tempfile = "3"
+proptest = { version = "1", default-features = false, features = ["std"] }
