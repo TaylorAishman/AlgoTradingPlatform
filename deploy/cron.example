@@ -1,6 +1,7 @@
 # Example crontab for the paper trader. Copy, adjust paths, then install with `crontab -e`.
-# Keys and the webhook are read from the environment or a file you source yourself;
-# do not put them in this file.
+# trader reads the API keys itself from the file that PT_SECRETS_FILE names.
+# trader reads the alert webhook from the owner file (alert_webhook_url).
+# Do not put keys or the webhook in this file.
 # cron does not expand `$HOME` or `~` in the variable lines below: write absolute paths.
 # PT_CONFIG is the config file; relative paths in it (such as `var/`) resolve against the
 # directory the schedule line changes into.
@@ -10,4 +11,4 @@ PT_SECRETS_FILE=/home/you/.config/paper-trader/secrets.toml
 # The schedule fires every fifteen minutes in the machine's time zone; `trader run --if-due`
 # decides whether a run is due, using America/New_York market time, so no time zone
 # variable is needed.
-*/15 * * * * cd /home/you/paper-trader && /usr/local/bin/trader run --if-due >> /home/you/paper-trader/var/run.log 2>&1
+*/15 * * * * cd /home/you/paper-trader && mkdir -p var && /usr/local/bin/trader run --if-due >> var/run.log 2>&1
