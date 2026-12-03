@@ -43,8 +43,9 @@ fn minimum_stage(command: &Command) -> Option<(&'static str, Stage)> {
     }
 }
 
-/// Check the minimum stage, then run the command. The check comes before any
-/// command module runs, so a refused command loads no key and makes no request.
+/// Check the minimum stage, the keys and the endpoint overrides, then run the
+/// command. The checks come before any command module runs, so a refused
+/// command loads no config, opens no store and makes no request.
 fn dispatch(cli: &Cli) -> anyhow::Result<i32> {
     if let Some((name, required)) = minimum_stage(&cli.command) {
         if let Some(message) = wiring::stage_refusal(name, required)? {
@@ -52,9 +53,12 @@ fn dispatch(cli: &Cli) -> anyhow::Result<i32> {
             return Ok(EXIT_STAGE_FORBIDS);
         }
         // Every command with a minimum stage talks to the network. Keys come
-        // first: a missing key is reported before any config problem. Each
-        // command module loads the config once and builds its own client.
+        // first: a missing key is reported before any config problem. Then
+        // the endpoint overrides: a refused override is reported before the
+        // command module loads the config or opens the store. Each command
+        // module loads the config once and builds its own client.
         wiring::load_keys()?;
+        wiring::endpoints()?;
     }
     match &cli.command {
         Command::Config { action } => cmd_config::config(action),
