@@ -1,0 +1,71 @@
+{
+  "captured_on": "2026-12-03",
+  "entries": [
+    {
+      "file": "account.json",
+      "records": 1,
+      "request": "/v2/account",
+      "status": 200
+    },
+    {
+      "file": "clock.json",
+      "records": 1,
+      "request": "/v2/clock",
+      "status": 200
+    },
+    {
+      "file": "calendar.json",
+      "records": 22,
+      "request": "/v2/calendar?start=2026-11-03&end=2026-12-03",
+      "status": 200
+    },
+    {
+      "file": "asset.json",
+      "records": 1,
+      "request": "/v2/assets/SPY",
+      "status": 200
+    },
+    {
+      "file": "positions.json",
+      "records": 0,
+      "request": "/v2/positions",
+      "status": 200
+    },
+    {
+      "file": "orders.json",
+      "records": 0,
+      "request": "/v2/orders?status=all&direction=desc&limit=50",
+      "status": 200
+    },
+    {
+      "file": "activities.json",
+      "records": 0,
+      "request": "/v2/account/activities/FILL?direction=desc&page_size=50",
+      "status": 200
+    },
+    {
+      "file": "bars_sip_raw.json",
+      "records": null,
+      "request": "/v2/stocks/bars?symbols=SPY&timeframe=1Day&start=2026-11-19&end=2026-12-02&adjustment=raw&feed=sip&limit=10000&sort=asc",
+      "status": 403
+    },
+    {
+      "file": "bars_sip_all.json",
+      "records": null,
+      "request": "/v2/stocks/bars?symbols=SPY&timeframe=1Day&start=2026-11-19&end=2026-12-02&adjustment=all&feed=sip&limit=10000&sort=asc",
+      "status": 403
+    },
+    {
+      "file": "bars_iex_raw.json",
+      "records": 9,
+      "request": "/v2/stocks/bars?symbols=SPY&timeframe=1Day&start=2026-11-19&end=2026-12-02&adjustment=raw&feed=iex&limit=10000&sort=asc",
+      "status": 200
+    },
+    {
+      "file": "bars_iex_all.json",
+      "records": 9,
+      "request": "/v2/stocks/bars?symbols=SPY&timeframe=1Day&start=2026-11-19&end=2026-12-02&adjustment=all&feed=iex&limit=10000&sort=asc",
+      "status": 200
+    }
+  ]
+}
