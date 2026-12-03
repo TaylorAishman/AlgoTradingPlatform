@@ -464,3 +464,67 @@ Answer: fix it as one small chain.
 - New chain `deps-yanked` with one step, W13. One changed After column, that of `properties-money`. No other chain and no committed step row changes.
 - No source file changes. `standards.md` and `guardrails.md` do not change: GR-18 exists, and the re-plan adds no rule with `lint` or `archtest` enforcement, no non-functional requirement and no `CLAUDE.md` invariant.
 - New IDs: Q16, R-663, D-116, W13.
+
+## Revision 2026-12-02 (second): close the gaps of chains cli-wiring, risk-rejected-order, properties-money and properties-system
+
+Goal: close the 11 gap lines logged by steps R69, R73, J10, V19, V22, V23, V24 and V25 after the 2026-12-02 revision. No question was put to the owner. Branch `design/codebase-audit-revise-7`. Code state: `main` at `3179fda`; every chain is landed except `owner-capture`, `contract-fixtures` and `contract-mock`, which are not built.
+
+### Assumptions (stated by the architect, not challenged by the owner)
+
+**The endpoint overrides of a command with a minimum stage** (the R69 line)
+- Before step R69, `dispatch` built a client for every command with a minimum stage (`calendar sync`, `data ingest`, `universe verify`, `doctor`, `capture`, `run`). The order was: stage, keys, `PT_ALPACA_TRADING_URL` and `PT_ALPACA_DATA_URL`, then the command module with its config and its store.
+- Step R69 replaced that client by a key load. The overrides are now checked inside `build_client`, which each command module calls after its config load and, in four modules, after its store.
+- As built at `3179fda`, with one override naming a host that is not loopback: `calendar sync`, `data ingest` and `universe verify` create the directory and the database of the store, then exit 1 with `endpoint not allowed: <url>`. `run` takes the run lock and opens the store first. `doctor` and `capture` report it after the config load. A config file that does not exist is reported, not the override.
+- The order before step R69 is restored: stage, keys, overrides, command module. No row of `architecture.md` 6.4 allowed the move, and Q2 allows no change to a command.
+- One new function `wiring::endpoints()` holds the two variable reads and the call of `Endpoints::with_overrides`. `dispatch` calls it after `load_keys`; `build_client` calls it in place of its own copy. `main.rs` still holds no `build_client` and no `load_config`: the test of step R69 passes unedited.
+- `cancel-open`, `flatten` and `backtest run` with the account capital have no minimum stage. They built their client after their own setup before step R69 and do so now. They are unchanged and not part of the fix.
+- An override that is not UTF-8 is read as unset, as built. It is not tested and not changed.
+- Not chosen: pinning the order as built. Not chosen: moving `build_client` above `open_store` in each command function; four call sites, and the config would still come first.
+- New chain `cli-endpoint-order`: After `skeleton`, `cli-wiring`. One step, R76.
+
+**The cron example** (the two R73 lines)
+- The schedule line becomes `cd /home/you/paper-trader && mkdir -p var && /usr/local/bin/trader run --if-due >> var/run.log 2>&1`. The log path is relative to the directory the line changes into.
+- As built, the shell opens `/home/you/paper-trader/var/run.log` before it starts `trader`. When `var/` is missing the open fails and `trader` is not started.
+- The header names where `trader` reads the keys and the webhook: the keys from the file that `PT_SECRETS_FILE` names, which `trader` reads itself; the webhook from the owner file. The sentence "a file you source yourself" goes.
+- The launchd example redirects to no path under `var/` and holds no such sentence. It is unchanged.
+- The tests of R-593 and of old 400 in `crates/cli/tests/deploy_files.rs` pass unedited. The new tests are in a new file.
+- The test of the schedule line runs the command with `/bin/sh -c` in a scratch directory, with `echo` in place of `trader`. It is Unix only.
+- New chain `cli-deploy-cron`: After `skeleton`, `cli-wiring`. Two steps, R77 and R78.
+
+**The comments of `check_orders`** (the two J10 lines)
+- `crates/risk/src/pretrade.rs:79`: the comment says every quantity is at least 1. An order of quantity 0 reaches `step` (`crates/risk/tests/overflow.rs`, `zero_quantity_order_on_an_overweight_long_is_not_reducing`). The comparison becomes `after.unsigned_abs() < before.unsigned_abs()` and the comment states that a quantity of 0 leaves the size equal and is not reducing.
+- With `<=` in place of `<`, that test fails: the order of quantity 0 on +1500 A is found reducing and is approved. Read from the code, not run.
+- `crates/risk/src/pretrade.rs:36`: the doc comment says each order sees the position left by the approved orders. The first walk uses the position left by every earlier order that passed the first three checks, an order later rejected `Gross` included (AF-33). The doc comment takes that wording.
+- No behaviour changes. Every test under `crates/risk/tests` and `crates/validate/tests/prop_risk.rs` pass unedited.
+- Neither step has a test file. The Proof holds text checks of the file and `cargo test -p pt-risk`, as for step W13.
+- New chain `risk-comments`: After `skeleton`, `risk-rejected-order`. Two steps, J11 and J12.
+
+**The comment of the decimal generator** (the V19 line)
+- `crates/validate/tests/prop_core.rs:12` says the 96-bit cap applies at 12 places. It applies at 11 and 12 places: 10^29 and 10^30 both exceed 2^96 - 1, about 7.9 * 10^28. R-611 already states both bounds.
+- Only the doc comment changes. The generator and every test of the file are not edited.
+- New chain `properties-comment`: After `skeleton`, `properties-money`. One step, V27, with no test file.
+
+**Gaps the built tests already close.** Each requirement cell is reworded to the built test. No new step.
+- V22 / R-614 clause (f): a final position beyond the 96-bit mantissa of a `Decimal` fails the clause, as a product that overflows does.
+- V23 / R-615, inputs: 61 weekday sessions from 2024-01-01, of which `simulate` runs the last 60; initial capital 100000; `max_order_notional` 10^15, `max_weight` 1, `max_gross` 10, `daily_loss_limit` 1, `max_drawdown` 1; volume 1,000,000; `high` the larger and `low` the smaller of open and close.
+- V23 / R-615, trade dates: two different sessions among the 60 simulated ones. The vector calculator does not trade on its first date. A case with a rejected order is skipped and not counted. At least one of the 256 cases is compared.
+- V24 / R-616: an equity series has 1 to 100 values in [0.01, 1e6]. An `Err` of `pbo_cscv`, whatever its variant, passes. At least one of the 256 cases is `Ok`.
+- V25 / R-617: 300 weekday sessions from 2023-01-02, numbered from 0; `asof` is the session numbered 281 to 299; closes in [50, 150); `lookback_months` [1, 3]; `com_days` 60, `annualization` 261, `min_obs` 20, `max_obs` 250. "Equal" is the same keys and bit-equal values.
+
+**Structure of the revision.**
+- No landed chain gets a new step or a changed step row. `owner-capture`, `contract-fixtures` and `contract-mock` keep their rows and their After columns.
+- Source changes: `crates/cli/src/wiring.rs` and `crates/cli/src/main.rs` (R76); `crates/risk/src/pretrade.rs` (J11, J12; no behaviour changes); `deploy/cron.example` (R77, R78); one doc comment of `crates/validate/tests/prop_core.rs` (V27).
+- Observable changes: `architecture.md` 6.4 row 24 (the cron example). Step R76 restores the order of before step R69 and adds no row.
+- `standards.md` and `guardrails.md` do not change: the revision adds no rule with `lint` or `archtest` enforcement, no non-functional requirement and no `CLAUDE.md` invariant. `wiring::endpoints` takes no parameter (ST-13) and has two callers (ST-15).
+- New IDs: R-664 to R-669, D-117 to D-121, AF-35 to AF-38, R76, R77, R78, J11, J12, V27.
+
+**Seen while reading, outside the 11 lines, not changed**
+- `trader run` with a `run.db_path` whose directory is missing exits 1 with `invalid live input: cannot open run lock: No such file or directory`: the run lock is taken before `open_store` creates the directory. With the schedule line of step R77, `var/` exists before `trader` starts.
+
+**Trials** (the binary `target/debug/trader` of `main`, built after the last source change; fake keys, a scratch directory, `PT_ALPACA_TRADING_URL=http://127.0.0.1.invalid:9`; no request was sent)
+- `calendar sync`, `data ingest`, `universe verify`: exit 1, `endpoint not allowed: http://127.0.0.1.invalid:9`, and the missing directory of `run.db_path` exists afterwards.
+- `doctor`, `capture --out cap`: exit 1 with the same message; nothing created.
+- `run`, `run --if-due` with the missing directory: exit 1 with `invalid live input: cannot open run lock: No such file or directory (os error 2)`.
+- `PT_ALPACA_TRADING_URL` set to the empty string, `doctor`: exit 1, `endpoint not allowed: ` with nothing after the space.
+- No keys: exit 1, the message starts `API keys are missing`. Stage `backtest`: exit 4. A config file that does not exist: exit 1, the message starts `config `, not `endpoint`.
+- The fix of step R76, the `<=` variant of step J11 and the schedule line of step R77 were not run.
