@@ -27,4 +27,5 @@ thiserror.workspace = true
 
 [dev-dependencies]
 pt-portfolio.workspace = true
+pt-risk.workspace = true
 proptest.workspace = true
