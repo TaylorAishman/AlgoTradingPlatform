@@ -10,7 +10,7 @@ use pt_alpaca::reference::asset;
 
 use common::{Fake, Listener};
 
-const BOOL_FIELD_BODY: &str = include_str!("fixtures/asset.json");
+const BOOL_FIELD_BODY: &str = include_str!("fixtures/captured/asset.json");
 
 fn client(url: &str, fake: &Arc<Fake>) -> HttpClient {
     let mono: Arc<dyn MonoClock> = fake.clone();
@@ -25,7 +25,7 @@ fn client(url: &str, fake: &Arc<Fake>) -> HttpClient {
     )
 }
 
-// R-096: the boolean easy_to_borrow field is read.
+// R-096, R-576: the boolean easy_to_borrow field is read.
 #[test]
 fn boolean_field_gives_easy_to_borrow() {
     let l = Listener::serve(vec![(200, BOOL_FIELD_BODY.to_string())]);
@@ -34,6 +34,23 @@ fn boolean_field_gives_easy_to_borrow() {
     let a = asset(&http, "SPY").expect("asset").expect("some");
     let seen = l.finish();
     assert_eq!(seen[0].method, "GET");
+    assert_eq!(seen[0].path(), "/v2/assets/SPY");
+    assert_eq!(a.symbol, "SPY");
+    assert!(a.tradable);
+    assert!(a.shortable);
+    assert!(a.easy_to_borrow);
+}
+
+// R-096: the boolean easy_to_borrow field alone, with no borrow_status, is read.
+#[test]
+fn boolean_field_alone_gives_easy_to_borrow() {
+    let body = r#"{"symbol":"SPY","tradable":true,"shortable":true,"easy_to_borrow":true}"#;
+    let l = Listener::serve(vec![(200, body.to_string())]);
+    let fake = Fake::new();
+    let http = client(&l.url, &fake);
+    let a = asset(&http, "SPY").expect("asset").expect("some");
+    let seen = l.finish();
+    assert_eq!(seen.len(), 1);
     assert_eq!(seen[0].path(), "/v2/assets/SPY");
     assert_eq!(a.symbol, "SPY");
     assert!(a.tradable);

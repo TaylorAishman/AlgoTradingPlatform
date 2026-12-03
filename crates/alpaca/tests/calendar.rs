@@ -12,7 +12,7 @@ use pt_alpaca::reference::{calendar, clock};
 
 use common::{Fake, Listener};
 
-const CALENDAR_BODY: &str = include_str!("fixtures/calendar.json");
+const CALENDAR_BODY: &str = include_str!("fixtures/captured/calendar.json");
 const CLOCK_BODY: &str = r#"{"timestamp":"2025-06-24T14:15:22-04:00","is_open":true,"next_open":"2025-06-25T09:30:00-04:00","next_close":"2025-06-24T16:00:00-04:00"}"#;
 
 fn client(url: &str, fake: &Arc<Fake>) -> HttpClient {
@@ -51,21 +51,23 @@ fn clock_preserves_instants_and_offsets() {
     assert_eq!(c.next_close.to_rfc3339(), "2025-06-24T16:00:00-04:00");
 }
 
-// R-095: the calendar sends start and end and returns the session dates.
+// R-095, R-576: the calendar sends start and end and returns the session dates.
 #[test]
 fn calendar_sends_range_and_parses_dates() {
     let l = Listener::serve(vec![(200, CALENDAR_BODY.to_string())]);
     let fake = Fake::new();
     let http = client(&l.url, &fake);
-    let days = calendar(&http, date(2024, 1, 2), date(2024, 1, 4)).expect("calendar");
+    let days = calendar(&http, date(2026, 11, 3), date(2026, 12, 3)).expect("calendar");
     let seen = l.finish();
     assert_eq!(seen.len(), 1);
     assert_eq!(seen[0].method, "GET");
     assert_eq!(seen[0].path(), "/v2/calendar");
     let q: Vec<&str> = seen[0].query().split('&').collect();
-    assert!(q.contains(&"start=2024-01-02"), "query: {q:?}");
-    assert!(q.contains(&"end=2024-01-04"), "query: {q:?}");
-    assert_eq!(days, vec![date(2024, 1, 2)]);
+    assert!(q.contains(&"start=2026-11-03"), "query: {q:?}");
+    assert!(q.contains(&"end=2026-12-03"), "query: {q:?}");
+    assert_eq!(days.len(), 22);
+    assert_eq!(days[0], date(2026, 11, 3));
+    assert_eq!(days[21], date(2026, 12, 3));
 }
 
 // R-095: an empty calendar range is an empty list.
