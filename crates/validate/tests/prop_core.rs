@@ -8,8 +8,8 @@ use pt_core::error::CoreError;
 use pt_core::money::{round6, Price};
 use rust_decimal::Decimal;
 
-/// A decimal of magnitude at most 10^18 with 0 to 12 places. At 12 places the
-/// mantissa is also capped at the 96 bits `Decimal` can hold (R-611 gap).
+/// A decimal of magnitude at most 10^18 with 0 to 12 places. At 11 and 12 places
+/// the mantissa is also capped at the 96 bits a `Decimal` can hold (R-611 gap).
 fn decimals() -> impl Strategy<Value = Decimal> {
     (any::<i128>(), 0u32..=12).prop_map(|(m, scale)| {
         let cap = 10i128.pow(18 + scale).min((1i128 << 96) - 1);
