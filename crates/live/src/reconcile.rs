@@ -31,7 +31,11 @@ fn halt(ctx: &LiveContext<'_>, reason: &str, detail: &str) -> Result<ReconcileRe
 
 /// Reconcile the paper book with the broker. On the first run, with an empty
 /// ledger and a flat account, record the account cash as the opening balance.
+/// Every broker request of a call is made before its first store write
+/// (R-662): the opening balance is built from the reads and appended after
+/// the last request of the path, before any halt.
 pub fn reconcile(ctx: &LiveContext<'_>) -> Result<ReconcileReport, LiveError> {
+    let mut opening: Option<LedgerEntry> = None;
     if ctx.store.ledger(Book::Paper)?.is_empty() {
         let held = account::positions(ctx.http)?;
         if !held.is_empty() {
@@ -47,7 +51,7 @@ pub fn reconcile(ctx: &LiveContext<'_>) -> Result<ReconcileReport, LiveError> {
         let calendar = ctx.store.calendar()?;
         let date = expected_last_session(&clock, &calendar)
             .ok_or_else(|| LiveError::Invalid("no session before the trade session".into()))?;
-        ctx.store.append_ledger(&LedgerEntry {
+        opening = Some(LedgerEntry {
             book: Book::Paper,
             date,
             kind: "open_balance".to_string(),
@@ -56,7 +60,7 @@ pub fn reconcile(ctx: &LiveContext<'_>) -> Result<ReconcileReport, LiveError> {
             price: None,
             cash_delta: acct.cash,
             ref_id: None,
-        })?;
+        });
     }
     let mut foreign = Vec::new();
     for o in orders_read::orders_since(ctx.http, DateTime::<Utc>::UNIX_EPOCH)? {
@@ -65,6 +69,7 @@ pub fn reconcile(ctx: &LiveContext<'_>) -> Result<ReconcileReport, LiveError> {
         }
     }
     if !foreign.is_empty() {
+        append_opening(ctx, opening.take())?;
         let detail = foreign.join(", ");
         return halt(ctx, "foreign_order", &detail);
     }
@@ -90,10 +95,12 @@ pub fn reconcile(ctx: &LiveContext<'_>) -> Result<ReconcileReport, LiveError> {
         })
         .collect();
     if !breaks.is_empty() {
+        append_opening(ctx, opening.take())?;
         let detail = breaks.join("; ");
         return halt(ctx, "reconciliation_position", &detail);
     }
     let broker_cash = account::account(ctx.http)?.cash;
+    append_opening(ctx, opening.take())?;
     let ledger_cash = ctx.store.cash(Book::Paper)?;
     if (broker_cash - ledger_cash).abs() > ctx.cfg.risk.cash_tolerance {
         let detail = format!("broker {broker_cash}, ledger {ledger_cash}");
@@ -103,4 +110,12 @@ pub fn reconcile(ctx: &LiveContext<'_>) -> Result<ReconcileReport, LiveError> {
         clean: true,
         halt_reason: None,
     })
+}
+
+/// Append the first-run opening balance, if this call built one.
+fn append_opening(ctx: &LiveContext<'_>, opening: Option<LedgerEntry>) -> Result<(), LiveError> {
+    if let Some(entry) = opening {
+        ctx.store.append_ledger(&entry)?;
+    }
+    Ok(())
 }
