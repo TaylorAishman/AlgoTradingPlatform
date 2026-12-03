@@ -16,6 +16,8 @@ Revision 2026-12-02 (owner decision, `decisions.md` "Revision 2026-12-02"): sect
 
 Re-plan 2026-12-02 (chain `live-faults`, re-plan 1, reason `stuck` at step O95; `decisions.md` "Re-plan 2026-12-02"): sections 2.3, 3, 4, 5, 6.3, 6.4 and 7 changed; section 15 is new. Code state for the re-plan: `main` at `b8c3273`; `chain/codebase-audit/live-faults` at `bea1ed0` (steps O91 to O94 committed; O95 not committed). The re-plan changes one source file, `crates/live/src/reconcile.rs`, in one step (O106). No question was put to the owner.
 
+Re-plan 2026-12-02 (new chain `deps-yanked`, owner decision; `decisions.md` "Re-plan 2026-12-02: chain deps-yanked", Q16): sections 3, 5, 6.4 and 7 changed; section 16 is new. Code state for the re-plan: `main` at `e70027d`; `integration/codebase-audit` at `0b7378b`, with the same `Cargo.lock`. The re-plan changes no source file: step W13 changes two lines of `Cargo.lock`.
+
 ## 1. Scope
 
 Every confirmed finding of the source audit (section 4) is fixed or pinned in the crate that owns it. One read-only command, `trader capture`, stores the real Alpaca paper responses so that parsers and `pt-mock-alpaca` are tested against them. Property tests, fault injection, strict lints and T2 and T3 guardrails are added.
@@ -75,7 +77,7 @@ Every confirmed finding of the source audit (section 4) is fixed or pinned in th
 - Unchanged: every formula of old 5.10; the decision JSON layout; client order id formats; the order of run phases; exit codes 0, 1, 2, 3, 4; `config_hash`; every registered trial hash; every existing command, flag, config key and output line except the rows of section 6.4.
 - The twenty workspace packages stay (R-001).
 - Dependencies: no crate new to the workspace at run time; `pt-data` gains the workspace dependency `serde_json` (step G26). One new dev-dependency, `proptest` 1 with `default-features = false, features = ["std"]` (MIT OR Apache-2.0), in `pt-validate` only, which also gains the dev-dependencies `pt-portfolio`, `pt-risk` and `pt-gate`. `proptest` is not in the local cargo cache: step V19 needs crates.io once.
-- `Cargo.lock` changes only in step G26 and in the chains `properties-money` and `properties-system`, which come after it.
+- `Cargo.lock` changes only in step G26, in step W13 of chain `deps-yanked` and in the chains `properties-money` and `properties-system`, which come after both.
 - Tests use fake keys, `pt-mock-alpaca` and loopback. No agent reads a secrets file, a `.env` file or `var/`.
 - The capture changes nothing in `pt-alpaca`: `AlpacaError::RateLimited` and `AlpacaError::Server` carry no body, and `percent_encode` stays `pub(crate)` (`decisions.md` Q7).
 - `serde_json` 1.0.154 is built with the features `default` and `std` only at `39eeabb`; `preserve_order` and `arbitrary_precision` stay off (`decisions.md` Q9).
@@ -101,6 +103,9 @@ Every confirmed finding of the source audit (section 4) is fixed or pinned in th
 - The landed chains and the chains in flight get no new step from the 2026-12-02 revision. Steps V19, V20 and V21 of `properties-money` are committed and keep their rows; the row of V22 keeps its text. `properties-money` gains `risk-rejected-order` in its After column.
 - Re-plan 1 of chain `live-faults` changes one source file, `crates/live/src/reconcile.rs` (step O106). `reconcile` keeps its signature, `ReconcileReport`, the halt reasons and the order of its checks, and the requests of each path with their order (D-115). One observable behaviour changes: 6.4 row 23 (D-114). No `Store` interface is added.
 - The landed chains and the other chains in flight get no new step from re-plan 1 of chain `live-faults`. Steps O91 to O94 are committed and keep their rows; the row of O95 keeps its text. R-569 keeps its text.
+- Step W13 changes the `version` and the `checksum` of the `pin-project-lite` entry of `Cargo.lock`, 0.2.18 to 0.2.19, and nothing else (D-116; `decisions.md` Q16). No `Cargo.toml`, no source file, `deny.toml`, `.github/workflows/` or `.devteam/config` changes. `pin-project-lite` is not compiled for the host: the dependency tree of the host is the same before and after.
+- The `unmaintained` warnings for chrono and chrono-tz stay warnings (`decisions.md` Q6).
+- The landed chains and the other chains in flight get no new step from the re-plan that adds chain `deps-yanked`. `properties-money` gains `deps-yanked` in its After column; steps V19, V20 and V21 are committed and keep their rows; the row of V22 keeps its text.
 - `docs/reference/`, `REVIEW.md`, earlier design documents: not edited. `.devteam/config` and `.github/workflows/`: edited only by the `guardrails` chain.
 
 ## 4. Findings
@@ -192,7 +197,7 @@ Letters are those of the old design. `Z` is guardrails.
 
 | Prefix | Component | Kind | Change | Owned files touched |
 | --- | --- | --- | --- | --- |
-| W | Workspace, `pt-archtest` | effectful (reads the tree) | Policy scans that close the lint and timeout rules | `crates/archtest/tests/` |
+| W | Workspace, `pt-archtest` | effectful (reads the tree) | Policy scans that close the lint and timeout rules; `pin-project-lite` moved past its yanked version in the lock (step W13) | `crates/archtest/tests/`, `Cargo.lock` |
 | A | `pt-core` | pure | None; property tests only (in V) | none |
 | B | `pt-calendar` | pure | None; property tests only (in V) | none |
 | C | `pt-config` | pure, except `load` and `secrets` | Rate-limit bound; no `expect` | `crates/config/src/config.rs`, `crates/config/tests/` |
@@ -408,6 +413,8 @@ The 2026-12-02 revision adds rows 21 and 22. Chain `risk-rejected-order` builds 
 
 Re-plan 1 of chain `live-faults` adds row 23. Step O106 builds it; step O105 pins the `reconcile` row of 6.3 before it.
 
+The re-plan that adds chain `deps-yanked` adds no row: step W13 changes no source file and no crate compiled for the host.
+
 Row 10 and the `Gate::authorize` half of row 9 are built by chain `gate-doors`. The `submit_planned` half of row 9 is built by chain `live-killswitch-intents`, which comes after it (D-89).
 
 ### 6.5 Fault hooks of `pt-mock-alpaca`
@@ -514,6 +521,7 @@ As built at `81253b7` and pinned (D-79 to D-82). No source change.
 | D-113 | In a batch over the gross cap that can be valued, a second walk over the orders that passed the first three checks, in input order, keeps the position left by the approved orders; an order is approved when the first walk found it reducing and it is reducing against that position too, and is rejected `Gross` otherwise. The first walk, the projected gross exposure and the rule for a batch that cannot be valued stay as built | Pinning AF-33 as built; approving every order that reduces the position left by the approved orders, also one the first walk did not find reducing; a gross exposure recomputed over the approved orders | `decisions.md` Q15; the fix only takes approvals away, so it fails closed and no rejection changes; old 5.10.4 projects the gross exposure over all orders; no batch of `plan_orders` changes |
 | D-114 | `reconcile` makes every broker request of a call before the first store write of that call: the opening-balance entry of a first run is built from the reads and appended after the last request of the path, before a halt of `foreign_order`, `reconciliation_position` or `reconciliation_cash` | Narrowing R-569 to leave out the opening balance; moving only the order read before the write; one read of the positions and of the account per first run; a store transaction around the call | R-569 and `decisions.md` "Finding rule": a non-atomic write is fixed, and the check is not weakened; the second `/v2/positions` and `/v2/account` requests also follow the write; one read changes the requests of a run and the `n` of R-567; a transaction needs a new `Store` interface in a second component |
 | D-115 | The requests of each path of `reconcile`, their order and the rows each path writes are pinned as built at `b8c3273`: a first run that halts `foreign_order`, `reconciliation_position` or `reconciliation_cash` writes the opening balance, and `account_not_flat` writes none | No opening balance on a first run that halts; no pin | Step O106 rewrites the body of `reconcile` and no test asserts the requests of a path; a halted first run is outside AF-34, and old 296 names the one path without an entry |
+| D-116 | Step W13 moves `pin-project-lite` in `Cargo.lock` from the yanked 0.2.18 to 0.2.19 with `cargo update -p pin-project-lite --precise 0.2.19`; no other entry changes. Chain `deps-yanked` is After `skeleton`, and `properties-money` is After it | `yanked = "warn"`, an ignore entry or a `targets` list in `deny.toml`; a full `cargo update`; the step inside `properties-money` or after `properties-system` | `decisions.md` Q16; `CLAUDE.md`: the code is fixed, not the check; with `CI_GATE=1` no chain lands while the `audit` job fails; two chains that change `Cargo.lock` are ordered by After |
 
 ## 8. Testing
 
@@ -681,3 +689,11 @@ Source: the failure of step O95 (its locked test `orders_that_are_not_json_fail_
 | --- | --- | --- | --- | --- |
 | 1 | O95 | R-569: the body `{` on `GET /v2/orders` fails the run and leaves one paper ledger entry, the opening balance | fix | AF-34; D-114; 6.3; 6.4 row 23; R-662; step O106. R-569 keeps its text; step O95 keeps its row |
 | 2 | architect | No test asserts the requests of a path of `reconcile`, whose body step O106 rewrites | pin | D-115; 6.3; R-661; step O105 |
+
+## 16. Re-plan: chain `deps-yanked` (2026-12-02)
+
+Source: the failure of the CI `audit` job on `main` and on `integration/codebase-audit`, and `decisions.md`, "Re-plan 2026-12-02: chain deps-yanked". "Kind" is as in section 9.
+
+| # | Logged by | Gap | Kind | Closed by |
+| --- | --- | --- | --- | --- |
+| 1 | CI job `audit` (GR-18) | `pin-project-lite` 0.2.18 in `Cargo.lock` was yanked upstream: `error[yanked]`, `advisories FAILED` | fix | `decisions.md` Q16; D-116; R-663; step W13. R-621, `deny.toml` and the job keep their text |
