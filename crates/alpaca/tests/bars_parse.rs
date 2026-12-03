@@ -16,7 +16,7 @@ use common::{Fake, Listener};
 /// Nothing listens here, so a request sent to the trading host fails at once.
 const DEAD_TRADING: &str = "http://127.0.0.1:1";
 
-const FIXTURE: &str = include_str!("fixtures/bars.json");
+const FIXTURE: &str = include_str!("fixtures/captured/bars_iex_raw.json");
 
 fn client(trading: &str, data: &str) -> HttpClient {
     let fake = Fake::new();
@@ -49,19 +49,19 @@ fn fetch(body: &str, symbols: &[&str]) -> Vec<WireBar> {
     bars
 }
 
-// R-089: the documented response parses to one WireBar with exact decimals.
+// R-089, R-576: the captured response parses to nine WireBars, the first checked with exact decimals.
 #[test]
-fn documented_response_parses_to_one_wire_bar() {
+fn captured_response_parses_to_wire_bars() {
     let bars = fetch(FIXTURE, &["SPY"]);
-    assert_eq!(bars.len(), 1, "{bars:?}");
+    assert_eq!(bars.len(), 9, "{bars:?}");
     let bar = &bars[0];
     assert_eq!(bar.symbol, "SPY");
-    assert_eq!(bar.date, NaiveDate::from_ymd_opt(2024, 1, 2).unwrap());
-    assert_eq!(bar.open, dec("472.16"));
-    assert_eq!(bar.high, dec("473.67"));
-    assert_eq!(bar.low, dec("470.49"));
-    assert_eq!(bar.close, dec("472.65"));
-    assert_eq!(bar.volume, 123623511);
+    assert_eq!(bar.date, NaiveDate::from_ymd_opt(2026, 11, 19).unwrap());
+    assert_eq!(bar.open, dec("737.54"));
+    assert_eq!(bar.high, dec("739.77"));
+    assert_eq!(bar.low, dec("715.71"));
+    assert_eq!(bar.close, dec("715.84"));
+    assert_eq!(bar.volume, 2674961);
 }
 
 // R-089: prices are the shortest decimal text of the number, with no float noise.
