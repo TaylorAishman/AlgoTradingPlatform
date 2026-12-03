@@ -953,6 +953,7 @@ dependencies = [
  "pt-core",
  "pt-data",
  "pt-engine",
+ "pt-gate",
  "pt-portfolio",
  "pt-risk",
  "pt-stats",
