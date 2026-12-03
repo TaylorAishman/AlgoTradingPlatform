@@ -1,4 +1,5 @@
-//! The schedule line of `deploy/cron.example` creates its log directory (R-665).
+//! The schedule line of `deploy/cron.example` creates its log directory (R-665); its header
+//! says where `trader` reads the keys and the webhook (R-666).
 
 use std::fs;
 use std::path::PathBuf;
@@ -88,5 +89,82 @@ mod shell {
         assert!(s.path().join("var").is_dir(), "var is not a directory");
         let log = fs::read_to_string(s.path().join("var/run.log")).expect("run.log");
         assert_eq!(log, "");
+    }
+}
+
+const KEYS_LINE: &str =
+    "# trader reads the API keys itself from the file that PT_SECRETS_FILE names.";
+const WEBHOOK_LINE: &str =
+    "# trader reads the alert webhook from the owner file (alert_webhook_url).";
+
+/// The lines of `deploy/cron.example`, without their line ends.
+fn cron_lines() -> Vec<String> {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../deploy/cron.example");
+    fs::read_to_string(&path)
+        .unwrap_or_else(|e| panic!("cannot read {}: {e}", path.display()))
+        .lines()
+        .map(str::to_string)
+        .collect()
+}
+
+/// Index of the one line that starts with `PT_CONFIG=`.
+fn config_line_index(lines: &[String]) -> usize {
+    let found: Vec<usize> = (0..lines.len())
+        .filter(|&i| lines[i].starts_with("PT_CONFIG="))
+        .collect();
+    assert_eq!(found.len(), 1, "expected one PT_CONFIG= line: {found:?}");
+    found[0]
+}
+
+// R-666: no comment line holds `source` in any letter case.
+#[test]
+fn no_comment_line_holds_source() {
+    let bad: Vec<String> = cron_lines()
+        .into_iter()
+        .filter(|l| l.starts_with('#') && l.to_lowercase().contains("source"))
+        .collect();
+    assert!(bad.is_empty(), "comment lines hold `source`: {bad:?}");
+}
+
+// R-666 and its edge case: each header line occurs once, byte for byte.
+#[test]
+fn header_names_the_keys_file_once_before_pt_config() {
+    let lines = cron_lines();
+    let at: Vec<usize> = (0..lines.len())
+        .filter(|&i| lines[i] == KEYS_LINE)
+        .collect();
+    assert_eq!(at.len(), 1, "keys line count: {at:?}");
+    assert!(
+        at[0] < config_line_index(&lines),
+        "keys line after PT_CONFIG="
+    );
+}
+
+// R-666 and its edge case: each header line occurs once, byte for byte.
+#[test]
+fn header_names_the_webhook_owner_file_once_before_pt_config() {
+    let lines = cron_lines();
+    let at: Vec<usize> = (0..lines.len())
+        .filter(|&i| lines[i] == WEBHOOK_LINE)
+        .collect();
+    assert_eq!(at.len(), 1, "webhook line count: {at:?}");
+    assert!(
+        at[0] < config_line_index(&lines),
+        "webhook line after PT_CONFIG="
+    );
+}
+
+// R-666: the file holds none of the five forbidden texts in any letter case.
+#[test]
+fn file_holds_no_url_or_key_assignment_text() {
+    let text = cron_lines().join("\n").to_lowercase();
+    for forbidden in [
+        "http://",
+        "https://",
+        "apca_api_key_id=",
+        "apca_api_secret_key=",
+        "webhook_url=",
+    ] {
+        assert!(!text.contains(forbidden), "file holds {forbidden}");
     }
 }
