@@ -419,3 +419,48 @@ Goal: fix the defect that the locked test of step O95 found. Branch `design/code
 - Source change: `crates/live/src/reconcile.rs` (O106). One observable behaviour changes (`architecture.md` 6.4 row 23).
 - `standards.md` and `guardrails.md` do not change: the re-plan adds no rule with `lint` or `archtest` enforcement, no non-functional requirement and no `CLAUDE.md` invariant. `reconcile.rs` is not a file of the mutation rule of R-620.
 - New IDs: R-661, R-662, D-114, D-115, AF-34, O105, O106.
+
+## Re-plan 2026-12-02: chain deps-yanked (owner decision)
+
+Goal: make the CI `audit` job pass again. Branch `design/codebase-audit-replan-deps-1`. Code state: `main` at `e70027d`; `integration/codebase-audit` at `0b7378b`, with the same `Cargo.lock`.
+
+### Question
+
+**Q16. How is the yanked `pin-project-lite` 0.2.18 handled, which fails the CI `audit` job?** (raised by the `audit` job on `main` and on `integration/codebase-audit`; answered by the owner on 2026-12-02, relayed by the coordinator)
+Answer: fix it as one small chain.
+- The problem: `pin-project-lite` 0.2.18 was yanked upstream. `deny.toml` sets `yanked = "deny"`, so `cargo deny check -W unmaintained licenses advisories bans sources` reports `error[yanked]` for it and `advisories FAILED`. With `CI_GATE=1` no chain lands while the job fails.
+- The ruling: one new chain with one step, whose Files are `Cargo.lock` only. The step moves `pin-project-lite` past 0.2.18.
+- The `unmaintained` warnings for chrono and chrono-tz stay warnings (Q6). They are not touched.
+- `deny.toml`, the `audit` job and `.devteam/config` are not edited.
+
+### Assumptions (stated by the architect, not challenged by the owner)
+
+**The fix** (step W13, D-116)
+- `cargo update -p pin-project-lite --precise 0.2.19`. The entry gets `version = "0.2.19"` and a new `checksum`. No other entry of `Cargo.lock` changes. No `Cargo.toml` changes.
+- 0.2.19 is the highest compatible version on 2026-12-02: a dry run without `--precise` gives the same move.
+- `pin-project-lite` is reached through `futures-util`, which only `js-sys` needs, which only `chrono` and `iana-time-zone` need, for a wasm target. It is not compiled for the host. cargo-deny reads every target (`deny.toml` sets no `targets`).
+- No observable behaviour changes: `architecture.md` 6.4 gets no row.
+- Not chosen: `yanked = "warn"` or an ignore entry in `deny.toml`. `CLAUDE.md`: the code is fixed, the check is not weakened.
+- Not chosen: a `targets` list in `deny.toml` that leaves out wasm. It narrows the audit.
+- Not chosen: a full `cargo update`. 20 other packages are behind their latest version; moving them is outside the decision.
+- Not chosen: waiting for chains `properties-money` and `properties-system`, which own `Cargo.lock`. Neither can land while the job fails.
+
+**Order of the chains**
+- Chain `deps-yanked` is After `skeleton` and starts from `main`.
+- `properties-money` gains `deps-yanked` in its After column: both change `Cargo.lock`, and step V22 is not built. `properties-system` follows through `properties-money`.
+- Steps V19, V20 and V21 are committed and keep their rows. The row of V22 keeps its text.
+
+**Trials** (in the re-plan worktree at `e70027d`, not committed, `Cargo.lock` restored afterwards; cargo-deny 0.22.2)
+- Before the update: the audit command exits 1 with one error, `error[yanked]` for `pin-project-lite 0.2.18`, and the line `advisories FAILED, bans ok, licenses ok, sources ok`.
+- After the update: the audit command exits 0 with `advisories ok, bans ok, licenses ok, sources ok`. The four warnings stay: `unmaintained` for chrono and chrono-tz, `duplicate` for `syn` and `windows-sys`.
+- The text diff of `Cargo.lock` is two lines of the `pin-project-lite` entry: `version` and `checksum`.
+- `cargo tree --workspace --locked -e all` prints the same 730 lines before and after.
+- `cargo metadata` gives the licence of 0.2.19 as `Apache-2.0 OR MIT`; `cargo test -p pt-archtest --test licences --locked` passed, 4 tests.
+- A second run of the update command leaves `Cargo.lock` byte-equal.
+- `git merge-file` of the updated lock with the `Cargo.lock` of `chain/codebase-audit/properties-money` at `0227d38`, over the lock of `main`, reports no conflict; the result holds 0.2.19 and `proptest`.
+- 0.2.19 was not in the local cargo cache before the trial. The workspace build, Clippy and the full test run were not run on the trial; CHECK_T0 for a change of `Cargo.lock` runs them over the whole workspace.
+
+**Structure of the re-plan.**
+- New chain `deps-yanked` with one step, W13. One changed After column, that of `properties-money`. No other chain and no committed step row changes.
+- No source file changes. `standards.md` and `guardrails.md` do not change: GR-18 exists, and the re-plan adds no rule with `lint` or `archtest` enforcement, no non-functional requirement and no `CLAUDE.md` invariant.
+- New IDs: Q16, R-663, D-116, W13.
