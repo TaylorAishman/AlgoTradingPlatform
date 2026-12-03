@@ -33,7 +33,8 @@ pub struct GateOutcome {
 }
 
 /// Check each order against the limits, in order: NoEquity, OrderNotional, WeightCap, Gross.
-/// Each order sees the position left by the orders approved before it. Then the
+/// Each order is checked against the position left by the earlier orders that
+/// passed the first three checks, an order later rejected `Gross` included. Then the
 /// projected gross exposure over the whole batch is checked: if it exceeds
 /// `max_gross * equity`, every order that passed the earlier checks is rejected
 /// with `Gross`. Orders that only reduce a position (smaller absolute size, same
@@ -76,9 +77,8 @@ pub fn check_orders(
             Side::Sell => before.checked_sub(q)?,
         };
         let same_side = after == 0 || after.signum() == before.signum();
-        // `cmp` instead of `<`: with a quantity of at least 1, `<=` would act
-        // the same and leave an equivalent mutant.
-        let smaller = after.unsigned_abs().cmp(&before.unsigned_abs()) == std::cmp::Ordering::Less;
+        // An order with a quantity of 0 leaves the size equal, so it is not reducing.
+        let smaller = after.unsigned_abs() < before.unsigned_abs();
         Some((after, smaller && same_side))
     };
     let mut any_passed = false;
