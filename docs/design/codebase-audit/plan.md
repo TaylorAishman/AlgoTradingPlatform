@@ -112,6 +112,20 @@ Re-plan 2026-12-02 (chain `live-faults`, re-plan 1; reason `stuck` at step O95: 
 | `guardrails.md` | Unchanged: the re-plan adds no rule with `lint` or `archtest` enforcement, no non-functional requirement and no `CLAUDE.md` invariant |
 | Owner question | none: R-569 and the "Finding rule" of `decisions.md` state the result |
 
+Re-plan 2026-12-02 (new chain `deps-yanked`, owner decision: the CI `audit` job fails on `main` and on `integration/codebase-audit` with `error[yanked]` for `pin-project-lite 0.2.18`; `decisions.md` "Re-plan 2026-12-02: chain deps-yanked", Q16): builds R-663. Code state: `main` at `e70027d`, `integration/codebase-audit` at `0b7378b`.
+
+| Item | Value |
+| --- | --- |
+| Unchanged | Every other chain and every other step row; `standards.md`, `guardrails.md` (GR-18 exists) |
+| New steps | W13 |
+| New chains | `deps-yanked` (After `skeleton`; ready from `main`) |
+| Changed After | `properties-money` (adds `deps-yanked`: both change `Cargo.lock`); `properties-system` follows through `properties-money` |
+| Requirements | R-663 (step W13). R-621 keeps its text and its step Z07 |
+| Source change | none. `Cargo.lock`: two lines of the `pin-project-lite` entry. No observable behaviour changes: Arch 6.4 gains no row (D-116) |
+| Planned size | W13: two changed lines, no test file |
+| `guardrails.md` | Unchanged: the re-plan adds no rule with `lint` or `archtest` enforcement, no non-functional requirement and no `CLAUDE.md` invariant |
+| Owner question | answered: `decisions.md` Q16 |
+
 Rules for every step:
 
 - A path ending in `/` means any file under it.
@@ -158,6 +172,9 @@ Rules for every step:
 - The tests of steps O91 to O94 pass unedited after step O106: the requests of a run and the `n` of R-567 do not change.
 - Step O95 is built after step O106, on a branch from which the commit `[O106]` is reachable. Its locked test file is not edited. Before O106 its case `orders_that_are_not_json_fail_the_run` fails (Arch AF-34); on the trial of O106 its 16 cases passed (`decisions.md` "Re-plan 2026-12-02").
 - Split requirements. R-569: step O95 asserts every clause; step O106 changes the source that its `/v2/orders` case needs and asserts the same body at `reconcile` (R-662).
+- Step W13 runs `cargo update -p pin-project-lite --precise 0.2.19` and commits `Cargo.lock`, nothing else (R-663, D-116). It has no test file: its Proof is its acceptance test. It edits no `Cargo.toml`, `deny.toml`, `.github/workflows/` or `.devteam/config`. It needs network access to crates.io and to the advisory database.
+- A Proof of step W13 that fails on another crate or another advisory is reported with the cargo-deny output; neither `deny.toml` nor the `audit` job is bent to pass. The `unmaintained` warnings for chrono and chrono-tz stay warnings (`decisions.md` Q6).
+- Step V22 is built only on a branch from which the commit `[W13]` is reachable, as for `[J09]` and `[J10]`. Chain `properties-money` was started before chain `deps-yanked` existed; its `Cargo.lock` keeps `pin-project-lite` at 0.2.19 once `[W13]` is merged in (the two changes merge with no conflict on the trial of `decisions.md`).
 
 ## Chains
 
@@ -198,13 +215,14 @@ Rules for every step:
 | live-hygiene | `pt-live` has no dead variant and no truncating cast | skeleton |
 | live-faults | Repeat runs, failed requests and hostile responses leave the books right | skeleton, mock-faults, live-alerts, live-killswitch-intents |
 | validate-fixes | Backtest metrics follow `stats.periods_per_year` and a run is recorded in one transaction | skeleton, store-atomic |
-| properties-money | Property tests cover rounding, the calendar, sizing and the pre-trade checks | skeleton, risk-overflow, risk-rejected-order |
+| properties-money | Property tests cover rounding, the calendar, sizing and the pre-trade checks | skeleton, risk-overflow, risk-rejected-order, deps-yanked |
 | properties-system | Property tests cover engine against vector, statistics, the strategy and the gate | skeleton, properties-money, engine-close, gate-doors |
 | cli-wiring | The CLI uses the configured request limit, checks `strategy.id` and holds no duplicate code | skeleton, config-rate |
 | cli-store-pins | The four read-only commands that open the store without creating its directory are pinned | skeleton, cli-wiring |
 | data-hygiene | `pt-data` has no `expect` | skeleton |
 | strategy-cast | `pt-strategy` has no truncating cast | skeleton |
 | policy-close | Only the mock keeps a lint exemption and every HTTP agent has a timeout | skeleton, config-rate, data-hygiene, engine-close, risk-overflow, live-hygiene, strategy-cast, alpaca-timeout |
+| deps-yanked | The lock holds `pin-project-lite` 0.2.19 and the dependency audit passes | skeleton |
 
 ## Steps
 
@@ -328,6 +346,7 @@ Rules for every step:
 | H19 | strategy-cast | Raise the decay to its power without a truncating cast | R-552 | `crates/strategy/src/vol.rs`, `crates/strategy/src/lib.rs` | `crates/strategy/tests/ewma_weights.rs`, `crates/strategy/tests/ewma_vol.rs` | - | `cargo test -p pt-strategy --test ewma_weights --test ewma_vol --test ewma_cov` |
 | W11 | policy-close | Scan that only the mock keeps a crate-level lint exemption. Tests assert clause (b) of R-552: every `.rs` file below each `crates/<crate>/src` is read with whitespace removed; the four self-test samples and the whitespace sample of the edge row. Clause (a) is proven by C19, G30, H19, J08, K32 and O90 | R-552 | `crates/archtest/tests/lint_exemptions.rs` | `crates/mock-alpaca/src/lib.rs`, `crates/config/src/lib.rs`, `crates/data/src/lib.rs`, `crates/engine/src/lib.rs`, `crates/risk/src/lib.rs`, `crates/live/src/lib.rs`, `crates/strategy/src/lib.rs` | - | `cargo test -p pt-archtest --test lint_exemptions` |
 | W12 | policy-close | Scan that every HTTP agent sets a total timeout | R-574 | `crates/archtest/tests/http_timeouts.rs` | `crates/alpaca/src/http.rs#with_timeout`, `crates/ops/src/alert.rs#timeout_global` | - | `cargo test -p pt-archtest --test http_timeouts` |
+| W13 | deps-yanked | Update `pin-project-lite` past the yanked 0.2.18 | R-663 | `Cargo.lock` | `deny.toml`, `crates/archtest/tests/licences.rs#every_package_has_a_permissive_licence` | `docs/reference/digest/cards/rust-crates.md` | `grep -A1 '^name = "pin-project-lite"$' Cargo.lock \| grep -qF '"0.2.19"' && cargo deny check -W unmaintained licenses advisories bans sources && cargo test -p pt-archtest --test licences --locked` |
 
 ## Waves
 
@@ -335,13 +354,13 @@ Wave | Chains that can run together
 --- | ---
 1 | guardrails (11)
 2 | skeleton (4)
-3 | mock-faults (2), redact (2), alpaca-timeout (2), alpaca-not-cancelable (1), gate-doors (2), store-atomic (3), ops-alerts (2), risk-overflow (1), engine-book (2), stats-pbo (1), config-rate (2), live-rebalance (4), live-hygiene (3), data-hygiene (1), strategy-cast (1)
+3 | mock-faults (2), redact (2), alpaca-timeout (2), alpaca-not-cancelable (1), gate-doors (2), store-atomic (3), ops-alerts (2), risk-overflow (1), engine-book (2), stats-pbo (1), config-rate (2), live-rebalance (4), live-hygiene (3), data-hygiene (1), strategy-cast (1), deps-yanked (1)
 4 | mock-pins (4), capture (6), store-pins (2), ops-overflow (2), risk-rejected-order (2), shadow-fixes (4), live-rebalance-pins (2), live-alerts (3), live-killswitch-intents (3), validate-fixes (2), cli-wiring (5)
 5 | capture-pins (5), cli-capture (2), shadow-replay-store (1), engine-close (2), live-warn (4), live-cancel-predicate (1), live-faults (7), properties-money (4), cli-store-pins (1)
 6 | owner-capture (1), properties-system (4), policy-close (2)
 7 | contract-fixtures (3), contract-mock (2)
 
-42 chains, 118 steps. Widest wave: 15 chains. Longest chain: 11 steps.
+43 chains, 119 steps. Widest wave: 16 chains. Longest chain: 11 steps.
 
 ## Open questions
 
