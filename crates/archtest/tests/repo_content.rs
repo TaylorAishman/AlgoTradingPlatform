@@ -123,3 +123,65 @@ fn self_test_fixture_path_shape() {
     assert!(is_source_fixture("crates/a/tests/fixtures/sources/f.json"));
     assert!(!is_source_fixture("crates/a/tests/fixtures/other/f.json"));
 }
+
+const BANNED_CRATES: [&str; 10] = [
+    "ort",
+    "tch",
+    "candle-core",
+    "burn",
+    "pyo3",
+    "tokio",
+    "async-std",
+    "polars",
+    "arrow",
+    "parquet",
+];
+
+fn denied_crates(deny_toml: &str) -> Vec<String> {
+    let doc: toml::Value = toml::from_str(deny_toml).expect("deny.toml parses");
+    doc.get("bans")
+        .and_then(|b| b.get("deny"))
+        .and_then(|d| d.as_array())
+        .map(|a| {
+            a.iter()
+                .filter_map(|e| {
+                    e.get("name")
+                        .or_else(|| e.get("crate"))
+                        .and_then(|n| n.as_str())
+                        .or_else(|| e.as_str())
+                })
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn missing_bans(deny_toml: &str) -> Vec<&'static str> {
+    let have = denied_crates(deny_toml);
+    BANNED_CRATES
+        .iter()
+        .copied()
+        .filter(|c| !have.iter().any(|h| h == c))
+        .collect()
+}
+
+// R-869
+#[test]
+fn deny_toml_bans_the_ten_crates() {
+    let text = fs::read_to_string(root().join("deny.toml")).expect("deny.toml readable");
+    let missing = missing_bans(&text);
+    assert!(
+        missing.is_empty(),
+        "deny.toml [bans] deny lacks: {missing:?}"
+    );
+}
+
+// R-869 self-test
+#[test]
+fn self_test_reports_a_missing_ban() {
+    let partial = "[bans]\ndeny = [{ name = \"ort\" }, { name = \"tokio\" }]\n";
+    let missing = missing_bans(partial);
+    assert_eq!(missing.len(), 8);
+    assert!(!missing.contains(&"ort") && !missing.contains(&"tokio"));
+    assert_eq!(missing_bans("[bans]\n").len(), 10);
+}
