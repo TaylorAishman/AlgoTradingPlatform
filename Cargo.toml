@@ -32,6 +32,11 @@ pt-live = { path = "crates/live" }
 pt-shadow = { path = "crates/shadow" }
 pt-ops = { path = "crates/ops" }
 pt-validate = { path = "crates/validate" }
+pt-sources = { path = "crates/sources" }
+pt-text = { path = "crates/text" }
+pt-agent = { path = "crates/agent" }
+pt-model = { path = "crates/model" }
+pt-mock-model = { path = "crates/mock-model" }
 
 # External crates (architecture section 4).
 rust_decimal = "1"
