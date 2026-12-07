@@ -1,9 +1,14 @@
-//! Policy test: only `pt-mock-alpaca` keeps a crate-level clippy exemption (R-552 clause b).
+//! Policy test: only `pt-mock-alpaca` and `pt-mock-model` keep a crate-level clippy exemption (R-552 clause b, R-683).
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
 const MOCK_LIB: &str = "crates/mock-alpaca/src/lib.rs";
+const MODEL_MOCK_LIB: &str = "crates/mock-model/src/lib.rs";
+
+fn is_mock_root(path: &str) -> bool {
+    path == MOCK_LIB || path == MODEL_MOCK_LIB
+}
 
 /// The attribute prefix, built in pieces so this file never holds it whole.
 fn needle() -> String {
@@ -15,7 +20,8 @@ fn strip_ws(text: &str) -> String {
 }
 
 /// Checks `(workspace-relative path, text)` pairs. `Ok` when exactly one file holds the
-/// attribute, it is the mock's `lib.rs`, and it names `clippy::expect_used` only.
+/// attribute is the mock-alpaca `lib.rs` (required) and optionally the mock-model `lib.rs`
+/// (R-683), and each names `clippy::expect_used` only.
 fn check(files: &[(String, String)]) -> Result<(), String> {
     let needle = needle();
     let mut holders = Vec::new();
@@ -26,7 +32,7 @@ fn check(files: &[(String, String)]) -> Result<(), String> {
         while let Some(i) = rest.find(&needle) {
             any = true;
             let after = &rest[i + needle.len()..];
-            if path == MOCK_LIB && !after.starts_with("expect_used)]") {
+            if is_mock_root(path) && !after.starts_with("expect_used)]") {
                 return Err(format!(
                     "{path} names a lint other than clippy::expect_used"
                 ));
@@ -37,9 +43,12 @@ fn check(files: &[(String, String)]) -> Result<(), String> {
             holders.push(path.clone());
         }
     }
-    if holders != [MOCK_LIB.to_string()] {
+    let ok = holders == [MOCK_LIB.to_string()]
+        || holders == [MOCK_LIB.to_string(), MODEL_MOCK_LIB.to_string()]
+        || holders == [MODEL_MOCK_LIB.to_string(), MOCK_LIB.to_string()];
+    if !ok {
         return Err(format!(
-            "attribute found in {holders:?}, want only {MOCK_LIB}"
+            "attribute found in {holders:?}, want only {MOCK_LIB} and optionally {MODEL_MOCK_LIB}"
         ));
     }
     Ok(())
@@ -154,4 +163,35 @@ fn self_test_rejects_mock_attribute_naming_another_lint() {
         "#![allow(clippy::expect_used, clippy::panic)]\n".to_string(),
     );
     assert!(check(&[wide]).is_err());
+}
+
+// R-683: the mock-model crate root may hold the expect_used exemption.
+#[test]
+fn self_test_accepts_the_mock_model_attribute() {
+    let model_mock = (
+        MODEL_MOCK_LIB.to_string(),
+        "#![allow(clippy::expect_used)]\n".to_string(),
+    );
+    assert_eq!(check(&[mock_sample(), model_mock]), Ok(()));
+}
+
+// R-683: the attribute in crates/model/src/lib.rs is rejected.
+#[test]
+fn self_test_rejects_the_attribute_in_model_lib() {
+    let model = (
+        "crates/model/src/lib.rs".to_string(),
+        "#![allow(clippy::expect_used)]\n".to_string(),
+    );
+    let err = check(&[mock_sample(), model]).unwrap_err();
+    assert!(err.contains("crates/model/src/lib.rs"), "{err}");
+}
+
+// R-683: `panic` in crates/mock-model/src/lib.rs is rejected.
+#[test]
+fn self_test_rejects_panic_attribute_in_mock_model_lib() {
+    let wide = (
+        MODEL_MOCK_LIB.to_string(),
+        "#![allow(clippy::panic)]\n".to_string(),
+    );
+    assert!(check(&[mock_sample(), wide]).is_err());
 }
