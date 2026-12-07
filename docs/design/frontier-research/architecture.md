@@ -4,6 +4,8 @@ Stage 3 of the design. Extends `docs/design/paper-trader/`, `docs/design/paper-t
 
 Revision 1 (2026-12-06, `decisions.md` "Revision 1"): closes the 44 logged requirement gaps of chains `skeleton`, `skeleton-text`, `skeleton-config`, `skeleton-store-schema`, `skeleton-model`, `core-view`, `text-terms` and one plan defect of steps X02 and S03. Changed: 3 (budget), 6.1 to 6.4, 6.6, 6.7, 6.8 (`clean`, `novelty`), 6.9 (`data_block`), 6.13 and 6.14 (new), D-136, D-167 to D-176 (new), 8.3. Code state of the built chains: branches `chain/frontier-research/<chain>` at 2026-12-06.
 
+Revision 2 (2026-12-06, `decisions.md` "Revision 2"): resolves the defects that stopped steps X02, C22, C25 and M23. Changed: 5 (rows A, E; the dependency table), 6.1 (`loopback`), 6.2 (`tools.bocpd_lambda`; the validation functions), 6.5 (derives of the changepoint types), 6.8 (`regime`), 6.11, 6.15 (new), D-152, D-159, D-177 to D-180 (new), 11 (Q-R3, open). Code state: `chain/frontier-research/skeleton-model` at `94b7427`, `chain/frontier-research/config-sources` at `11c357d`.
+
 ## 1. Scope
 
 A scheduled ingest phase stores filings, fundamentals, macro series, events and headlines with their receive time, and derives sanitised documents and point-in-time features from them. Sixteen strategy tools (two landed, fourteen new) and eight read-only query tools are offered to a local model, whose only output is one validated allocation over owner-allowlisted strategy IDs plus cash, recorded once per session and traded only through the landed decision path. A forward-only evaluation scores the recorded allocations against deterministic baselines.
@@ -96,11 +98,11 @@ Letters of landed components stay. New letters: S, T, U, X, Y. `Z` is guardrails
 | Prefix | Component | Kind | Change | Owned files touched |
 | --- | --- | --- | --- | --- |
 | W | Workspace, `pt-archtest` | effectful (reads the tree) | Five crates added to the member list; boundary rules for them; the second lint exemption | `Cargo.toml`, `Cargo.lock`, `crates/archtest/tests/{members,boundaries,lint_exemptions}.rs` |
-| A | `pt-core` | pure | `FeatureName`, `AdjBar`, `FeaturePoint`; two default methods on `HistoryView`; `MemoryView` setters | `crates/core/src/{view,error}.rs`, `crates/core/tests/` |
+| A | `pt-core` | pure | `FeatureName`, `AdjBar`, `FeaturePoint`; two default methods on `HistoryView`; `MemoryView` setters; `loopback::is_loopback` (revision 2) | `crates/core/src/{view,error,loopback,lib}.rs`, `crates/core/tests/` |
 | B | `pt-calendar` | pure | `session_cut`, `counting_session`, `decision_session` | `crates/calendar/src/{cut,lib}.rs`, `crates/calendar/Cargo.toml`, `crates/calendar/tests/` |
 | C | `pt-config` | pure, except `load` and `secrets` | Sections `[ingest]`, `[[sources]]`, `[model]`, `[agent]`, `[tools]`, `[[stocks]]`; hash rule; source secrets | `crates/config/src/{config,hash,secrets,sources,agent}.rs`, `crates/config/src/lib.rs`, `crates/config/tests/`, `config/` |
 | D | `pt-store` | effectful | Migrations 0007 and 0008; modules `pit` and `agent` | `crates/store/migrations/`, `crates/store/src/{db,pit,agent,lib}.rs`, `crates/store/tests/` |
-| E | `pt-alpaca` | effectful | `is_loopback` made public | `crates/alpaca/src/endpoints.rs`, `crates/alpaca/tests/` |
+| E | `pt-alpaca` | effectful | `is_loopback` made public (E42); from revision 2 it is a re-export of `pt_core::loopback::is_loopback` (E43) | `crates/alpaca/src/endpoints.rs`, `crates/alpaca/Cargo.toml`, `crates/alpaca/tests/` |
 | G | `pt-data` | effectful | `derive`, `sestm_fit`, `universe_snapshot`; `StoreView` serves adjusted bars and features | `crates/data/src/{derive,sestm_fit,snapshot,view,lib}.rs`, `crates/data/Cargo.toml`, `crates/data/tests/` |
 | H | `pt-strategy` | pure | Fourteen strategies, shared rank and alpha operators, the registry | `crates/strategy/src/` (new files and `lib.rs`), `crates/strategy/tests/` |
 | M | `pt-stats` | pure | `changepoint` | `crates/stats/src/{changepoint,lib}.rs`, `crates/stats/tests/` |
@@ -120,11 +122,13 @@ Dependencies of the new crates (normal edges):
 | --- | --- | --- |
 | `pt-sources` | `pt-core`, `pt-config`, `pt-store`, `pt-alpaca` | `ureq`, `serde_json`, `sha2`, `chrono`, `chrono-tz`, `csv`, `thiserror`; dev: `tiny_http`, `tempfile`, `pt-mock-alpaca` |
 | `pt-text` | none | `thiserror` |
-| `pt-model` | `pt-alpaca` (`endpoints::is_loopback` only) | `ureq`, `serde_json`, `thiserror`; dev: `pt-mock-model` |
+| `pt-model` | `pt-core` (`loopback::is_loopback` only; D-177) | `ureq`, `serde_json`, `rust_decimal`, `thiserror`; dev: `pt-mock-model` |
 | `pt-mock-model` | none | `tiny_http`, `serde_json` |
-| `pt-agent` | `pt-core`, `pt-calendar`, `pt-config`, `pt-store`, `pt-text`, `pt-data`, `pt-strategy`, `pt-stats`, `pt-model` | `serde_json`, `sha2`, `rust_decimal`, `chrono`, `thiserror`; dev: `pt-mock-model` |
+| `pt-agent` | `pt-core`, `pt-calendar`, `pt-config`, `pt-store`, `pt-text`, `pt-data` (open: Q-R3 of section 11; this edge reaches `pt-gate`), `pt-strategy`, `pt-stats`, `pt-model` | `serde_json`, `sha2`, `rust_decimal`, `chrono`, `thiserror`; dev: `pt-mock-model` |
 
-Added edges of landed crates: `pt-data` to `pt-text`, `pt-calendar`; `pt-store` to `sha2`, `serde_json`; `pt-validate` to `pt-agent`, `serde_json`; `pt-cli` to `pt-sources`, `pt-agent`, `pt-model`; `pt-calendar` to `chrono-tz`. Tested boundaries (`crates/archtest/tests/boundaries.rs`): `pt-text` depends on no workspace crate; `pt-agent` and `pt-model` cannot reach `pt-live` or `pt-gate`; `pt-strategy` keeps its landed rule; `pt-sources` cannot reach `pt-agent`, `pt-model`, `pt-strategy`.
+Added edges of landed crates: `pt-alpaca` to `pt-core` (revision 2, E43); `pt-data` to `pt-text`, `pt-calendar`; `pt-store` to `sha2`, `serde_json`; `pt-validate` to `pt-agent`, `serde_json`; `pt-cli` to `pt-sources`, `pt-agent`, `pt-model`; `pt-calendar` to `chrono-tz`. Tested boundaries (`crates/archtest/tests/boundaries.rs`): `pt-text` depends on no workspace crate; `pt-agent` and `pt-model` cannot reach `pt-live` or `pt-gate`; `pt-strategy` keeps its landed rule; `pt-sources` cannot reach `pt-agent`, `pt-model`, `pt-strategy`.
+
+Reach of `pt-gate` among the dependencies of the new crates at `94b7427` (`cargo metadata`, normal edges): `pt-alpaca` depends on `pt-gate`, and `pt-data` on `pt-alpaca`; `pt-core`, `pt-calendar`, `pt-config`, `pt-store`, `pt-strategy`, `pt-stats` do not reach `pt-gate`. `pt-sources` may reach it (no rule). `pt-model` must not (D-177). `pt-agent` must not: Q-R3.
 
 ## 6. Interfaces
 
@@ -157,6 +161,12 @@ pub fn counting_session(cal: &TradingCalendar, available_at: DateTime<Utc>) -> O
 pub fn decision_session(cal: &TradingCalendar, now: DateTime<Utc>) -> Option<NaiveDate>;
 /// The America/New_York calendar date of `at`.
 pub fn new_york_date(at: DateTime<Utc>) -> NaiveDate;
+
+// crates/core/src/loopback.rs (pure; step A16; D-177). `crates/core/src/lib.rs` gains `pub mod loopback;` in the same step.
+/// True when `url` is `http://` or `https://`, then exactly the host `127.0.0.1` or `localhost`,
+/// then an optional `:` with one or more ASCII digits, then the end of the text or one of `/`, `?`, `#`.
+pub fn is_loopback(url: &str) -> bool;
+// crates/alpaca/src/endpoints.rs (step E43): the function is removed; the line `pub use pt_core::loopback::is_loopback;` takes its place.
 ```
 
 `pt-core` does not depend on `pt-calendar`: a caller passes `session_cut(asof)` as `before`. A point with `available_at == before` is not returned.
@@ -167,6 +177,13 @@ pub fn new_york_date(at: DateTime<Utc>) -> NaiveDate;
 | `AdjBar`, `FeaturePoint` | Derive `Debug, Clone, PartialEq`; the numeric fields stay `f64` (D-174) |
 | `session_cut` | A date whose 16:00 New York time cannot be represented returns `None`; no input panics |
 | `counting_session`, `decision_session` | A session whose `session_cut` is `None` is skipped: it is never returned |
+
+| Item | Fixed by revision 2 |
+| --- | --- |
+| `pt_core::loopback::is_loopback` | The body of `pt_alpaca::endpoints::is_loopback` at `96ec41e`, moved unchanged. Scheme and host are compared as written (no case folding). The authority is the text up to the first `/`, `?` or `#`; an authority holding `@` is refused. The host is the authority up to its first `:`; the rest is the port: an empty port or one holding a character that is not an ASCII digit is refused; the port is not range-checked. No other host is accepted (`127.0.0.2`, `[::1]`, `localhost.example`) |
+| The one definition | `fn is_loopback` occurs in `crates/core/src/loopback.rs` and in no other file under `crates/*/src`. `pt_alpaca::endpoints::is_loopback` is the same function under its landed path; `Endpoints::with_overrides` calls it as before |
+| Callers | `pt-model` (`client.rs`, X02) and `pt-sources` (`transport.rs`, S03) call `pt_core::loopback::is_loopback`; code of `pt-alpaca` and its tests keep the `pt_alpaca::endpoints` path |
+| Purity | `loopback.rs` reads its argument only: no I/O, no name resolution, no `std::net` item (ST-08 by the directory rule of `crates/core/src`) |
 
 ### 6.2 `pt-config`
 
@@ -220,7 +237,8 @@ New keys. Every section is optional; `deny_unknown_fields` stays on every table.
 | `tools.sestm_lambda` | decimal | `5` | Greater than 0 |
 | `tools.sestm_min_articles` | integer | `2000` | At least 10 |
 | `tools.sestm_long_short` | integer | `50` | At least 1 |
-| `tools.bocpd_lambda`, `tools.bocpd_a`, `tools.bocpd_b` | decimal | `250`, `1`, `0.0001` | Each greater than 0 |
+| `tools.bocpd_lambda` | decimal | `250` | At least 1 (D-179) |
+| `tools.bocpd_a`, `tools.bocpd_b` | decimal | `1`, `0.0001` | Each greater than 0 |
 | `tools.doc_max_chars` | integer | `2000000` | At least 1000; cap of one sanitised document |
 
 ```rust
@@ -241,6 +259,25 @@ Rust form of the new keys (D-169):
 | `model.training_cutoff` | `Option<NaiveDate>` |
 | String lists, `sources[].fields` | `Vec<String>`, `BTreeMap<String, String>` |
 | Narrowing | A caller that needs `usize` or `i64` converts with `try_from`; a failure is the caller's `Invalid` variant. `model.seeds` to `i64` cannot fail after `parse` (R-704) |
+
+Validation of the new sections (D-178). `config::parse` returns `ConfigError::Invalid` only through the private function `validate` of `crates/config/src/config.rs`.
+
+```rust
+// crates/config/src/sources.rs: step C22 adds the function with the `[[sources]]` checks; C23 appends the `[ingest]` checks, C24 the `[[stocks]]` checks
+pub(crate) fn validate(cfg: &Config) -> Result<(), ConfigError>;
+// crates/config/src/agent.rs: step C25 adds the function with the `[model]` checks; C26 appends the `[agent]` checks, C27 the `[tools]` checks
+pub(crate) fn validate(cfg: &Config) -> Result<(), ConfigError>;
+// crates/config/src/config.rs, private fn validate: the last two statements before `Ok(())`, in this order
+//     crate::sources::validate(cfg)?;     // added by step C22
+//     crate::agent::validate(cfg)?;       // added by step C25, on the line after the one of C22
+```
+
+| Item | Rule |
+| --- | --- |
+| Order of checks | The landed checks; then `[[sources]]` entries in file order, `[ingest]`, `[[stocks]]`; then `[model]`, `[agent]`, `[tools]`. The first failure is returned (R-890) |
+| Error kind | A rule of the key table is checked by these two functions, never by a serde hook: a broken rule is `Invalid`. A wrong TOML type, an unknown key, a negative integer and the two `model.training_cutoff` cases of D-169 stay `Parse` |
+| Edits of `config.rs` | C22 adds one line, C25 adds one line; C23, C24, C26, C27 change no line of `config.rs` |
+| Chain order | `config-agent` is after `config-sources`: the two call lines are adjacent lines of one function |
 
 `config_hash`: the canonical text gains one line per new key whose value differs from its default, after the landed lines, in the order of the table above; `sources[]` and `stocks[]` contribute lines in file order only when the list is non-empty (D-137).
 
@@ -409,6 +446,7 @@ pub fn alpha_value(id: &str, bars: &[AdjBar]) -> Option<f64>;      // the raw va
 pub struct BocpdParams { pub lambda: f64, pub a: f64, pub b: f64, pub tail_mass: f64 }
 pub struct RunLengthSummary { pub n: usize, pub map_run_length: usize, pub p_run_under_5: f64, pub expected_run_length: f64, pub predictive_vol: f64 }
 pub fn bocpd(returns: &[f64], p: &BocpdParams) -> Result<RunLengthSummary, StatsError>;
+// BocpdParams and RunLengthSummary derive Debug, Clone, Copy, PartialEq; every field is pub. Domain, tail drop, ties and errors: 6.8 `regime` (D-179).
 ```
 
 | ID | Kind | Type and file | Parameters |
@@ -567,7 +605,7 @@ Symbols: `c(d)` adjusted close on session `d`; `a` the signal date `asof`; `e_k 
 | `sestm_score` | `p = argmax over [0.001, 0.999] of s^-1 sum_j d_j log(p O+_j + (1 - p) O-_j) + lambda log(p (1 - p))` by golden-section search to `1e-6`; words with `O+_j = O-_j = 0` skipped | S167-F25, S167-R054 |
 | Feature `sestm_score` | Per stock and session t: the non-duplicate headline documents tagged with exactly one configured stock whose counting session is t; model = `text_model_before("sestm", t)`; `value` = the mean of `sestm_score` over those with a score; none gives no row; `available_at` = the maximum over the documents and the model's `created_at`; `period = t` | S167-X01, S167-X06, S167-X15 |
 | SESTM training set | Documents as above with counting session t and a close on `t-2` and `t+1`, where `t+1` is before the fit session; `y = c(t+1) / c(t-2) - 1`. A fit is due when no model exists or the latest model's `fitted_through` is in an earlier month than the session, and the set holds at least `tools.sestm_min_articles` | S167-X04, S167-X06 |
-| `regime` | `R_t = c(t)/c(t-1) - 1` for the last 504 sessions through the bundle session; zero-mean Gaussian, precision with a Gamma(shape `a`, rate `b`) prior; run `r` holds `nu_r = a + r/2`, `chi_r = b + sum x^2 / 2`; predictive `pi_r(x)` = Student-t with `2 nu_r` degrees of freedom and scale `sqrt(chi_r / nu_r)`; hazard `H = 1/lambda`; `P(r_0 = 0) = 1`; growth `P(r+1, x_1:t) = P(r, x_1:t-1) pi_r (1 - H)`; changepoint `P(0, x_1:t) = sum_r P(r, x_1:t-1) pi_r H`; normalise each step; drop the largest run lengths whose total mass is under `tail_mass = 1e-4`, then renormalise. Output: the fields of `RunLengthSummary`, `predictive_vol = sqrt(252 * sum_r P(r) chi_r / (nu_r - 1))` over runs with `nu_r > 1` | S143-D03, S143-X01, S143-F03, S143-F04, S143-F06, S143-F13 to S143-F23, S143-C01, S143-C05, S143-R25 |
+| `regime` | `R_t = c(t)/c(t-1) - 1` for the last 504 sessions through the bundle session; zero-mean Gaussian, precision with a Gamma(shape `a`, rate `b`) prior; run `r` holds `nu_r = a + r/2`, `chi_r = b + sum x^2 / 2`; predictive `pi_r(x)` = Student-t with `2 nu_r` degrees of freedom and scale `sqrt(chi_r / nu_r)`; hazard `H = 1/lambda`; `P(r_0 = 0) = 1`; growth `P(r+1, x_1:t) = P(r, x_1:t-1) pi_r (1 - H)`; changepoint `P(0, x_1:t) = sum_r P(r, x_1:t-1) pi_r H`; normalise each step; drop the largest run lengths whose total mass is under `tail_mass = 1e-4`, then renormalise. Tail drop, exact (D-179): after normalising, run lengths are removed from the largest downward while the mass already removed plus the mass of the next candidate is strictly under `tail_mass`; run length 0 is never removed; `tail_mass = 0` removes nothing. Domain (D-179): at least one return (else `StatsError::TooFewObservations`); every return finite; `lambda` finite and at least 1, so `H` is in (0, 1]; `a` and `b` finite and greater than 0; `tail_mass` in [0, 1); each other case is `StatsError::OutOfDomain`. Output, the fields of `RunLengthSummary` after the last return: `n` = the number of returns; `map_run_length` = the run length of greatest probability, the smallest on a tie; `p_run_under_5 = sum_{r < 5} P(r)`; `expected_run_length = sum_r r P(r)`; `predictive_vol = sqrt(252 * sum_r P(r) chi_r / (nu_r - 1))` over runs with `nu_r > 1`, with `P(r)` not renormalised over those runs (no such run gives 0) | S143-D03, S143-X01, S143-F03, S143-F04, S143-F06, S143-F13 to S143-F23, S143-C01, S143-C05, S143-R25 |
 | `vol_state` | `ewma` = the landed `estimate_risk` volatility; `rv_month = sqrt(12 * (22 / J) * sum_{j=1..J} r_j^2)` over the J daily returns of the last complete calendar month; `scale_target = sizing.target_vol / ewma`; `scale_inverse_variance = 1 / (rv_month^2)`. Information only | S122-F02, S122-C19, S139-F02, S82-F24, S82-F05 |
 
 ### 6.9 Bundle, prompt, proposal, blend
@@ -629,13 +667,14 @@ Strategy selection: `strategy.id` may be any registry ID or the current agent ID
 | `trader run`, `trader run --if-due` | Requests to the two Alpaca hosts only; "not due" exits 0 with one `info` log line and no request; stdout `run <id> <status>: <phases>`; exit 0, 1, 2, 3 | Same with both switches off. With `ingest.enabled`: source requests on every tick, before the slot check (R-760). With `agent.enabled`: model requests after the cycle (R-762). Stdout line and exit codes unchanged |
 | `wiring::require_running_strategy` | Error `strategy.id is "<x>"; this binary runs only "tsmom-v1"` for any other id | Accepts registry IDs and the current agent ID; the error text for another id becomes `strategy.id is "<x>"; this binary runs only <the sixteen IDs joined by ", "> and the configured agent` (R-764) |
 | `trader backtest run --strategy` | `tsmom`, `benchmark`; else `unknown strategy "<x>"` | Also registry IDs (R-766); the error text is unchanged |
-| `pt_config::config::parse` | Unknown tables and keys rejected | The six new sections accepted (R-699, R-700); every other unknown key still rejected |
+| `pt_config::config::parse` | Unknown tables and keys rejected | The six new sections accepted (R-699, R-700); every other unknown key still rejected. The checks of the new sections run after every landed check, so a config that breaks a landed rule returns the landed error text as before (R-890) |
 | `config_hash` | A function of the landed keys | Unchanged for a config with no new key set off its default (R-707) |
 | `PT_SECRETS_FILE` | Keys `key_id`, `secret_key`; unknown keys rejected | Optional table `[sources]` accepted (R-708) |
 | `HistoryView` | One required method | Two more methods with default bodies; existing implementors compile unchanged (R-670) |
 | `StoreView::load`, `adj_closes`, `exec_bar`, `adv_shares` | As documented in `crates/data/src/view.rs` | Same results; the view also answers `adj_bars` and `feature` (R-725) |
 | `Store::schema_version` | 6 | 8 (R-710, R-712) |
-| `pt_alpaca::endpoints::is_loopback` | Private | Public, same results (R-690) |
+| `pt_alpaca::endpoints::is_loopback` | Private | Public, same results (R-690); from revision 2 a re-export of `pt_core::loopback::is_loopback`: same path, same signature, same results (R-889) |
+| Workspace dependencies of `pt-alpaca` | `pt-gate` | `pt-gate`, `pt-core` (R-889) |
 | `trader --help` | Lists the landed commands | Also `ingest`, `agent`, `tools` (R-768) |
 | Workspace members | Twenty | Twenty-five (R-680) |
 
@@ -696,6 +735,16 @@ Every other statement added by revision 1 describes the code as built.
 | `pt_model::wire::parse_reply` | A reply message with role `system`, `user` or `tool` is accepted | `Malformed` | R-882 |
 | `crates/archtest/tests/http_timeouts.rs`, test `every_agent_builder_sets_a_total_timeout` | The files holding an agent builder are exactly `crates/alpaca/src/http.rs`, `crates/ops/src/alert.rs` | Also `crates/model/src/client.rs` (from X02) and `crates/sources/src/transport.rs` (from S03) | R-887 |
 
+### 6.15 Revision 2: behaviour that changes against the built chains
+
+| Interface | As built | After revision 2 | Requirement |
+| --- | --- | --- | --- |
+| `pt_core::loopback::is_loopback` | Absent | Present; the results of the built `pt_alpaca::endpoints::is_loopback` | R-888 |
+| `pt_alpaca::endpoints::is_loopback` | A function defined in `crates/alpaca/src/endpoints.rs` | A re-export of the `pt-core` function; path, signature and results unchanged | R-889 |
+| `crates/alpaca/Cargo.toml` | No `pt-core` entry | `pt-core.workspace = true` under `[dependencies]` | R-889 |
+
+`ModelClient`, `sources::validate`, `agent::validate` and `bocpd` are in no commit: their statements in 6.2, 6.5, 6.7 and 6.8 specify code to be written and change no built behaviour.
+
 ## 7. Decisions
 
 | ID | Decision | Alternative rejected | Reason |
@@ -730,14 +779,14 @@ Every other statement added by revision 1 describes the code as built.
 | D-149 | `gpa-v1`: available at the filing acceptance time; breakpoints over the configured stocks; SIC 6000 to 6999 excluded | The June lag; NYSE breakpoints | `decisions.md` Q4a; K1686, K1687 |
 | D-150 | `lazy-prices-v1`: the prior-year same-period report; three-month holding; quintiles over the eligible configured stocks | The prior month's distribution over all stocks | K1727, K1728, K1729, K1730, K1744; Q8 rule 4 (prose over caption) for the holding period; the configured universe is too small for a separate breakpoint sample |
 | D-151 | `sestm-v1`: thresholds as eq.(7) with fixed counts per side; `f_j` as eq.(5); 16:00 New York; fixed `kappa`, `lambda`; novelty on content-word counts against the five prior sessions | A tuning grid | K1745, K1746, K1749, K1750, K1752, K1761; `decisions.md` "no parameter search" |
-| D-152 | `regime`: constant hazard `1/lambda`, `lambda = 250`; Gamma shape and rate; Student-t predictive derived from the stated model; `P(r_0 = 0) = 1`; tail mass `1e-4`; no alarm rule | A declared changepoint threshold | K1503 (the two forms agree for a constant hazard), K1504 to K1509; S143 states no rule |
+| D-152 | `regime`: constant hazard `1/lambda`, `lambda = 250`; Gamma shape and rate; Student-t predictive derived from the stated model; `P(r_0 = 0) = 1`; tail mass `1e-4`; no alarm rule. Domain, tail drop and ties: D-179 | A declared changepoint threshold | K1503 (the two forms agree for a constant hazard), K1504 to K1509; S143 states no rule |
 | D-153 | Evidence sessions are strictly after the later of `model.training_cutoff` and the session of the agent's first proposal; the replay check alters every record with `available_at >= cut` | Scoring from the cutoff close | K49, K391, K1625, K794; `decisions.md` Q7 |
 | D-154 | Each agent ID is one trial of family `agent`, registered by `agent report`; baselines are not trials | An estimate of N | S155-D06; K13, K1626 |
 | D-155 | Evaluation simulates daily target weights with the landed `simulate` and `cost.shadow`; token counts and latency are reported, not priced | A cost term per token | `decisions.md` "Assumptions"; S154-X08 gives no form |
 | D-156 | Eight tools with the limits of 6.6; at most `agent.max_tool_calls` per seed | Free-form queries | S157-X09; ST-40 |
 | D-157 | The proposal schema of 6.9; an invalid output writes a row and leaves the effective allocation | Repair of a near-valid output | `decisions.md` Q6; S154-X27 |
 | D-158 | Ingested text is wrapped by `data_block`; the delimiter is escaped inside the data | A separate message role per item | S9-D108; ST-39 |
-| D-159 | `is_loopback` becomes public; `pt-model` depends on `pt-alpaca` for it | A second copy | One definition of the rule (`decisions.md` Q5) |
+| D-159 | `is_loopback` is public at `pt_alpaca::endpoints` (E42, as built). Amended by revision 2: the one definition is `pt_core::loopback::is_loopback` and `pt-model` depends on `pt-core` for it (D-177) | A second copy | One definition of the rule (`decisions.md` Q5, Q-R2) |
 | D-160 | Order inside `trader run`: tick, slot check, cycle, shadow, slippage, snapshot, derive, fit, propose, report | Proposing before the cycle | The cycle ingests the bars the bundle reads |
 | D-161 | Contradictions inside S154's own harness and S144's reported methods are not used | Reconciling them | Q8 rule 5 (K1531, K1602, K1604, K1605) |
 | D-162 | SQLite and the absence of a phase-5 exit check stand as landed | Reopening | Q8 rule 1 (K05, K12) |
@@ -755,6 +804,10 @@ Every other statement added by revision 1 describes the code as built.
 | D-174 | `AdjBar` and `FeaturePoint` keep `f64` fields | `Decimal` fields | Statistics inputs only: no order price and no cash amount is read from them (`standards.md` precedence row 15) |
 | D-175 | `data_block` writes each `<<<` of its JSON as three `\u003c` escapes | Rejecting such data; a second delimiter | The earlier text of 6.9 replaced `<<<` with itself; S9-D108, ST-39 |
 | D-176 | The step that adds an HTTP agent builder adds its file to the holder list asserted by `http_timeouts.rs` (X02, S03); the list is edited in chain order, `skeleton-model` before `skeleton-sources` | A prefix match in the scan | GR-16 asserts the exact list; X02 stopped on it |
+| D-177 | `is_loopback` is defined once, in `pt_core::loopback`; `pt_alpaca::endpoints` re-exports it; `pt-model` and `pt-sources` call the `pt-core` path; the move is two steps of chain `skeleton-model` before X02 (A16, E43) | `pt-model` to `pt-alpaca` (reaches `pt-gate`: R-681 fails); a second copy in `pt-model` (ST-35 forbids the scheme text there); a weaker R-681 | `decisions.md` Q-R2 (owner): R-681 stays strict; `pt-core` reaches no workspace crate |
+| D-178 | The rules of the new config sections are checked by `sources::validate` and `agent::validate`, called from `config::validate` after the landed checks, sources first; C22 and C25 each add one call line to `config.rs`; chain `config-agent` is after `config-sources` | A serde hook in the section files (gives `Parse`, sees one table only); one enabling chain that adds both call lines with two empty functions | `decisions.md` "Revision 2", plan defects: `validate` is the only path to `Invalid`, and the cross-table rules (duplicate names, `of`, `agent.enabled`, the universe of `[[stocks]]`) need the whole `Config` |
+| D-179 | `bocpd` domain: `lambda` finite and at least 1, `a` and `b` finite and positive, `tail_mass` in [0, 1), returns finite and non-empty; the tail drop keeps run length 0 and removes mass strictly under `tail_mass`; `map_run_length` takes the smallest run length on a tie; `predictive_vol` is not renormalised over the runs with `nu_r > 1`; `tools.bocpd_lambda` is at least 1 | `lambda` in (0, 1), as "greater than 0" allowed | A hazard above 1 gives a negative growth mass; `decisions.md` "Revision 2" (M23 report): the choices of the first implementation are ratified |
+| D-180 | The pinned values of R-830 and R-831 are those of tail mass `1e-4`, so step M23 builds the tail drop; R-832 compares the summary of tail mass `1e-4` with that of tail mass 0 within `1e-2` for `expected_run_length` and within `1e-3` for `p_run_under_5` and `predictive_vol`; M24 is a test-only step | One tolerance of `1e-3` for the three fields (no implementation meets it with R-831: the two values of `expected_run_length` are 10.492558 and 10.493715, 1.157e-3 apart); dropping the field from the comparison | The removed tail holds the longest run lengths, so a removed mass m moves the mean run length by about m times the run length; measured by two implementations |
 
 ## 8. Testing
 
@@ -808,7 +861,23 @@ No agent performs these.
 
 ## 11. Open questions
 
-none
+One. It stops chain `agent-tools` (step U21) and every chain after it; it does not affect steps A16, E43, X02, C22 to C27, C31, M23 to M26.
+
+Q-R3: How does `pt-agent` read adjusted bars with features without reaching `pt-gate`?
+
+| Fact | Evidence |
+| --- | --- |
+| Section 5 and step U21 make `pt-data` a normal dependency of `pt-agent` (`tools.rs` uses `pt_data::view::StoreView`) | `plan.md` row U21: Files hold `crates/agent/Cargo.toml`, Uses hold `crates/data/src/view.rs#StoreView` |
+| `pt-data` reaches `pt-gate` through `pt-alpaca` | `crates/data/Cargo.toml` holds `pt-alpaca.workspace = true`; `crates/alpaca/Cargo.toml` holds `pt-gate.workspace = true`; `cargo metadata` at `94b7427` |
+| R-681 (GR-48) refuses it | `boundaries.rs`, test `agent_and_model_closures_exclude_live_and_gate`: the same failure as X02 (`decisions.md` Q-R2) |
+| `StoreView` itself needs only `pt-core`, `pt-store` and `DataError` | `crates/data/src/view.rs`, 105 lines |
+
+| Option | Consequence |
+| --- | --- |
+| A (recommended): the caller supplies the view. `propose` and `ToolEnv` take a view loader (`&dyn Fn(DateTime<Utc>) -> Result<Box<dyn HistoryView>, AgentError>`); `pt-cli` passes a loader built on `StoreView::load`; `pt-agent` lists `pt-data` under `[dev-dependencies]` only | No landed file moves; R-681 holds (dev edges are not in the closure); the signatures of `propose` (U06, not built) and `ToolEnv` (U08, not built) change; the rows of U06, U08, U21, U22, R80, R97 follow |
+| B: move `StoreView` to `pt-store` with a re-export at `pt_data::view`, as Q-R2 did for `is_loopback` | `StoreView::load` returns `DataError`, which `pt-store` cannot name: the error type changes or a wrapper stays in `pt-data`; the callers in `pt-live` and `pt-shadow` are source files D-126 freezes; G54 moves with it |
+| C: remove the `pt-alpaca` to `pt-gate` edge (the order client moves out of `pt-alpaca`) | Reopens the landed gate design of `codebase-audit`; `pt-live` changes |
+| D: R-681 forbids `pt-live` only for `pt-agent` | Contradicts Q-R2 "R-681 stays strict" |
 
 ## 12. Later phase: intraday tools (specified, not built)
 
