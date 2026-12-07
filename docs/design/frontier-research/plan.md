@@ -22,7 +22,9 @@ Stage 6 of the design. Builds `requirements.md` (R-670 to R-877) on `main` at `b
 | Migration 0007 | D61 creates `0007_pit.sql` with `payloads`, `fetches`, `records`; D62 adds `documents`, `features`, `universe_snapshots`, `text_models` to the same file, version 7 unchanged; the file lands once, with the chain, so ST-07 holds |
 | Migration 0007 triggers | D61 and D62 each add the no-update and the no-delete trigger of every table they create (GR-34 passes at each commit) |
 | Migration 0007 tests | `migrate_0007.rs` holds the `STRICT` check (file store, memory store) and the append-only check of R-710, R-711 over a table list: three tables in D61, seven in D62; `migrate_0007_upgrade.rs` (D62) holds the v6 file store check and the second-open check of R-710 over all seven tables; both files assert `schema_version() >= 7`, so D50 edits neither |
-| Retired IDs | D49 (over `STEP_MAX` at 465 changed lines), replaced by D61, D62 |
+| Model wire file | X03 creates `wire.rs` with `Role`, `Message`, `ToolCallWire`, `ChatRequest`, `request_json` and declares `rust_decimal`, `serde_json`; X04 adds `ChatReply`, `parse_reply` and the private wire-text reader of `Role` to the same file (unused before X04, so not in X03); X04 changes no `Cargo.toml` |
+| Model wire tests | `wire_request.rs` (X03) holds the R-835 checks with the empty message list and the escaping rows of the edge-case table; `wire_reply.rs` (X04) holds the R-837 checks with the token count above `u32::MAX` |
+| Retired IDs | D49 (over `STEP_MAX` at 465 changed lines), replaced by D61, D62; X01 (over `STEP_MAX` at 412 changed lines), replaced by X03, X04 |
 | Ignored tests | A step whose Reqs hold R-870, R-839 or R-845 adds an `#[ignore]` test; its Proof runs it with `-- --ignored`; tier T3 |
 | CLI tests | The CLI reads the system clock; a test seeds past records through `Store::put_records` and uses a stored calendar of 2024 |
 | Secrets | Tests use the fake key `FAKE-SOURCE-KEY`; no step reads a `*.secrets.toml` or `.env` file |
@@ -115,7 +117,8 @@ Stage 6 of the design. Builds `requirements.md` (R-670 to R-877) on `main` at `b
 | S04 | skeleton-sources | Add the ingest tick | R-782, R-787 | `crates/sources/Cargo.toml` `Cargo.lock` `crates/sources/src/tick.rs` `crates/sources/tests/tick_basic.rs` | `crates/store/src/pit.rs#put_payload` `crates/store/src/pit.rs#log_fetch` `crates/store/src/pit.rs#put_records` `crates/core/src/clock.rs#FixedClock` `crates/sources/tests/fixtures/sources/observations.json` | `docs/reference/digest/cards/data-storage.md` | `cargo test -p pt-sources --test tick_basic` |
 | T01 | skeleton-text | Add the text cleaner | R-790 | `crates/text/src/normalize.rs` `crates/text/tests/clean.rs` | - | - | `cargo test -p pt-text --test clean` |
 | Y01 | skeleton-model | Add the scripted mock model server | R-843, R-844, R-845 | `crates/mock-model/src/server.rs` `crates/mock-model/Cargo.toml` `Cargo.lock` `crates/mock-model/tests/server.rs` `crates/mock-model/tests/stall.rs` | `crates/mock-alpaca/src/server.rs#reply_next` | - | `cargo test -p pt-mock-model --test server && cargo test -p pt-mock-model --test stall -- --ignored` |
-| X01 | skeleton-model | Add the model wire types | R-835, R-837 | `crates/model/src/wire.rs` `crates/model/Cargo.toml` `Cargo.lock` `crates/model/tests/wire.rs` | - | `docs/reference/digest/cards/ml-llm.md` | `cargo test -p pt-model --test wire` |
+| X03 | skeleton-model | Add the model message types with the request writer | R-835 | `crates/model/src/wire.rs` `crates/model/Cargo.toml` `Cargo.lock` `crates/model/tests/wire_request.rs` | - | `docs/reference/digest/cards/ml-llm.md` | `cargo test -p pt-model --test wire_request` |
+| X04 | skeleton-model | Add the model reply parser | R-837 | `crates/model/src/wire.rs` `crates/model/tests/wire_reply.rs` | `crates/model/src/error.rs#ModelError` | `docs/reference/digest/cards/ml-llm.md` | `cargo test -p pt-model --test wire_reply` |
 | X02 | skeleton-model | Add the loopback model client | R-836, R-838, R-839, R-870 | `crates/model/src/client.rs` `crates/model/Cargo.toml` `Cargo.lock` `crates/model/tests/client.rs` `crates/model/tests/client_timeout.rs` | `crates/alpaca/src/endpoints.rs#is_loopback` `crates/mock-model/src/server.rs#MockModel` `crates/model/src/wire.rs#ChatRequest` `crates/archtest/tests/http_timeouts.rs` | - | `cargo test -p pt-model --test client && cargo test -p pt-model --test client_timeout -- --ignored` |
 | U01 | skeleton-agent | Add the agent ID | R-740 | `crates/agent/Cargo.toml` `Cargo.lock` `crates/agent/src/agent_id.rs` `crates/agent/tests/agent_id.rs` | - | `docs/reference/digest/cards/research-llm-agents-eval.md` | `cargo test -p pt-agent --test agent_id` |
 | U02 | skeleton-agent | Add the proposal parser | R-747 | `crates/agent/Cargo.toml` `Cargo.lock` `crates/agent/src/proposal.rs` `crates/agent/tests/proposal_valid.rs` | - | `docs/reference/digest/cards/research-llm-agents-eval.md` | `cargo test -p pt-agent --test proposal_valid` |
@@ -261,7 +264,7 @@ Wave | Chains that can run together
 --- | ---
 1 | guardrails (9)
 2 | skeleton (4)
-3 | skeleton-config (2), skeleton-store-schema (3), skeleton-text (1), skeleton-model (3), core-view (2), text-terms (5), stats-changepoint (4), strategy-base (2)
+3 | skeleton-config (2), skeleton-store-schema (3), skeleton-text (1), skeleton-model (4), core-view (2), text-terms (5), stats-changepoint (4), strategy-base (2)
 4 | skeleton-store-pit (2), skeleton-store-agent (3), config-sources (3), config-agent (3), config-hash (3), text-markup (1), text-sestm (3), strategy-trend-a (2), strategy-trend-b (2), strategy-erc (2), strategy-pairs (3), strategy-alphas (3), strategy-features (3)
 5 | skeleton-sources (4), store-features (4), store-allocation (1), strategy-registry (3)
 6 | skeleton-agent (6), data-view (1), validate-leak (1)
@@ -277,7 +280,7 @@ Wave | Chains that can run together
 16 | cli-run (4)
 17 | cli-final (4)
 
-49 chains, 168 steps. Widest wave: 13 chains. Longest chain: 9 steps.
+49 chains, 169 steps. Widest wave: 13 chains. Longest chain: 9 steps.
 
 ## Open questions
 
