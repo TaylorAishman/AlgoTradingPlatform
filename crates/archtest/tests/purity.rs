@@ -47,7 +47,7 @@ fn src_files() -> Vec<(String, String)> {
     out
 }
 
-const PURE_DIRS: [&str; 8] = [
+const PURE_DIRS: [&str; 9] = [
     "core/src/",
     "calendar/src/",
     "strategy/src/",
@@ -56,11 +56,25 @@ const PURE_DIRS: [&str; 8] = [
     "engine/src/",
     "vector/src/",
     "stats/src/",
+    "text/src/",
 ];
 
-/// Pure modules: every file in the pure crates except `core/src/clock.rs`.
+/// Pure files of the ingestion and agent crates (standards.md section 3).
+const PURE_FILES: [&str; 8] = [
+    "agent/src/bundle.rs",
+    "agent/src/proposal.rs",
+    "agent/src/toolspec.rs",
+    "agent/src/blend.rs",
+    "agent/src/agent_id.rs",
+    "agent/src/prompt.rs",
+    "sources/src/extract.rs",
+    "sources/src/template.rs",
+];
+
+/// Pure modules: every file in the pure crates except `core/src/clock.rs`, plus `PURE_FILES`.
 fn is_pure(rel: &str) -> bool {
-    rel != "core/src/clock.rs" && PURE_DIRS.iter().any(|d| rel.starts_with(d))
+    rel != "core/src/clock.rs"
+        && (PURE_FILES.contains(&rel) || PURE_DIRS.iter().any(|d| rel.starts_with(d)))
 }
 
 const IMPURE: [&str; 10] = [
@@ -141,6 +155,20 @@ fn purity_scope_excludes_clock_and_impure_crates() {
     assert!(is_pure("core/src/money.rs"));
     assert!(!is_pure("core/src/clock.rs"));
     assert!(!is_pure("store/src/db.rs"));
+}
+
+#[test]
+fn purity_scope_covers_new_crate_pure_files() {
+    assert!(is_pure("text/src/anything.rs"));
+    for f in PURE_FILES {
+        assert!(is_pure(f), "{f}");
+    }
+    assert!(!is_pure("agent/src/run.rs"));
+    assert!(!is_pure("sources/src/fetch.rs"));
+    let sample = "fn f() { let _ = Utc::now(); }";
+    let flagged = |rel: &str| is_pure(rel) && find_token(sample, &IMPURE).is_some();
+    assert!(flagged("agent/src/bundle.rs"));
+    assert!(!flagged("agent/src/run.rs"));
 }
 
 /// Names of `enum <Name>Error` declarations in `text`, with the derive list above each.
