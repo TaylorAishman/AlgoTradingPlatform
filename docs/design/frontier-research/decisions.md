@@ -138,3 +138,18 @@ text-terms (T06, T07)
 Found outside the gaps file
 - Arch 6.9 data_block: every "<<<" in json is written escaped so the end marker occurs once (R-744); the current text is a no-op and is corrected.
 - pt-store declares its own pit::RecordKind with the same six variants and lower-case text; pt-sources::extract maps the config value to it.
+
+## Revision 2: build blockers in X02, C22, C25 (2026-12-06)
+
+Goal: "revise: resolve the plan and architecture defects that block X02 (skeleton-model), C22 (config-sources) and C25 (config-agent)".
+
+### Q-R2: How does pt-model use `is_loopback` without reaching pt-gate?
+
+Context: D-159, architecture section 5 and X02's Uses make pt-model call `pt_alpaca::endpoints::is_loopback`. pt-alpaca depends on pt-gate (`crates/alpaca/src/orders_write.rs` uses `pt_gate::gate::OrderPermit`). R-681 / GR-48 (`crates/archtest/tests/boundaries.rs` `agent_and_model_closures_exclude_live_and_gate`) asserts the normal dependency closure of pt-model, and of pt-agent, excludes pt-gate. A probe adding `pt-alpaca` to `crates/model/Cargo.toml` failed that test with `pt-model reaches ["pt-gate"]`.
+
+Answer (owner): **Move `is_loopback` to pt-core.** pt-core does not reach pt-gate. pt-alpaca re-exports it from `pt_alpaca::endpoints`, so its callers are unchanged. pt-model and pt-agent depend on pt-core only for it. R-681 stays strict. One new step moves the function, before X02. D-159 and ST-44 are amended to name the pt-core path as the single copy.
+
+### Plan defects (no owner decision needed)
+
+- `parse` in `crates/config/src/config.rs` returns `ConfigError::Invalid` only through the private `validate(cfg)`, which calls nothing in `sources.rs` or `agent.rs`. A serde hook in those files yields `Parse`, not `Invalid`, and cross-table rules (duplicate names, `of`, `agent.enabled`) need the whole `Config`. C22 and C25 list `config.rs#validate` under Uses only. Fix: each chain's first validation step (C22, C25) gains `crates/config/src/config.rs` in Files and adds one call line (`crate::sources::validate(cfg)?;`, `crate::agent::validate(cfg)?;`) to `validate`; later steps (C23, C24, C26, C27) add checks inside their own files only. Both chains edit adjacent lines of one function: state the merge order or add an After edge.
+- Neither implementer has written code; their locked tests stay as they are: `crates/config/tests/validate_sources.rs` (C22), `crates/config/tests/validate_model.rs` (C25), `crates/model/tests/client.rs`, `crates/model/tests/client_timeout.rs` (X02).
