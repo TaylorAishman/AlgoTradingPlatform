@@ -118,7 +118,7 @@ fn version_5_database_opens_at_version_6_and_keeps_order_and_events() {
     write_v5(&path);
 
     let store = Store::open(&path).expect("open version-5 database");
-    assert_eq!(store.schema_version().unwrap(), 6);
+    assert_eq!(store.schema_version().unwrap(), 7);
     let mut expected = order("c1");
     expected.state = OrderState::Submitted;
     expected.broker_order_id = Some("b1".to_string());
@@ -168,7 +168,7 @@ fn assert_event_count(path: &Path, n: usize) {
 #[test]
 fn new_in_memory_database_is_at_version_6_and_rejects_event_changes() {
     let store = Store::open_in_memory().unwrap();
-    assert_eq!(store.schema_version().unwrap(), 6);
+    assert_eq!(store.schema_version().unwrap(), 7);
     store.insert_order(&order("c1")).unwrap();
     assert!(store
         .execute_raw("UPDATE order_events SET to_state = 'x'")
@@ -184,7 +184,7 @@ fn reopening_a_migrated_database_stays_at_version_6_with_same_events() {
     write_v5(&path);
     drop(Store::open(&path).unwrap());
     let store = Store::open(&path).unwrap();
-    assert_eq!(store.schema_version().unwrap(), 6);
+    assert_eq!(store.schema_version().unwrap(), 7);
     drop(store);
     assert_eq!(events(&path), expected_events());
 }
@@ -202,30 +202,30 @@ fn empty_version_5_database_opens_at_version_6() {
     let path = dir.path().join("store.db");
     drop(write_v5_schema(&path));
     let store = Store::open(&path).expect("open empty version-5 database");
-    assert_eq!(store.schema_version().unwrap(), 6);
+    assert_eq!(store.schema_version().unwrap(), 7);
     store.insert_order(&order("c1")).unwrap();
     assert!(store.execute_raw("DELETE FROM order_events").is_err());
     drop(store);
     assert_eq!(events(&path).len(), 1);
 }
 
-// R-598 edge: version 7 is `SchemaTooNew` (unchanged) and stays at 7.
+// R-598 edge: version 8 is `SchemaTooNew` (unchanged) and stays at 8.
 #[test]
-fn version_7_database_is_schema_too_new() {
+fn version_8_database_is_schema_too_new() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("store.db");
     write_v5(&path);
     let conn = rusqlite::Connection::open(&path).unwrap();
-    conn.pragma_update(None, "user_version", 7).unwrap();
+    conn.pragma_update(None, "user_version", 8).unwrap();
     drop(conn);
     match Store::open(&path) {
         Err(StoreError::SchemaTooNew { found, supported }) => {
-            assert_eq!(found, 7);
-            assert_eq!(supported, 6);
+            assert_eq!(found, 8);
+            assert_eq!(supported, 7);
         }
         other => panic!("expected SchemaTooNew, got {other:?}"),
     }
-    assert_eq!(user_version(&path), 7);
+    assert_eq!(user_version(&path), 8);
     assert_eq!(events(&path), expected_events());
 }
 
