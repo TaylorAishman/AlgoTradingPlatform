@@ -149,3 +149,68 @@ fn engine_closure_excludes_vector() {
     let g = graph();
     assert!(!g.closure("pt-engine").contains("pt-vector"));
 }
+
+impl Graph {
+    /// Normal closure of `name`, or `None` while the package is not yet a member.
+    fn closure_if_member(&self, name: &str) -> Option<BTreeSet<String>> {
+        self.members.contains(name).then(|| self.closure(name))
+    }
+}
+
+/// Names in `forbidden` that appear in the closure of `name` (empty while `name` is absent).
+fn reached(g: &Graph, name: &str, forbidden: &[&str]) -> Vec<String> {
+    let Some(closure) = g.closure_if_member(name) else {
+        return Vec::new();
+    };
+    forbidden
+        .iter()
+        .filter(|f| closure.contains(**f))
+        .map(|f| (*f).to_string())
+        .collect()
+}
+
+// R-681: pt-text has no workspace crate among its normal dependencies.
+#[test]
+fn text_has_no_workspace_dependency() {
+    let g = graph();
+    if g.members.contains("pt-text") {
+        assert_eq!(g.workspace_deps("pt-text"), BTreeSet::new());
+    }
+}
+
+// R-681: pt-agent and pt-model cannot reach the live broker or the gate.
+#[test]
+fn agent_and_model_closures_exclude_live_and_gate() {
+    let g = graph();
+    for name in ["pt-agent", "pt-model"] {
+        let hit = reached(&g, name, &["pt-live", "pt-gate"]);
+        assert!(hit.is_empty(), "{name} reaches {hit:?}");
+    }
+}
+
+// R-681: pt-sources cannot reach the agent, the model or the strategy crate.
+#[test]
+fn sources_closure_excludes_agent_model_strategy() {
+    let g = graph();
+    let hit = reached(&g, "pt-sources", &["pt-agent", "pt-model", "pt-strategy"]);
+    assert!(hit.is_empty(), "pt-sources reaches {hit:?}");
+}
+
+// R-681: the rules hold vacuously for an absent package and catch a reached one.
+#[test]
+fn reached_is_empty_for_absent_and_detects_hits() {
+    let mut g = Graph {
+        edges: BTreeMap::new(),
+        members: BTreeSet::new(),
+    };
+    assert!(reached(&g, "pt-agent", &["pt-live"]).is_empty());
+    g.members.insert("pt-agent".into());
+    g.edges
+        .insert("pt-agent".into(), BTreeSet::from(["mid".to_string()]));
+    g.edges
+        .insert("mid".into(), BTreeSet::from(["pt-live".to_string()]));
+    assert_eq!(
+        reached(&g, "pt-agent", &["pt-live", "pt-gate"]),
+        ["pt-live"]
+    );
+}
