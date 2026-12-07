@@ -2,6 +2,8 @@
 
 Stage 2 of the design. Built from the reference digest (S1 to S169), the standards registry, the code on `main` at `bb699fa`, and `decisions.md`. Carries over `docs/design/codebase-audit/standards.md` (ST-01 to ST-32) unchanged, as `decisions.md` "Assumptions" states; this file lists what is added or widened.
 
+Revision 2 (2026-12-06, `decisions.md` "Revision 2"): ST-44 names `pt_core::loopback::is_loopback` as the one definition (Q-R2); its enforcement is unchanged. Section 5.1 names `bocpd` as built; section 5.2 gains the ST-35 row of `crates/core/src/loopback.rs`. No other rule changes.
+
 ## 1. Languages and domain
 
 | Item | Value |
@@ -50,7 +52,7 @@ Point-in-time tables (ST-33): every table created by migration `0007` or later.
 | ST-41 | A fetch is stored with its receive time before its body is parsed. | S1-X13; registry data pipelines | review: a diff adds a call of `extract` under `crates/sources/src` or `crates/cli/src` that is not preceded in the same function by `put_payload` |
 | ST-42 | A record that fails extraction or validation is counted and reported, never dropped. | registry data pipelines (no silent row loss) | review: a diff adds `filter_map`, `.ok()?` or `continue` inside a loop over extracted rows under `crates/sources/src` or `crates/data/src` |
 | ST-43 | A model request carries the configured seed and temperature; no source file sets either from a literal. | S2-C18, S1-C22; registry numerical (reproducible seeds) | review: a diff adds a numeric literal next to `seed` or `temperature` under `crates/agent/src` or `crates/model/src` |
-| ST-44 | The model endpoint is refused unless `pt_alpaca::endpoints::is_loopback` accepts it. | CWE-918; `decisions.md` Q5 | archtest: `crates/model/src/client.rs` contains `is_loopback(`, and no other file under `crates/model/src` contains `Agent::config_builder` |
+| ST-44 | The model endpoint is refused unless `pt_core::loopback::is_loopback` accepts it; that function is the one definition of the rule, and `pt_alpaca::endpoints::is_loopback` is a re-export of it. | CWE-918; `decisions.md` Q5, Q-R2 | archtest: `crates/model/src/client.rs` contains `is_loopback(`, and no other file under `crates/model/src` contains `Agent::config_builder` |
 | ST-45 | No file with extension `.py`, `.ipynb`, `.onnx`, `.gguf` or `.safetensors` is tracked. | S2-R02; `decisions.md` Q5 (no weights committed) | archtest: `git ls-files` lists no path ending in one of the five extensions |
 | ST-46 | A test fixture of a source response is synthetic and carries the key `"synthetic": true` or the first line `# synthetic`. | `decisions.md` Q3 (no licensed text) | archtest: every file under `crates/*/tests/fixtures/sources/` contains `synthetic` in its first 200 bytes |
 
@@ -78,7 +80,7 @@ Added to the carried-over list. Each is behind a pure function.
 
 | Item | File | Measurement |
 | --- | --- | --- |
-| `bocpd_step` and `RunLengths` | `crates/stats/src/changepoint.rs` | `crates/stats/tests/changepoint_speed.rs` (`#[ignore]`): 2,520 observations in under 1 s |
+| `bocpd`: the recursion loop with its run-length vectors | `crates/stats/src/changepoint.rs` | `crates/stats/tests/changepoint_speed.rs` (`#[ignore]`): 2,520 observations in under 1 s |
 | `erc_weights` | `crates/strategy/src/erc.rs` | None: at most 500 iterations over at most 64 symbols, not optimised |
 | `term_counts` | `crates/text/src/tf.rs` | `crates/text/tests/tf_speed.rs` (`#[ignore]`): 1,000,000 tokens in under 2 s |
 | `pair_position` | `crates/strategy/src/pairs.rs` | None: one pass per pair over at most 126 sessions |
@@ -92,3 +94,4 @@ Added to the carried-over list.
 | ST-13 | `pt_mock_model::MockModel::reply_next(status: u16, body: &str)` and `script(bodies: &[&str])` | `crates/mock-model/src/server.rs` | Test helper, same shape as `MockAlpaca::reply_next` |
 | ST-13 | `HistoryView::feature(&self, symbol: &Symbol, name: &FeatureName, before: DateTime<Utc>)` | `crates/core/src/view.rs` | Three parameters of three distinct types; listed because the instant is a bare `DateTime<Utc>`, as in `StoreView::load` |
 | ST-35 | `crates/alpaca/src/endpoints.rs` | `crates/alpaca/src/endpoints.rs` | Outside the scanned crates; ST-23 already governs it |
+| ST-35 | `pt_core::loopback::is_loopback` | `crates/core/src/loopback.rs` | Outside the scanned crates; holds the two scheme prefixes with the two loopback host names it compares against, no remote host |
