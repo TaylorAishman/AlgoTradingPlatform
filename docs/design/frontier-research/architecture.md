@@ -4,7 +4,7 @@ Stage 3 of the design. Extends `docs/design/paper-trader/`, `docs/design/paper-t
 
 Revision 1 (2026-12-06, `decisions.md` "Revision 1"): closes the 44 logged requirement gaps of chains `skeleton`, `skeleton-text`, `skeleton-config`, `skeleton-store-schema`, `skeleton-model`, `core-view`, `text-terms` and one plan defect of steps X02 and S03. Changed: 3 (budget), 6.1 to 6.4, 6.6, 6.7, 6.8 (`clean`, `novelty`), 6.9 (`data_block`), 6.13 and 6.14 (new), D-136, D-167 to D-176 (new), 8.3. Code state of the built chains: branches `chain/frontier-research/<chain>` at 2026-12-06.
 
-Revision 2 (2026-12-06, `decisions.md` "Revision 2", with the M23 defect of R-831 against R-832 added by the coordinator during the revision): resolves the defects that stopped steps X02, C22, C25 and M23. Changed: 5 (rows A, E; the dependency table), 6.1 (`loopback`), 6.2 (`tools.bocpd_lambda`; the validation functions), 6.5 (derives of the changepoint types), 6.8 (`regime`), 6.11, 6.15 (new), D-152, D-159, D-177 to D-180 (new), 11 (Q-R3, open). Code state: `chain/frontier-research/skeleton-model` at `94b7427`, `chain/frontier-research/config-sources` at `11c357d`.
+Revision 2 (2026-12-06, `decisions.md` "Revision 2", with the M23 defect of R-831 against R-832 added by the coordinator during the revision): resolves the defects that stopped steps X02, C22, C25 and M23. Changed: 5 (rows A, E; the dependency table), 6.1 (`loopback`), 6.2 (`tools.bocpd_lambda`; the validation functions), 6.5 (derives of the changepoint types), 6.8 (`regime`), 6.11, 6.15 (new), D-152, D-159, D-177 to D-180 (new), 11 (Q-R3, open). It also closes the 23 lines of `.devteam/state/gaps/frontier-research.md` logged after revision 1 (steps D50, C22, C25, M23, X02, H21): 6.2 (source key rules, error text, `model.endpoint`, `model.path`), 6.3 (`bundles.body`), 6.5 (`quintile`, `demean_unit_gross`), D-181 to D-184 (new). Code state: `chain/frontier-research/skeleton-model` at `94b7427`, `chain/frontier-research/config-sources` at `11c357d`.
 
 ## 1. Scope
 
@@ -199,21 +199,21 @@ New keys. Every section is optional; `deny_unknown_fields` stays on every table.
 | `sources[].name` | string | none | 1 to 32 characters of a-z, 0-9, `_`; unique |
 | `sources[].transport` | `"http"`, `"alpaca"`, `"file"` | none | |
 | `sources[].host` | string | `""` | Required for `http`: scheme `https`, a host, no path; forbidden otherwise |
-| `sources[].request` | string | none | Path and query for `http` and `alpaca`; a file path for `file`. Placeholders: `{symbol}`, `{cik}`, `{series}`, `{from}`, `{to}` |
+| `sources[].request` | string | none | Path and query for `http` and `alpaca`: starts with `/`. A file path for `file`: not empty. Placeholders: `{symbol}`, `{cik}`, `{series}`, `{from}`, `{to}`; any of the five may occur in any source, more than once; a `{` that does not open one of the five names closed by `}` is refused (D-182) |
 | `sources[].for_each` | `"once"`, `"symbol"`, `"stock"`, `"series"`, `"record"` | `"once"` | `record` fetches one body per stored record of `sources[].of` that has none |
-| `sources[].of` | string | `""` | Required for `for_each = "record"`: the name of another source; its field `document_url` gives the request |
+| `sources[].of` | string | `""` | Required for `for_each = "record"`: the name of another source of the file, earlier or later, not the source itself; its field `document_url` gives the request |
 | `sources[].series` | list of strings | `[]` | Required non-empty for `for_each = "series"` |
 | `sources[].format` | `"json_rows"`, `"json_columns"`, `"csv"`, `"document"` | none | |
 | `sources[].record_kind` | `"observation"`, `"filing"`, `"fundamental"`, `"headline"`, `"event"`, `"document"` | none | `document` only with `format = "document"` |
-| `sources[].rows` | string | `""` | JSON pointer (RFC 6901) to the row array (`json_rows`) or to the object of parallel arrays (`json_columns`) |
+| `sources[].rows` | string | `""` | JSON pointer (RFC 6901) to the row array (`json_rows`) or to the object of parallel arrays (`json_columns`): empty (the whole body) or starting with `/`, for every format |
 | `sources[].fields` | table of string to string | `{}` | Normalised field name to JSON pointer relative to a row, or to a CSV column name. `external_id` and `published_at` are required for every format except `document` |
 | `sources[].min_interval_minutes` | integer | `60` | At least 15 |
 | `sources[].max_requests_per_minute` | integer | `60` | At least 1 |
-| `sources[].auth_header`, `sources[].secret` | string | `""` | Both or neither; `secret` names a key of `[sources]` in the secrets file |
+| `sources[].auth_header`, `sources[].secret` | string | `""` | Both or neither: the error names the missing one; `secret` names a key of `[sources]` in the secrets file |
 | `sources[].lookback_days` | integer | `7` | Fills `{from}`; `{to}` is the tick's New York date |
 | `stocks[].symbol`, `stocks[].cik`, `stocks[].sic` | string, string, integer | none | `symbol` must be in `[[universe]]`; `cik` 1 to 10 digits; unique symbols |
-| `model.endpoint` | string | `""` | Required when `agent.enabled`; refused unless loopback |
-| `model.path` | string | `"/v1/chat/completions"` | Starts with `/` |
+| `model.endpoint` | string | `""` | Required (not empty) when `agent.enabled`. `parse` does not check the host: `ModelClient::new` refuses an endpoint that is not loopback (R-836, D-181) |
+| `model.path` | string | `"/v1/chat/completions"` | Starts with `/`, so the empty text is refused |
 | `model.name`, `model.weights_sha256` | string | `""` | Required when `agent.enabled`; the hash is 64 hex characters |
 | `model.training_cutoff` | string `"YYYY-MM-DD"` | none | Required when `agent.enabled`; an unquoted TOML date or a text that is not a calendar date is `ConfigError::Parse` (D-169) |
 | `model.temperature` | decimal | `0` | 0 to 2 |
@@ -263,7 +263,7 @@ Rust form of the new keys (D-169):
 Validation of the new sections (D-178). `config::parse` returns `ConfigError::Invalid` only through the private function `validate` of `crates/config/src/config.rs`.
 
 ```rust
-// crates/config/src/sources.rs: step C22 adds the function with the `[[sources]]` checks; C23 appends the `[ingest]` checks, C24 the `[[stocks]]` checks
+// crates/config/src/sources.rs: step C22 adds the function with the `[[sources]]` checks of R-701; C32 adds the checks of R-891 to the same entry loop; C23 appends the `[ingest]` checks, C24 the `[[stocks]]` checks
 pub(crate) fn validate(cfg: &Config) -> Result<(), ConfigError>;
 // crates/config/src/agent.rs: step C25 adds the function with the `[model]` checks; C26 appends the `[agent]` checks, C27 the `[tools]` checks
 pub(crate) fn validate(cfg: &Config) -> Result<(), ConfigError>;
@@ -276,7 +276,9 @@ pub(crate) fn validate(cfg: &Config) -> Result<(), ConfigError>;
 | --- | --- |
 | Order of checks | The landed checks; then `[[sources]]` entries in file order, `[ingest]`, `[[stocks]]`; then `[model]`, `[agent]`, `[tools]`. The first failure is returned (R-890) |
 | Error kind | A rule of the key table is checked by these two functions, never by a serde hook: a broken rule is `Invalid`. A wrong TOML type, an unknown key, a negative integer and the two `model.training_cutoff` cases of D-169 stay `Parse` |
-| Edits of `config.rs` | C22 adds one line, C25 adds one line; C23, C24, C26, C27 change no line of `config.rs` |
+| Error text (D-182) | An `Invalid` of a `[[sources]]` rule holds `sources[<name>].<key>` with the name as written in the file (`sources[a].host`, `sources[A b].name`, `sources[].name`, `sources[a].of`, `sources[a].secret`, `sources[a].request`); a required field holds `sources[<name>].fields.<field>`. The other sections hold `ingest.<key>`, `stocks`, `model.<key>`, `agent.<key>`, `tools.<key>` |
+| Order inside one entry | Not specified: when one `[[sources]]` entry breaks two rules, either key may be named. Between entries and between sections the order above holds |
+| Edits of `config.rs` | C22 adds one line, C25 adds one line; C23, C24, C26, C27, C32 change no line of `config.rs` |
 | Chain order | `config-agent` is after `config-sources`: the two call lines are adjacent lines of one function |
 
 `config_hash`: the canonical text gains one line per new key whose value differs from its default, after the landed lines, in the order of the table above; `sources[]` and `stocks[]` contribute lines in file order only when the list is non-empty (D-137).
@@ -294,7 +296,7 @@ Migration `0007_pit.sql`: tables `payloads`, `fetches`, `records`, `documents`, 
 | `features` | `id`, `entity`, `name`, `version`, `period`, `value` REAL, `available_at`, `computed_at`, `inputs_sha256` | `id`; UNIQUE (`entity`, `name`, `version`, `period`, `inputs_sha256`) |
 | `universe_snapshots` | `date`, `symbol`, `kind` (`etf`, `stock`), `tradable` | (`date`, `symbol`) |
 | `text_models` | `id`, `name`, `version`, `fitted_through`, `params_json`, `body_json`, `n_articles`, `created_at` | `id`; UNIQUE (`name`, `version`, `fitted_through`) |
-| `bundles` | `sha256`, `agent_id`, `session`, `cut_at`, `created_at`, `version`, `body` | `sha256` |
+| `bundles` | `sha256`, `agent_id`, `session`, `cut_at`, `created_at`, `version`, `body` BLOB | `sha256` |
 | `model_calls` | `id`, `agent_id`, `session`, `seed`, `turn`, `bundle_sha256`, `prompt_sha256`, `request_json`, `response_json` NULL, `status` (`ok`, `http_error`, `timeout`, `malformed`), `prompt_tokens`, `completion_tokens`, `latency_ms`, `created_at` | `id` |
 | `proposals` | `id`, `agent_id`, `session`, `seed`, `bundle_sha256`, `status` (`valid`, `invalid`, `error`), `reason` NULL, `allocation_json` NULL, `allocatable_json`, `created_at` | `id`; UNIQUE (`agent_id`, `session`, `seed`) |
 
@@ -345,6 +347,7 @@ Constraints (D-171). Migration 0007 is as built by D61 and D62; migration 0008 f
 | `CHECK` on a count | `fetches.status >= 0`, `text_models.n_articles >= 0` | `model_calls.turn >= 0`, `model_calls.prompt_tokens >= 0`, `model_calls.completion_tokens >= 0`, `model_calls.latency_ms >= 0` |
 | `CHECK` on a listed text value | `universe_snapshots.kind IN ('etf', 'stock')`. `records.kind` carries none | `model_calls.status IN ('ok', 'http_error', 'timeout', 'malformed')`; `proposals.status IN ('valid', 'invalid', 'error')` |
 | NULL | Only the columns marked NULL in the table above; every other column is `NOT NULL` | The same |
+| Body column | `payloads.body` is `BLOB` | `bundles.body` is `BLOB NOT NULL`, as built by D50. `NewBundle.body` is `&[u8]` and `BundleRow.body` is `Vec<u8>`: the UTF-8 bytes of the text of `bundle::build`; `verify_bundles` compares bytes (D-183) |
 | Trigger | `<table>_no_update` and `<table>_no_delete`, each `SELECT RAISE(ABORT, '<table> is append-only')`; the text `<table> is append-only` is part of `StoreError::to_string()` of the refused call | The same |
 
 `Store::execute_raw` runs one statement that returns no row and gives the count of changed rows; a statement that returns a row is an error. A test reads a row with its own `rusqlite` connection or through a repository function.
@@ -429,7 +432,11 @@ pub fn kind(id: &str) -> Option<UniverseKind>;                                  
 // crates/strategy/src/rank.rs
 pub fn average_ranks(values: &[f64]) -> Vec<f64>;                 // 1-based, ascending, ties share the mean rank
 pub fn quintile(rank: f64, n: usize) -> u8;                       // ceil(5 * rank / n), in 1..=5
+// quintile, as built (D-184): the least q in 1..=4 with 5 * rank <= q * n, else 5. Total: every input gives a value in 1..=5.
+// A NaN rank gives 5; n = 0 with a positive rank gives 5; a rank of 0 or less gives 1; a rank above n gives 5. Callers pass n >= 1 and 1 <= rank <= n.
 pub fn demean_unit_gross(values: &BTreeMap<Symbol, f64>) -> BTreeMap<Symbol, f64>;
+// demean_unit_gross, as built (D-184): no guard. Callers pass finite values (6.8: "over stocks with a finite v").
+// A NaN value, or an infinite value among unequal values, makes every output NaN; the keys are kept; no input panics.
 // crates/strategy/src/erc.rs
 pub struct ErcWeights { pub weights: Vec<f64>, pub converged: bool }
 pub fn erc_weights(cov: &[Vec<f64>]) -> ErcWeights;                // row-major square matrix; Arch 6.8 `erc-v1`
@@ -808,6 +815,10 @@ Every other statement added by revision 1 describes the code as built.
 | D-178 | The rules of the new config sections are checked by `sources::validate` and `agent::validate`, called from `config::validate` after the landed checks, sources first; C22 and C25 each add one call line to `config.rs`; chain `config-agent` is after `config-sources` | A serde hook in the section files (gives `Parse`, sees one table only); one enabling chain that adds both call lines with two empty functions | `decisions.md` "Revision 2", plan defects: `validate` is the only path to `Invalid`, and the cross-table rules (duplicate names, `of`, `agent.enabled`, the universe of `[[stocks]]`) need the whole `Config` |
 | D-179 | `bocpd` domain: `lambda` finite and at least 1, `a` and `b` finite and positive, `tail_mass` in [0, 1), returns finite and non-empty; the tail drop keeps run length 0 and removes mass strictly under `tail_mass`; `map_run_length` takes the smallest run length on a tie; `predictive_vol` is not renormalised over the runs with `nu_r > 1`; `tools.bocpd_lambda` is at least 1 | `lambda` in (0, 1), as "greater than 0" allowed | A hazard above 1 gives a negative growth mass; the choices of the first M23 implementation, reported to revision 2 by the coordinator, are ratified |
 | D-180 | The pinned values of R-830 and R-831 are those of tail mass `1e-4`, so step M23 builds the tail drop; R-832 compares the summary of tail mass `1e-4` with that of tail mass 0 within `1e-2` for `expected_run_length` and within `1e-3` for `p_run_under_5` and `predictive_vol`; M24 is a test-only step | One tolerance of `1e-3` for the three fields (no implementation meets it with R-831: the two values of `expected_run_length` are 10.492558 and 10.493715, 1.157e-3 apart); dropping the field from the comparison | The removed tail holds the longest run lengths, so a removed mass m moves the mean run length by about m times the run length; measured by two implementations |
+| D-181 | `parse` does not check that `model.endpoint` is loopback; the one check is `ModelClient::new` (ST-44) | A second check in `pt-config` through `pt_core::loopback` | R-858 expects `endpoint not allowed` from the client for a parsed config; one enforcement point, the only builder of a model HTTP agent (GR-41); the locked test of C25 has no such case |
+| D-182 | Source rules as tested by C22, with the open points fixed: `Invalid` text `sources[<name>].<key>`; name 1 to 32 characters; `host` refused for `alpaca` and `file`; the missing one of `auth_header`, `secret` is named; the five placeholders in any source, repeated; an unclosed or unknown placeholder names `request`; `request` starts with `/` for `http` and `alpaca` and is not empty for `file`; `rows` is empty or starts with `/`; `of` names another source, earlier or later; `max_requests_per_minute` at least 1 | A bare key in the text (`of` is a substring of other words); per-`for_each` placeholder sets | The locked test of C22 is ratified; the rules it does not reach are step C32 (R-891) |
+| D-183 | `bundles.body` is `BLOB NOT NULL`; the body crosses `pt-store` as bytes | A `TEXT` column with `String` bodies | As built by D50, like `payloads.body`; R-712, R-721 and R-757 compare byte for byte |
+| D-184 | `quintile` and `demean_unit_gross` stay as built by H21: total, no guard; the results for a NaN rank, `n = 0` and non-finite values are those of 6.5 and are pinned by a test-only step | A `Result` or an `Option` return | No caller passes such input (ranks come from `average_ranks`, values are filtered finite); a committed step is not edited (D-173) |
 
 ## 8. Testing
 
@@ -861,7 +872,7 @@ No agent performs these.
 
 ## 11. Open questions
 
-One. It stops chain `agent-tools` (step U21) and every chain after it; it does not affect steps A16, E43, X02, C22 to C27, C31, M23 to M26.
+One. It stops chain `agent-tools` (step U21) and every chain after it; it does not affect steps A16, E43, X02, C22 to C27, C31 to C33, M23 to M26, H40.
 
 Q-R3: How does `pt-agent` read adjusted bars with features without reaching `pt-gate`?
 
