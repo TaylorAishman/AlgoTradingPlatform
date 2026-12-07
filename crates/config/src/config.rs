@@ -8,6 +8,7 @@ use pt_core::cost::CostSpec;
 use pt_core::types::Symbol;
 
 use crate::error::ConfigError;
+use crate::sources::{IngestCfg, SourceCfg, StockCfg};
 
 /// The asset class of a universe instrument.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -305,6 +306,12 @@ pub struct Config {
     pub backtest: BacktestCfg,
     #[serde(default)]
     pub universe: Vec<Instrument>,
+    #[serde(default)]
+    pub ingest: IngestCfg,
+    #[serde(default)]
+    pub sources: Vec<SourceCfg>,
+    #[serde(default)]
+    pub stocks: Vec<StockCfg>,
 }
 
 /// Parse configuration text.
