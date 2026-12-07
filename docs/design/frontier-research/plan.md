@@ -17,8 +17,12 @@ Stage 6 of the design. Builds `requirements.md` (R-670 to R-877) on `main` at `b
 | `Cargo.lock` | The chains that change it are ordered: `skeleton`, `skeleton-model`, `skeleton-store-pit`, `skeleton-sources`, `skeleton-agent`, `skeleton-cli`, `sources-io`, `data-derive`, `agent-blend`, `validate-registry`, `agent-tools`, `validate-agent-eval` |
 | Skeleton chains | `skeleton` is the base every chain is After; the `skeleton-*` chains hold the rest of the walking skeleton, one component each; `skeleton-cli` holds the end-to-end acceptance test (R81) |
 | Module files | W14 writes every `lib.rs` of the new crates with all `pub mod` lines; a later step fills a stub file and never edits those `lib.rs` files |
-| Stubs in landed crates | G44 adds `derive.rs`, `sestm_fit.rs`, `snapshot.rs` to `pt-data`; H20 adds one file per new strategy module to `pt-strategy`; D49 and D50 add `pit.rs` and `agent.rs` to `pt-store` |
-| Schema version | D49 and D50 change the version asserted in `migrate_0005.rs` and `migrate_0006.rs` to 7, then 8 |
+| Stubs in landed crates | G44 adds `derive.rs`, `sestm_fit.rs`, `snapshot.rs` to `pt-data`; H20 adds one file per new strategy module to `pt-strategy`; D61 and D50 add `pit.rs` and `agent.rs` to `pt-store` |
+| Schema version | D61 and D50 change the version asserted in `migrate_0005.rs` and `migrate_0006.rs` to 7, then 8; D62 leaves it at 7 |
+| Migration 0007 | D61 creates `0007_pit.sql` with `payloads`, `fetches`, `records`; D62 adds `documents`, `features`, `universe_snapshots`, `text_models` to the same file, version 7 unchanged; the file lands once, with the chain, so ST-07 holds |
+| Migration 0007 triggers | D61 and D62 each add the no-update and the no-delete trigger of every table they create (GR-34 passes at each commit) |
+| Migration 0007 tests | `migrate_0007.rs` holds the `STRICT` check (file store, memory store) and the append-only check of R-710, R-711 over a table list: three tables in D61, seven in D62; `migrate_0007_upgrade.rs` (D62) holds the v6 file store check and the second-open check of R-710 over all seven tables; both files assert `schema_version() >= 7`, so D50 edits neither |
+| Retired IDs | D49 (over `STEP_MAX` at 465 changed lines), replaced by D61, D62 |
 | Ignored tests | A step whose Reqs hold R-870, R-839 or R-845 adds an `#[ignore]` test; its Proof runs it with `-- --ignored`; tier T3 |
 | CLI tests | The CLI reads the system clock; a test seeds past records through `Store::put_records` and uses a stored calendar of 2024 |
 | Secrets | Tests use the fake key `FAKE-SOURCE-KEY`; no step reads a `*.secrets.toml` or `.env` file |
@@ -97,7 +101,8 @@ Stage 6 of the design. Builds `requirements.md` (R-670 to R-877) on `main` at `b
 | W15 | skeleton | Add the proposal parser to the money-file list | R-873 | `crates/archtest/tests/money_and_orders.rs` | `crates/agent/src/proposal.rs` | - | `cargo test -p pt-archtest --test money_and_orders` |
 | C20 | skeleton-config | Add the config types of the three ingestion sections | R-700 | `crates/config/src/sources.rs` `crates/config/src/config.rs` `crates/config/src/lib.rs` `crates/config/tests/sections_ingest.rs` | `config/paper-trader.example.toml` `crates/config/src/error.rs#Parse` | - | `cargo test -p pt-config --test sections_ingest` |
 | C21 | skeleton-config | Add the config types of the three agent sections | R-699 | `crates/config/src/agent.rs` `crates/config/src/config.rs` `crates/config/src/lib.rs` `crates/config/tests/sections_agent.rs` | `config/paper-trader.example.toml` | - | `cargo test -p pt-config --test sections_agent` |
-| D49 | skeleton-store-schema | Add migration 0007 with the seven point-in-time tables | R-710, R-711 | `crates/store/migrations/0007_pit.sql` `crates/store/src/db.rs` `crates/store/src/lib.rs` `crates/store/src/pit.rs` `crates/store/tests/migrate_0007.rs` `crates/store/tests/migrate_0005.rs` `crates/store/tests/migrate_0006.rs` | `crates/store/migrations/0004_append_only.sql` | `docs/reference/digest/cards/data-storage.md` | `cargo test -p pt-store --test migrate_0007 --test migrate_0005 --test migrate_0006` |
+| D61 | skeleton-store-schema | Add migration 0007 with the payload, fetch, record tables | R-710, R-711 | `crates/store/migrations/0007_pit.sql` `crates/store/src/db.rs` `crates/store/src/lib.rs` `crates/store/src/pit.rs` `crates/store/tests/migrate_0007.rs` `crates/store/tests/migrate_0005.rs` `crates/store/tests/migrate_0006.rs` | `crates/store/migrations/0004_append_only.sql` | `docs/reference/digest/cards/data-storage.md` | `cargo test -p pt-store --test migrate_0007 --test migrate_0005 --test migrate_0006` |
+| D62 | skeleton-store-schema | Add the document, feature, universe snapshot, text model tables to migration 0007 | R-710, R-711 | `crates/store/migrations/0007_pit.sql` `crates/store/tests/migrate_0007.rs` `crates/store/tests/migrate_0007_upgrade.rs` | `crates/store/migrations/0001_market.sql` `crates/store/migrations/0002_trading.sql` `crates/store/migrations/0003_ops.sql` `crates/store/migrations/0004_append_only.sql` `crates/store/migrations/0005_fixes.sql` `crates/store/migrations/0006_order_events.sql` `crates/store/src/db.rs#Store` `crates/store/src/db.rs#schema_version` `crates/store/src/db.rs#execute_raw` | `docs/reference/digest/cards/data-storage.md` | `cargo test -p pt-store --test migrate_0007 --test migrate_0007_upgrade` |
 | D50 | skeleton-store-schema | Add migration 0008 with the three agent tables | R-712 | `crates/store/migrations/0008_agent.sql` `crates/store/src/db.rs` `crates/store/src/lib.rs` `crates/store/src/agent.rs` `crates/store/tests/migrate_0008.rs` `crates/store/tests/migrate_0005.rs` `crates/store/tests/migrate_0006.rs` | `crates/store/migrations/0004_append_only.sql` | `docs/reference/digest/cards/data-storage.md` | `cargo test -p pt-store --test migrate_0008 --test migrate_0005 --test migrate_0006` |
 | D51 | skeleton-store-pit | Add the payload store with the fetch log | R-713, R-714 | `crates/store/src/pit.rs` `crates/store/tests/pit_fetches.rs` | `crates/store/src/db.rs#open_in_memory` `crates/store/src/codec.rs` | `docs/reference/digest/cards/data-storage.md` | `cargo test -p pt-store --test pit_fetches` |
 | D52 | skeleton-store-pit | Add the record repository | R-715, R-716 | `crates/store/src/pit.rs` `crates/store/Cargo.toml` `Cargo.lock` `crates/store/tests/pit_records.rs` | `crates/store/src/codec.rs` `crates/store/src/error.rs#Invalid` | `docs/reference/digest/cards/data-storage.md` `docs/reference/digest/cards/research-llm.md` | `cargo test -p pt-store --test pit_records` |
@@ -256,7 +261,7 @@ Wave | Chains that can run together
 --- | ---
 1 | guardrails (9)
 2 | skeleton (4)
-3 | skeleton-config (2), skeleton-store-schema (2), skeleton-text (1), skeleton-model (3), core-view (2), text-terms (5), stats-changepoint (4), strategy-base (2)
+3 | skeleton-config (2), skeleton-store-schema (3), skeleton-text (1), skeleton-model (3), core-view (2), text-terms (5), stats-changepoint (4), strategy-base (2)
 4 | skeleton-store-pit (2), skeleton-store-agent (3), config-sources (3), config-agent (3), config-hash (3), text-markup (1), text-sestm (3), strategy-trend-a (2), strategy-trend-b (2), strategy-erc (2), strategy-pairs (3), strategy-alphas (3), strategy-features (3)
 5 | skeleton-sources (4), store-features (4), store-allocation (1), strategy-registry (3)
 6 | skeleton-agent (6), data-view (1), validate-leak (1)
@@ -272,7 +277,7 @@ Wave | Chains that can run together
 16 | cli-run (4)
 17 | cli-final (4)
 
-49 chains, 167 steps. Widest wave: 13 chains. Longest chain: 9 steps.
+49 chains, 168 steps. Widest wave: 13 chains. Longest chain: 9 steps.
 
 ## Open questions
 
