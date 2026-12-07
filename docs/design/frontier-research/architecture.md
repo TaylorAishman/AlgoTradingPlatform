@@ -2,6 +2,8 @@
 
 Stage 3 of the design. Extends `docs/design/paper-trader/`, `docs/design/paper-trader-fixes/` and `docs/design/codebase-audit/`. Anything not listed here is unchanged. Code state: `main` at `bb699fa`. Inputs: the digest (S1 to S169, K01 to K1778), `standards.md`, `decisions.md` (Q1 to Q8 and "Assumptions").
 
+Revision 1 (2026-12-06, `decisions.md` "Revision 1"): closes the 44 logged requirement gaps of chains `skeleton`, `skeleton-text`, `skeleton-config`, `skeleton-store-schema`, `skeleton-model`, `core-view`, `text-terms` and one plan defect of steps X02 and S03. Changed: 3 (budget), 6.1 to 6.4, 6.6, 6.7, 6.8 (`clean`, `novelty`), 6.9 (`data_block`), 6.13 and 6.14 (new), D-136, D-167 to D-176 (new), 8.3. Code state of the built chains: branches `chain/frontier-research/<chain>` at 2026-12-06.
+
 ## 1. Scope
 
 A scheduled ingest phase stores filings, fundamentals, macro series, events and headlines with their receive time, and derives sanitised documents and point-in-time features from them. Sixteen strategy tools (two landed, fourteen new) and eight read-only query tools are offered to a local model, whose only output is one validated allocation over owner-allowlisted strategy IDs plus cash, recorded once per session and traded only through the landed decision path. A forward-only evaluation scores the recorded allocations against deterministic baselines.
@@ -80,7 +82,7 @@ Every `conflicts.md` entry whose Items column names an item of 2.1, with the `de
 | Model endpoint on loopback only; every HTTP client has a total timeout; every outbound host is in config | `decisions.md` Q5; ST-29, ST-35, ST-44 |
 | No licensed text, no model weights and no real key in the repository; fixtures synthetic | `decisions.md` Q3, Q5; ST-45, ST-46 |
 | New dependencies: none outside the workspace. `pt-calendar` gains `chrono-tz`, already in the lock file | `Cargo.toml` |
-| Budgets: `T0_BUDGET=120` s, `T1_BUDGET=600` s; step target 150 lines, maximum 400 | `.devteam/config` |
+| Budgets: `T0_BUDGET=180` s, `T1_BUDGET=600` s; step target 150 lines, maximum 400 | `.devteam/config` |
 | Performance: section 8.3 | D-156 |
 
 ## 4. Later phase
@@ -159,6 +161,13 @@ pub fn new_york_date(at: DateTime<Utc>) -> NaiveDate;
 
 `pt-core` does not depend on `pt-calendar`: a caller passes `session_cut(asof)` as `before`. A point with `available_at == before` is not returned.
 
+| Item | Fixed by revision 1 |
+| --- | --- |
+| `FeatureName` | Derives `Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash` |
+| `AdjBar`, `FeaturePoint` | Derive `Debug, Clone, PartialEq`; the numeric fields stay `f64` (D-174) |
+| `session_cut` | A date whose 16:00 New York time cannot be represented returns `None`; no input panics |
+| `counting_session`, `decision_session` | A session whose `session_cut` is `None` is skipped: it is never returned |
+
 ### 6.2 `pt-config`
 
 New keys. Every section is optional; `deny_unknown_fields` stays on every table.
@@ -189,9 +198,9 @@ New keys. Every section is optional; `deny_unknown_fields` stays on every table.
 | `model.endpoint` | string | `""` | Required when `agent.enabled`; refused unless loopback |
 | `model.path` | string | `"/v1/chat/completions"` | Starts with `/` |
 | `model.name`, `model.weights_sha256` | string | `""` | Required when `agent.enabled`; the hash is 64 hex characters |
-| `model.training_cutoff` | date | none | Required when `agent.enabled` |
+| `model.training_cutoff` | string `"YYYY-MM-DD"` | none | Required when `agent.enabled`; an unquoted TOML date or a text that is not a calendar date is `ConfigError::Parse` (D-169) |
 | `model.temperature` | decimal | `0` | 0 to 2 |
-| `model.seeds` | list of integers | `[1, 2, 3]` | 1 to 8 distinct values; the first is the primary seed |
+| `model.seeds` | list of integers | `[1, 2, 3]` | 1 to 8 distinct values, each from 0 to 9223372036854775807; the first is the primary seed (D-169) |
 | `model.max_tokens` | integer | `1024` | 1 to 8192 |
 | `model.timeout_secs` | integer | `120` | 1 to 600 |
 | `agent.enabled` | bool | `false` | |
@@ -220,6 +229,18 @@ New keys. Every section is optional; `deny_unknown_fields` stays on every table.
 // crates/config/src/secrets.rs
 pub fn load_source_secrets(env: &BTreeMap<String, String>) -> Result<BTreeMap<String, Secret>, ConfigError>;   // table [sources] of PT_SECRETS_FILE; absent file or table gives an empty map
 ```
+
+Rust form of the new keys (D-169):
+
+| Item | Rust |
+| --- | --- |
+| Structs | `pt_config::sources::{IngestCfg, SourceCfg, StockCfg}`, `pt_config::agent::{ModelCfg, AgentCfg, ToolsCfg}`; every field is `pub` and named as its TOML key (`cfg.agent.max_tool_calls`, `cfg.model.seeds`, `cfg.sources[0].for_each`); derive `Debug, Clone, PartialEq, Eq` |
+| Enums of `pt_config::sources` | `Transport { Http, Alpaca, File }`, `ForEach { Once, Symbol, Stock, Series, Record }`, `Format { JsonRows, JsonColumns, Csv, Document }`, `RecordKind { Observation, Filing, Fundamental, Headline, Event, Document }`; `serde(rename_all = "snake_case")`; derive `Debug, Clone, Copy, PartialEq, Eq`; `ForEach` also derives `Default` (`Once`) |
+| Integer keys | `u64`: `ingest.max_body_bytes`, `agent.max_bundle_bytes`, `tools.doc_max_chars`, each element of `model.seeds`. `u32`: every other integer key, `stocks[].sic` included |
+| Decimal keys | `rust_decimal::Decimal`; the default `model.temperature` prints `0` |
+| `model.training_cutoff` | `Option<NaiveDate>` |
+| String lists, `sources[].fields` | `Vec<String>`, `BTreeMap<String, String>` |
+| Narrowing | A caller that needs `usize` or `i64` converts with `try_from`; a failure is the caller's `Invalid` variant. `model.seeds` to `i64` cannot fail after `parse` (R-704) |
 
 `config_hash`: the canonical text gains one line per new key whose value differs from its default, after the landed lines, in the order of the table above; `sources[]` and `stocks[]` contribute lines in file order only when the list is non-empty (D-137).
 
@@ -278,12 +299,34 @@ impl Store {
 }
 ```
 
+Constraints (D-171). Migration 0007 is as built by D61 and D62; migration 0008 follows the same rules.
+
+| Kind | Migration 0007 | Migration 0008 |
+| --- | --- | --- |
+| Foreign key | `documents.record_id` to `records(id)`; `documents.duplicate_of` to `documents(id)`. No other: `records.payload_sha256` and `fetches.sha256` carry none | None |
+| `CHECK` on a 0 or 1 column | `records.backfilled`, `documents.truncated`, `universe_snapshots.tradable`: `IN (0, 1)`; `documents.stale`: `INTEGER`, NULL or `IN (0, 1)` | none (no such column) |
+| `CHECK` on a count | `fetches.status >= 0`, `text_models.n_articles >= 0` | `model_calls.turn >= 0`, `model_calls.prompt_tokens >= 0`, `model_calls.completion_tokens >= 0`, `model_calls.latency_ms >= 0` |
+| `CHECK` on a listed text value | `universe_snapshots.kind IN ('etf', 'stock')`. `records.kind` carries none | `model_calls.status IN ('ok', 'http_error', 'timeout', 'malformed')`; `proposals.status IN ('valid', 'invalid', 'error')` |
+| NULL | Only the columns marked NULL in the table above; every other column is `NOT NULL` | The same |
+| Trigger | `<table>_no_update` and `<table>_no_delete`, each `SELECT RAISE(ABORT, '<table> is append-only')`; the text `<table> is append-only` is part of `StoreError::to_string()` of the refused call | The same |
+
+`Store::execute_raw` runs one statement that returns no row and gives the count of changed rows; a statement that returns a row is an error. A test reads a row with its own `rusqlite` connection or through a repository function.
+
+```rust
+// crates/store/src/pit.rs, declared by the step that adds NewRecord (D-170)
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RecordKind { Observation, Filing, Fundamental, Headline, Event, Document }
+impl RecordKind { pub fn as_str(self) -> &'static str;   pub fn parse(text: &str) -> Option<RecordKind>; }   // "observation", "filing", "fundamental", "headline", "event", "document"
+```
+
+`RecordKind` in `NewRecord`, `RecordRow`, `RecordQuery` and in `pt_agent::toolspec::ToolCall::Records` is `pt_store::pit::RecordKind`. `pt-store` does not depend on `pt-config`; `pt_sources::extract` maps `pt_config::sources::RecordKind` to it, variant by variant, in a private function.
+
 `available_at = max(published_at, received_at)`; a NULL `published_at` gives `received_at`. `backfilled = 1` when `published_at` is before the `started_at` of the source's first row in `fetches` (D-134). `content_sha256` is the SHA-256 of the canonical JSON of `fields`. `records.kind` text is the lower-case `RecordKind` name.
 
 ### 6.4 `pt-sources`, `pt-text`, `pt-data`
 
 ```rust
-// crates/sources/src/error.rs, written whole by step W14:
+// crates/sources/src/error.rs, written whole by step W14 (variants and message texts: section 6.13):
 // SourcesError { Template(String), Shape(String), TooLarge, Secret(String), Host(String), Path(String), UnknownSource(String), Status(u16), Transport(String), Store(String) }
 // crates/text/src/error.rs, written whole by step W14: TextError { TooFewArticles, Singular, NonFinite }
 // crates/sources/src/template.rs (pure)
@@ -310,8 +353,10 @@ pub struct SourceReport { pub name: String, pub fetched: u32, pub not_due: u32, 
 pub fn tick(store: &Store, cfg: &Config, transports: &Transports, clock: &dyn Clock) -> Result<Vec<SourceReport>>;
 pub fn probe(cfg: &Config, transports: &Transports, source: &str, clock: &dyn Clock) -> Result<String>;   // the `shape` of the source's first request; stores nothing
 
-// crates/text (pure)
-pub const SANITIZER_VERSION: u32 = 1;
+// crates/text (pure). No item is re-exported from the crate root: the path is pt_text::<module>::<item>,
+// modules normalize, markup, tokens, tf, novelty, sestm, error.
+pub const SANITIZER_VERSION: u32 = 1;                                     // normalize.rs (step T11); stays 1 in revision 1 (D-167)
+#[derive(Debug, Clone, PartialEq, Eq)] pub struct Cleaned { pub text: String, pub truncated: bool }   // normalize.rs
 pub fn clean(raw: &[u8], max_chars: usize) -> Cleaned;                    // normalize.rs; Cleaned { text: String, truncated: bool }
 pub fn strip_markup(html: &str) -> String;                                // markup.rs
 pub fn words(text: &str) -> Vec<String>;                                  // tokens.rs
@@ -319,7 +364,7 @@ pub fn content_words(text: &str) -> Vec<String>;                          // tok
 pub type TermCounts = BTreeMap<String, u32>;
 pub fn term_counts(words: &[String]) -> TermCounts;                       // tf.rs
 pub fn cosine(a: &TermCounts, b: &TermCounts) -> Option<f64>;             // tf.rs; None when either is empty
-pub fn novelty(doc: &TermCounts, prior: &[TermCounts]) -> f64;            // novelty.rs
+pub fn novelty(doc: &TermCounts, prior: &[TermCounts]) -> f64;            // novelty.rs; a pair whose cosine is None is skipped
 pub struct SestmParams { pub words_per_side: usize, pub kappa_quantile: f64, pub lambda: f64 }
 pub struct SestmModel { pub words: Vec<String>, pub o_plus: Vec<f64>, pub o_minus: Vec<f64> }
 pub fn sestm_fit(articles: &[(TermCounts, f64)], p: &SestmParams) -> Result<SestmModel>;   // sestm.rs
@@ -424,7 +469,9 @@ pub fn propose(store: &Store, cfg: &Config, model: &ModelClient, allowlist: &[St
 pub fn verify_bundles(store: &Store, cfg: &Config) -> Result<Vec<String>>;    // rebuilds each bundle of the current agent ID from its stored `session`, `created_at` and the `allocatable` flags of its body; returns the hashes that differ
 ```
 
-`ToolError` and `ProposalError` are type aliases of the one enum of `crates/agent/src/error.rs` (ST-18), written whole by step W14: `AgentError { Tool(String), Proposal(String), Model(String), Store(String), Strategy(String), Invalid(String) }`. A refused tool call is `Tool(<reason>)`; a refused proposal is `Proposal(<reason of 6.9>)`.
+`ToolError` and `ProposalError` are type aliases of the one enum of `crates/agent/src/error.rs` (ST-18), written whole by step W14: `AgentError { Tool(String), Proposal(String), Model(String), Store(String), Strategy(String), Invalid(String) }`. A refused tool call is `Tool(<reason>)`; a refused proposal is `Proposal(<reason of 6.9>)`. The two aliases are `pub type ToolError = AgentError;` and `pub type ProposalError = AgentError;` in `crates/agent/src/error.rs`. Message texts: section 6.13.
+
+`agent_id` canonical text: the temperature is written as `temperature.normalize().to_string()`, so `0.7` and `0.70` give one ID. `AgentSpec.seeds` holds `model.seeds` converted with `i64::try_from`.
 
 Tools (the `name` of 6.7), arguments and limits:
 
@@ -472,6 +519,21 @@ impl MockModel { pub fn start() -> MockModel; pub fn url(&self) -> String; pub f
 // With an empty script the mock answers 200 with content `{"allocation":{},"cash":"1"}`.
 ```
 
+Fixed by revision 1 (D-168, D-172):
+
+| Item | Rule |
+| --- | --- |
+| Derives | `Role { System, User, Assistant, Tool }`: `Debug, Clone, Copy, PartialEq, Eq`. `Message`, `ToolCallWire`, `ChatReply`: `Debug, Clone, PartialEq, Eq`. `ChatRequest`: `Debug, Clone, Copy`. Every field of the five types is `pub` |
+| `Result` | `Result<T, ModelError>`: `parse_reply(body: &str) -> Result<(Message, u32, u32), ModelError>` (message, prompt tokens, completion tokens) |
+| `request_json` text | One line, no insignificant white space; the keys of every object in byte order (`serde_json` default map); `temperature` is a JSON number written from `temperature.normalize()` (`0` gives `0`, `0.70` gives `0.7`); `content` is always written, `null` when `None`; `tool_calls` is written only when non-empty; `tool_call_id` only when `Some`. No hash is taken over this text |
+| `parse_reply`, message | `role` must be the string `assistant`; a missing `role`, a non-string `role` or any other role (`system`, `user`, `tool`, unknown) is `Malformed`. `content` absent or `null` gives `None`; a string gives `Some`; any other type is `Malformed`. `tool_call_id` of the returned message is `None` |
+| `parse_reply`, tool calls | `tool_calls` absent or `null` gives no tool call; an array gives its calls in order; any other type is `Malformed`. A call needs string `id`, string `function.name` and string `function.arguments`; a missing or non-string one is `Malformed`. `type` is not read |
+| `parse_reply`, token counts | `usage` absent or `null` gives 0 and 0. Inside `usage` a count that is absent or `null` gives 0; a count that is not a non-negative integer (a string, a fraction, a negative number) or exceeds `u32::MAX` is `Malformed` |
+| `ModelClient` URL | `endpoint` followed by `path`, joined as text; nothing is added or removed |
+| `ModelClient::chat` outcomes | Status 200 with a body `parse_reply` accepts: `Ok`. Any other status: `Http { status }`. Status 200 with a refused body: `Malformed`. A timeout reported by the HTTP agent: `Timeout`. Every other failure of the HTTP agent: `Transport(<text>)` |
+| `ChatReply.latency_ms` | Wall time of the whole request, from before it is sent until the body is read, in whole milliseconds, measured with `std::time::Instant` |
+| `MockModel` | Answers a `POST` on any path. Answers any other method with 405 and an empty body. Records the body of every request, a refused one included. The default reply is `{"choices":[{"message":{"role":"assistant","content":"{\"allocation\":{},\"cash\":\"1\"}"}}],"usage":{"prompt_tokens":0,"completion_tokens":0}}`. Every reply has `content-type: application/json` |
+
 ### 6.8 Specifications transcribed from the digest
 
 Symbols: `c(d)` adjusted close on session `d`; `a` the signal date `asof`; `e_k = month_end_back(a, k)`; `feature(i, name, a)` is `view.feature(i, name, session_cut(a))`; a missing input makes the symbol ineligible with the stated reason.
@@ -497,7 +559,8 @@ Symbols: `c(d)` adjusted close on session `d`; `a` the signal date `asof`; `e_k 
 | Filing sanitiser | `strip_markup`: remove every `<table>` element whose share of digits among non-space characters exceeds 0.15, then every tag, `<script>` and `<style>` content, then decode `&amp; &lt; &gt; &quot; &#39; &nbsp;`; then `clean` with `tools.doc_max_chars` | S165-R34, S165-C013, S165-I03 |
 | Feature `sim_cosine` | Per `document` record of a filing with `form` `10-K` or `10-Q`: `D_1` = `term_counts(words(text))`; `D_2` = the same for the same stock's filing of the same form whose `period_end` lies 350 to 380 days earlier, the one with the greatest `available_at` before this filing's; `value = cosine(D_1, D_2)`; no `D_2` gives no row; `period` = the filing's `external_id` | S165-F01, S165-F02, S165-X03 |
 | Headline sanitiser | `clean` with `agent.max_text_chars * 10`; exact duplicate: the same `text_sha256` and entity as an earlier document, stored with `duplicate_of`; `stale = 1` when `novelty < 0.75`, where `prior` = the entity's non-duplicate headline documents whose counting session is one of the five sessions before this one's | S167-F13, S167-C033 |
-| `novelty` | `1 - max_j cosine(doc, prior_j)` on `term_counts(content_words(text))`; 1 when `prior` is empty | S167-F13 |
+| `novelty` | `1 - max_j cosine(doc, prior_j)` on `term_counts(content_words(text))`; 1 when `prior` is empty; a `prior_j` with no cosine (either side empty) is skipped, so an empty `doc` gives 1 and a `prior` of empty documents gives 1 | S167-F13 |
+| `clean` | (1) Decode with `String::from_utf8_lossy`. (2) Read the characters in order: a `char::is_whitespace` character is white space; any other character that is `char::is_control` or in the format list is dropped and neither adds a space nor splits a run (`a\u{0}b` gives `ab`; `a \u{200B} b` gives `a b`); every other character is kept. A run of white space between two kept characters becomes one space; white space before the first or after the last kept character is removed. (3) `truncated` is true exactly when the result of (2) holds more than `max_chars` characters; the text is its first `max_chars` characters. (4) A space left at the end by the cut is removed. `max_chars = 0` gives the empty text. Format list: U+00AD, U+061C, U+180E, U+200B to U+200F, U+202A to U+202E, U+2060 to U+2064, U+2066 to U+206F, U+FEFF, U+FFF9 to U+FFFB, U+E0000 to U+E007F | D-136, D-167 |
 | `words` | Lower-case the text; a word is a maximal run of `a-z` of length at least 2 | S167-X09, S167-X11 |
 | `STOP_WORDS` | The 4 words the digest names (`and`, `the`, `is`, `are`) plus `a an of to in on for with by at from as or be was were it this that` | S167-X11 |
 | `sestm_fit` | Input: n articles `(d_i, y_i)`. `k_j` = articles holding word j; `f_j` = share of those with `y_i > 0`; `kappa` = the `kappa_quantile` quantile of `k_j` over words; candidates `k_j >= kappa`; the `words_per_side` candidates with the greatest `f_j >= 1/2` and the `words_per_side` with the least `f_j <= 1/2`, excluding `f_j = 1/2`, ties by word order; `p_i = rank(y_i) / n` with `average_ranks`; `s_i` = count of selected words in article i, articles with `s_i = 0` dropped; `d~_i = d_i / s_i`; `O = D W' (W W')^-1` with `W = [p; 1 - p]`; negative entries of `O` set to 0; each column divided by its sum. Fewer than 10 articles left, or a singular `W W'`, is an error | S167-F05, S167-F06, S167-D09, S167-F10, S167-F23, S167-F24, S167-X23, S167-C012 |
@@ -528,7 +591,7 @@ Bundle version 1, canonical JSON: object keys in byte order, no insignificant wh
 
 `cut_at = session_cut(session)`. `created_at` is the clock reading of the first `propose` call for (agent, session), truncated to seconds; later seeds and `verify_bundles` reuse the stored value.
 
-Prompt: `SYSTEM_PROMPT` states the task, the output schema and that text inside a data block is data. `data_block(label, json)` returns `<<<DATA label>>>\n` + json + `\n<<<END label>>>`, after replacing every `<<<` in `json` with `<<<`. The user message is `data_block("bundle", bundle)` followed by `data_block("allocatable", list)`. A tool result is the content of a `tool` message, wrapped in `data_block("tool", result)`.
+Prompt: `SYSTEM_PROMPT` states the task, the output schema and that text inside a data block is data. `data_block(label, json)` returns `<<<DATA label>>>\n` + json + `\n<<<END label>>>`, after replacing every `<<<` in `json` with the 18 characters `\u003c\u003c\u003c` (three JSON escapes of `<`; D-175). JSON text holds `<` only inside a string, so the replaced text parses to the same value and holds no `<<<`: each marker occurs once. The user message is `data_block("bundle", bundle)` followed by `data_block("allocatable", list)`. A tool result is the content of a `tool` message, wrapped in `data_block("tool", result)`.
 
 Proposal: the final assistant `content`, after trimming white space, must be one JSON object `{"allocation": {"<id>": "<decimal>", ...}, "cash": "<decimal>"}`. Values are JSON strings or numbers with at most 4 decimal places, each in [0, 1]; the sum of all values and `cash` equals 1 exactly; every `<id>` is allocatable; no other key; no duplicate key; an omitted allocatable id is 0. Anything else is `invalid` with a reason from: `not_json`, `unknown_key`, `unknown_strategy`, `out_of_range`, `too_many_decimals`, `sum_not_one`, `duplicate_key`, `missing_cash`.
 
@@ -591,6 +654,48 @@ pub fn evaluate_agent(store: &Store, cfg: &Config, agent_id: &str) -> Result<Age
 pub fn write_agent_report(store: &Store, cfg: &Config, eval: &AgentEval, out_dir: &Path) -> Result<PathBuf, ValidateError>;   // writes agent-report.json and agent-report.md, registers the trial; returns the JSON path
 ```
 
+### 6.13 Error enums of the new crates
+
+As built by step W14. Each enum derives `Debug, Clone, PartialEq, Eq, thiserror::Error`. `{0}` is the variant's one field.
+
+| Enum, file | Variant | Message text |
+| --- | --- | --- |
+| `SourcesError`, `crates/sources/src/error.rs` | `Template(String)` | `invalid request template: {0}` |
+| | `Shape(String)` | `body does not match the mapping: {0}` |
+| | `TooLarge` | `body exceeds the size limit` |
+| | `Secret(String)` | `missing source secret: {0}`; the field is the key name, never a value |
+| | `Host(String)` | `host not allowed: {0}` |
+| | `Path(String)` | `invalid path: {0}` |
+| | `UnknownSource(String)` | `unknown source: {0}` |
+| | `Status(u16)` | `unexpected HTTP status {0}` |
+| | `Transport(String)` | `transport error: {0}` |
+| | `Store(String)` | `store error: {0}` |
+| `TextError`, `crates/text/src/error.rs` | `TooFewArticles` | `too few articles` |
+| | `Singular` | `singular system` |
+| | `NonFinite` | `non-finite value` |
+| `AgentError`, `crates/agent/src/error.rs` | `Tool(String)` | `tool call refused: {0}` |
+| | `Proposal(String)` | `proposal refused: {0}` |
+| | `Model(String)` | `model error: {0}` |
+| | `Store(String)` | `store error: {0}` |
+| | `Strategy(String)` | `strategy error: {0}` |
+| | `Invalid(String)` | `invalid input: {0}` |
+| `ModelError`, `crates/model/src/error.rs` | `EndpointNotAllowed(String)` | `model endpoint not allowed: {0}` |
+| | `Timeout` | `model request timed out` |
+| | `Http { status: u16 }` | `model returned HTTP status {status}` |
+| | `Malformed(String)` | `malformed model reply: {0}` |
+| | `Transport(String)` | `transport error: {0}` |
+
+### 6.14 Revision 1: behaviour that changes against the built chains
+
+Every other statement added by revision 1 describes the code as built.
+
+| Interface | As built | After revision 1 | Requirement |
+| --- | --- | --- | --- |
+| `pt_text::normalize::clean` | A character of the format list of 6.8 is kept | It is dropped | R-879 |
+| `pt_text::normalize::SANITIZER_VERSION` | Absent | `1` | R-878 |
+| `pt_model::wire::parse_reply` | A reply message with role `system`, `user` or `tool` is accepted | `Malformed` | R-882 |
+| `crates/archtest/tests/http_timeouts.rs`, test `every_agent_builder_sets_a_total_timeout` | The files holding an agent builder are exactly `crates/alpaca/src/http.rs`, `crates/ops/src/alert.rs` | Also `crates/model/src/client.rs` (from X02) and `crates/sources/src/transport.rs` (from S03) | R-887 |
+
 ## 7. Decisions
 
 | ID | Decision | Alternative rejected | Reason |
@@ -609,7 +714,7 @@ pub fn write_agent_report(store: &Store, cfg: &Config, eval: &AgentEval, out_dir
 | D-133 | Bars keep the landed rule (date on or before the signal date, version fetched at or before the read instant); records, documents and features use the strict cut | The strict cut for bars | S155-X08 and the landed decision path; a bar of session t is fetched after 16:00 |
 | D-134 | `backfilled` = published before the source's first fetch started | A flag set by the owner | Computable at insert; `decisions.md` Q4 |
 | D-135 | Text and fundamentals reach strategies only as rows of `features`, read through `HistoryView::feature` | Strategies reading the store | S1-X08; strategies stay pure; replay reads the same rows |
-| D-136 | Sanitising: lossy UTF-8 decoding, control characters removed, white space collapsed, markup removed, length cap. No Unicode normal form, no stemming, no lemmatising, no proper-noun removal | A stemmer crate and word lists | S167-X09 to S167-X11 name tools outside the digest and the workspace; Q8 rule 6: recorded divergence, one trial |
+| D-136 | Sanitising: lossy UTF-8 decoding, control characters and the invisible format characters of D-167 removed, white space collapsed, markup removed, length cap. No Unicode normal form, no stemming, no lemmatising, no proper-noun removal | A stemmer crate and word lists | S167-X09 to S167-X11 name tools outside the digest and the workspace; Q8 rule 6: recorded divergence, one trial |
 | D-137 | A new config key enters the canonical hash text only when off its default | Always | Section 3: a landed config keeps its hash |
 | D-138 | Stock metadata is the table `[[stocks]]` | New fields on `[[universe]]` entries | `Instrument` is a landed boundary type (standards precedence row 1) |
 | D-139 | `universe_snapshots` is written once per session from the first ingest day; a backtest of a `Stock` tool is recorded under the family `<id>+survivorship-biased` and prints `survivorship_biased` | A historical constituent list | `decisions.md` Q4a; S1-R30, S154-X12, S155-X09, S144-X06 |
@@ -640,6 +745,16 @@ pub fn write_agent_report(store: &Store, cfg: &Config, eval: &AgentEval, out_dir
 | D-164 | Source keys live in table `[sources]` of the secrets file | Environment variables per source | One secrets file; S1-X15 |
 | D-165 | `HttpTransport` holds one `RateLimiter` per source, the landed `pt_alpaca::limiter` type | A new limiter | Two callers of one tested type |
 | D-166 | Agent sign-off criteria are fidelity and leakage controls: sessions scored, bundle mismatches, invalid fraction | Return thresholds | `decisions.md` "Assumptions" |
+| D-167 | `clean` drops a fixed list of invisible format characters (6.8) as it drops control characters; no dependency is added; `SANITIZER_VERSION` stays 1 | Keeping them; a Unicode-property crate for all of category Cf | `decisions.md` Q-R1 (owner); source is research (Unicode general category Cf), not the digest; no document row is stored yet |
+| D-168 | `parse_reply` fails closed: the role must be `assistant`; a wrong type of `content`, `tool_calls`, a tool-call field or a token count is `Malformed`; only an absent or `null` optional item takes its default | Coercing or skipping a wrong-typed item | `decisions.md` "Revision 1"; the reply is untrusted input (S9-D108) |
+| D-169 | Config types as built by C20 and C21: field names equal TOML keys; `u64` for the four byte, character and seed keys, `u32` otherwise; decimals are `Decimal`; `model.training_cutoff` is a quoted date string; a seed above `i64::MAX` is `Invalid` | A TOML date value; `i64` seeds in the config | `decisions.md` "Revision 1"; the wire and the store hold the seed as `i64` |
+| D-170 | `pt-store` declares its own `pit::RecordKind`; `pt-sources` maps the config enum to it | A `pt-store` to `pt-config` dependency | `pt-store` has no `pt-config` edge; the store text of a kind is owned by the crate that writes it |
+| D-171 | Constraints of migrations 0007 and 0008 are the table of 6.3: two foreign keys in `documents`, none on a payload hash, none in 0008; `CHECK` on 0 or 1 columns, counts and listed text values | A foreign key on every hash column | `decisions.md` "Revision 1"; 0007 is built (ST-07); a fetch row may name a hash stored by an earlier fetch |
+| D-172 | `request_json` writes keys in byte order and the temperature from its normalised decimal text; no hash is taken over the request text; `ModelClient` joins `endpoint` and `path` as text, maps a timeout of the HTTP agent to `Timeout` and every other agent failure to `Transport`, and measures `latency_ms` around the whole request; `MockModel` answers a `POST` on any path and records every request | A key order of its own; a per-phase latency | `decisions.md` "Revision 1"; X02 report |
+| D-173 | A behaviour ratified by revision 1 that no committed test asserts gets a requirement row and a test-only step in a new chain; a behaviour fixed by the compiler (names, derives, integer widths) gets an interface statement only | Editing a reviewed chain; leaving the behaviour unpinned | `decisions.md` "Revision 1": reviewed chains and committed steps are not edited |
+| D-174 | `AdjBar` and `FeaturePoint` keep `f64` fields | `Decimal` fields | Statistics inputs only: no order price and no cash amount is read from them (`standards.md` precedence row 15) |
+| D-175 | `data_block` writes each `<<<` of its JSON as three `\u003c` escapes | Rejecting such data; a second delimiter | The earlier text of 6.9 replaced `<<<` with itself; S9-D108, ST-39 |
+| D-176 | The step that adds an HTTP agent builder adds its file to the holder list asserted by `http_timeouts.rs` (X02, S03); the list is edited in chain order, `skeleton-model` before `skeleton-sources` | A prefix match in the scan | GR-16 asserts the exact list; X02 stopped on it |
 
 ## 8. Testing
 
@@ -668,7 +783,7 @@ pub fn write_agent_report(store: &Store, cfg: &Config, eval: &AgentEval, out_dir
 | `tick` with every request not due, 20 sources | Under 1 s |
 | `bundle::build` from 500 records, 40 symbols | Under 1 s |
 | `bocpd` on 2,520 returns | Under 1 s |
-| `term_counts` on 1,000,000 tokens | Under 2 s |
+| `term_counts` on 1,000,000 tokens (1,000 distinct words, each 1,000 times) | Under 2 s |
 | `ModelClient::chat` against a stalled server with a 2 s timeout | Returns `Timeout` in under 4 s |
 
 ## 9. Owner steps
