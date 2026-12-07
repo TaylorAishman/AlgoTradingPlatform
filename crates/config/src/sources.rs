@@ -1,8 +1,11 @@
 //! The ingestion sections: `[ingest]`, `[[sources]]` and `[[stocks]]`.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Deserialize;
+
+use crate::config::Config;
+use crate::error::ConfigError;
 
 /// Settings shared by every source fetch.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -122,4 +125,88 @@ pub struct StockCfg {
     pub symbol: String,
     pub cik: String,
     pub sic: u32,
+}
+
+/// The placeholders a `request` may hold.
+const PLACEHOLDERS: [&str; 5] = ["symbol", "cik", "series", "from", "to"];
+
+/// The fields every format except `document` must map.
+const REQUIRED_FIELDS: [&str; 2] = ["external_id", "published_at"];
+
+/// Checks the `[[sources]]` entries in file order; the first broken rule is
+/// returned as `Invalid` naming `sources[<name>].<key>` (D-182).
+pub(crate) fn validate(cfg: &Config) -> Result<(), ConfigError> {
+    let names: BTreeSet<&str> = cfg.sources.iter().map(|s| s.name.as_str()).collect();
+    let mut seen = BTreeSet::new();
+    for src in &cfg.sources {
+        let name = src.name.as_str();
+        let invalid = |key: &str, rule: &str| {
+            Err(ConfigError::Invalid(format!(
+                "sources[{name}].{key} {rule}"
+            )))
+        };
+        let name_chars_ok = name
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_');
+        if name.is_empty() || name.chars().count() > 32 || !name_chars_ok {
+            return invalid("name", "must be 1 to 32 characters of a-z, 0-9 and _");
+        }
+        if !seen.insert(name) {
+            return invalid("name", "repeats the name of an earlier source");
+        }
+        if src.transport == Transport::Http {
+            let host_ok = src
+                .host
+                .strip_prefix("https://")
+                .is_some_and(|h| !h.is_empty() && !h.contains(['/', '?', '#']));
+            if !host_ok {
+                return invalid("host", "must be https:// followed by a host and no path");
+            }
+        } else if !src.host.is_empty() {
+            return invalid("host", "must be empty unless transport is \"http\"");
+        }
+        let mut rest = src.request.as_str();
+        while let Some((_, after)) = rest.split_once('{') {
+            let Some((placeholder, tail)) = after.split_once('}') else {
+                return invalid("request", "holds a { that is not closed");
+            };
+            if !PLACEHOLDERS.contains(&placeholder) {
+                return invalid(
+                    "request",
+                    "holds an unknown placeholder; known: {symbol}, {cik}, {series}, {from}, {to}",
+                );
+            }
+            rest = tail;
+        }
+        if src.for_each == ForEach::Series && src.series.is_empty() {
+            return invalid("series", "must not be empty when for_each is \"series\"");
+        }
+        if src.for_each == ForEach::Record && !names.contains(src.of.as_str()) {
+            return invalid(
+                "of",
+                "must name a source of the file when for_each is \"record\"",
+            );
+        }
+        if src.format != Format::Document {
+            if let Some(field) = REQUIRED_FIELDS
+                .iter()
+                .find(|f| !src.fields.contains_key(**f))
+            {
+                return invalid(&format!("fields.{field}"), "is required");
+            }
+        }
+        if src.record_kind == RecordKind::Document && src.format != Format::Document {
+            return invalid(
+                "record_kind",
+                "may be \"document\" only with format \"document\"",
+            );
+        }
+        if src.min_interval_minutes < 15 {
+            return invalid("min_interval_minutes", "must be at least 15");
+        }
+        if !src.auth_header.is_empty() && src.secret.is_empty() {
+            return invalid("secret", "is required when auth_header is set");
+        }
+    }
+    Ok(())
 }

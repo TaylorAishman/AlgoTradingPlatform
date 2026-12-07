@@ -481,5 +481,6 @@ fn validate(cfg: &Config) -> Result<(), ConfigError> {
             )));
         }
     }
+    crate::sources::validate(cfg)?;
     Ok(())
 }
