@@ -4,6 +4,8 @@ Stage 5 of the design. Built from `standards.md`, `requirements.md` and `CLAUDE.
 
 Revision 1 (2026-12-06): GR-16 gains its holder-list edits (R-887); GR-52 is new (R-682); `T0_BUDGET` is 180 s. No tier and no other row changes.
 
+Revision 2 (2026-12-06): GR-53 is new (R-889). GR-41 and GR-48 keep their mechanisms: the scan of GR-41 reads the text `is_loopback(`, which the call of `pt_core::loopback::is_loopback` in `crates/model/src/client.rs` holds; GR-48 passes with `pt-model` on `pt-core` (D-177). `crates/core/src/loopback.rs` is covered by the carried-over purity scan (directory `core/src/`). GR-48 refuses step U21 as planned: architecture section 11, Q-R3. No tier changes.
+
 ## 1. Tiers
 
 | Tier | Trigger | Command | Budget |
@@ -51,6 +53,7 @@ GR-01 to GR-33 of `docs/design/codebase-audit/guardrails.md` stay as written. Ea
 | GR-50 | `CLAUDE.md` "use fake keys": no source key reaches an output, an error text or a `Debug` text | T0 | Tests of R-708, R-777 and R-874 with `FAKE-SOURCE-KEY` | no |
 | GR-51 | ST-36, ST-41, ST-42, ST-43 (`review` enforcement) | - | No row: `REVIEW.md` rules, read by the reviewer | - |
 | GR-52 | ST-18, R-682 (revision 1): the error enums of the four new crates hold exactly the variants and message texts of architecture 6.13, and the two aliases of `AgentError` exist | T1 | `crates/archtest/tests/error_enums.rs` | no |
+| GR-53 | ST-44, R-889 (revision 2): `crates/alpaca/src/endpoints.rs` re-exports `pt_core::loopback::is_loopback` and holds no definition of it | T0 | `crates/alpaca/tests/is_loopback_source.rs` | no |
 
 ## 4. Chain `guardrails`
 
@@ -80,5 +83,6 @@ Their mechanism needs code of this design.
 | GR-50 | C29, S03, R85 | The tests exercise the code they guard |
 | GR-16 (list edit) | X02 (chain `skeleton-model`), then S03 (chain `skeleton-sources`) | The asserted list changes in the commit that adds the builder; `skeleton-sources` is ordered after `skeleton-model` through `skeleton-store-pit`, so the two edits do not meet in a merge |
 | GR-52 | W16 (chain `error-enums`) | The scan reads four files that W14 creates; the `guardrails` chain has landed and gains no step |
+| GR-53 | E43 (chain `skeleton-model`) | The test reads the file that E43 changes; the `guardrails` chain has landed and gains no step |
 
 No change to `.devteam/config` or `.github/workflows/`: the scheduled workflow already runs every `#[ignore]` test, and the `audit` and `mutants` jobs already read `deny.toml` and `.cargo/mutants.toml`.
