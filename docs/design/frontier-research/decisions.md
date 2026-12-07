@@ -153,3 +153,14 @@ Answer (owner): **Move `is_loopback` to pt-core.** pt-core does not reach pt-gat
 
 - `parse` in `crates/config/src/config.rs` returns `ConfigError::Invalid` only through the private `validate(cfg)`, which calls nothing in `sources.rs` or `agent.rs`. A serde hook in those files yields `Parse`, not `Invalid`, and cross-table rules (duplicate names, `of`, `agent.enabled`) need the whole `Config`. C22 and C25 list `config.rs#validate` under Uses only. Fix: each chain's first validation step (C22, C25) gains `crates/config/src/config.rs` in Files and adds one call line (`crate::sources::validate(cfg)?;`, `crate::agent::validate(cfg)?;`) to `validate`; later steps (C23, C24, C26, C27) add checks inside their own files only. Both chains edit adjacent lines of one function: state the merge order or add an After edge.
 - Neither implementer has written code; their locked tests stay as they are: `crates/config/tests/validate_sources.rs` (C22), `crates/config/tests/validate_model.rs` (C25), `crates/model/tests/client.rs`, `crates/model/tests/client_timeout.rs` (X02).
+
+### Added to revision 2 during the run
+
+- M23: R-831 and R-832 contradicted each other (pruned expected_run_length 10.492558 vs unpruned 10.493715, difference 1.157e-3 > the 1e-3 tolerance). Sent by the coordinator; resolved in D-179 and D-180.
+- The gap file `.devteam/state/gaps/frontier-research.md` (23 lines logged after revision 1) is closed by this revision.
+
+### Q-R3: How does pt-agent read adjusted bars with features without reaching pt-gate?
+
+Context: architecture section 5 and step U21 make pt-data a normal dependency of pt-agent (`tools.rs` uses `pt_data::view::StoreView`). pt-data depends on pt-alpaca, which depends on pt-gate, so R-681 refuses it, as it refused X02.
+
+Answer (owner): **The caller supplies the view (option A).** `propose` and `ToolEnv` take a view loader; pt-cli passes one built on `StoreView::load`; pt-data becomes a dev-dependency of pt-agent only. No landed file moves. Rows U06, U08, U21, U22, R80 and R97 change (none built). R-681 stays strict.
