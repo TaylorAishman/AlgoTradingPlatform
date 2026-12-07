@@ -1,6 +1,8 @@
 # frontier-research: plan
 
-Stage 6 of the design. Builds `requirements.md` (R-670 to R-877) on `main` at `bb699fa`.
+Stage 6 of the design. Builds `requirements.md` (R-670 to R-887) on `main` at `bb699fa`.
+
+Revision 1 (2026-12-06, `decisions.md` "Revision 1"): six new chains (`error-enums`, `text-clean-format`, `text-novelty-skip`, `model-reply-strict`, `mock-model-pins`, `store-schema-constraints`) with ten new steps (W16, T11 to T14, X05 to X07, Y02, D63). No row of a committed step is changed and no landed, integrated, reviewed or finished chain gains a step. Rows of uncommitted steps changed: X02, S03 (Files, Reqs, Uses, Proof), G44 (Uses). Chain row changed: `data-derive` (After).
 
 | Item | Value |
 | --- | --- |
@@ -29,6 +31,11 @@ Stage 6 of the design. Builds `requirements.md` (R-670 to R-877) on `main` at `b
 | CLI tests | The CLI reads the system clock; a test seeds past records through `Store::put_records` and uses a stored calendar of 2024 |
 | Secrets | Tests use the fake key `FAKE-SOURCE-KEY`; no step reads a `*.secrets.toml` or `.env` file |
 | Uses | A `path#symbol` of a file created by an earlier step of the same or an ancestor chain is defined in `architecture.md` section 6 |
+| Red phase | A scaffold step's Proof may hold scans that pass before the step (W14: only `members.rs` fails first). A step that only extends a scan list (W15) or only adds tests of built behaviour (T07, S19, R81, T13, T14, X06, X07, Y02, D63, W16) has no red phase: its tests pass on the parent commit, and a failure is a defect of the built code to report, not to patch inside the step |
+| Timeout scan list | `crates/archtest/tests/http_timeouts.rs` asserts the exact list of files that build an HTTP agent. X02 adds `crates/model/src/client.rs`; S03 adds `crates/sources/src/transport.rs`. `skeleton-sources` is after `skeleton-model` through `skeleton-store-pit`, so the two edits are ordered and cannot meet in a merge. No other step builds an agent |
+| Amended requirements | Revision 1 amended acceptance checks that an uncommitted step proves: R-704 (C25), R-712 (D50), R-740 (U01), R-744 (U04), R-838 (X02). The other amended rows state behaviour as built; their new clauses are proven by W16 (R-682) or by the new rows R-878 to R-886 |
+| Sanitizer version | T11 adds `pt_text::normalize::SANITIZER_VERSION`; `data-derive` is after `text-clean-format`, so every stored document is written by the cleaner of R-879 with version 1 |
+| Pin test files | A revision 1 test-only step adds a new test file; it edits no test file of a committed step |
 
 ## Chains
 
@@ -65,7 +72,7 @@ Stage 6 of the design. Builds `requirements.md` (R-670 to R-877) on `main` at `b
 | strategy-alphas | The five alpha101 tools signal | skeleton, strategy-base, core-view |
 | strategy-features | gpa-v1, lazy-prices-v1, sestm-v1 signal from stored features | skeleton, strategy-base, core-view |
 | strategy-registry | Every strategy ID builds through one registry | strategy-trend-a, strategy-trend-b, strategy-erc, strategy-pairs, strategy-alphas, strategy-features |
-| data-derive | Headlines, filings, fundamentals become documents with features | sources-io, text-markup, text-terms, store-features |
+| data-derive | Headlines, filings, fundamentals become documents with features | sources-io, text-markup, text-terms, store-features, text-clean-format |
 | data-sestm | The SESTM model is fitted monthly; headlines are scored per stock per session | data-derive, text-sestm |
 | data-snapshot | The universe is recorded once per session | data-derive |
 | data-view | StoreView serves adjusted bars with features as of an instant | core-view, store-features |
@@ -83,6 +90,12 @@ Stage 6 of the design. Builds `requirements.md` (R-670 to R-877) on `main` at `b
 | cli-agent | The agent commands choose the session, print the ID, test a server, verify bundles, write the report | cli-strategy, validate-agent-eval |
 | cli-run | trader run ticks the sources, derives, records the session's proposals | cli-agent, data-sestm, data-snapshot |
 | cli-final | The tools are listed; help with the cron example names the new commands; the whole path passes end to end | cli-run |
+| error-enums | A policy test pins the error enum variants with their message texts | skeleton |
+| text-clean-format | The cleaner drops the invisible format characters; the sanitizer version constant exists; the cap edges are pinned | skeleton-text |
+| text-novelty-skip | The novelty of an empty document is pinned | text-terms |
+| model-reply-strict | A reply whose role is not assistant is refused; the reply rules with the request text are pinned | skeleton-model |
+| mock-model-pins | The mock model's answers to any path, to a refused request, with zero usage are pinned | skeleton-model |
+| store-schema-constraints | The foreign keys with the CHECK constraints of migration 0007 are pinned | skeleton-store-schema |
 
 ## Steps
 
@@ -113,13 +126,13 @@ Stage 6 of the design. Builds `requirements.md` (R-670 to R-877) on `main` at `b
 | D55 | skeleton-store-agent | Add the model-call log | R-722 | `crates/store/src/agent.rs` `crates/store/tests/agent_model_calls.rs` | `crates/store/src/codec.rs` | `docs/reference/digest/cards/research-llm-agents-eval.md` | `cargo test -p pt-store --test agent_model_calls` |
 | S01 | skeleton-sources | Add parse_instant | R-771 | `crates/sources/Cargo.toml` `Cargo.lock` `crates/sources/src/extract.rs` `crates/sources/tests/parse_instant.rs` | - | `docs/reference/digest/cards/research-llm.md` | `cargo test -p pt-sources --test parse_instant` |
 | S02 | skeleton-sources | Add extraction of json_rows bodies | R-772 | `crates/sources/Cargo.toml` `Cargo.lock` `crates/sources/src/extract.rs` `crates/sources/tests/extract_rows.rs` `crates/sources/tests/fixtures/sources/observations.json` | `crates/config/src/sources.rs#SourceCfg` `crates/store/src/pit.rs#NewRecord` | `docs/reference/digest/cards/data-storage.md` | `cargo test -p pt-sources --test extract_rows` |
-| S03 | skeleton-sources | Add the HTTP transport | R-777 | `crates/sources/Cargo.toml` `Cargo.lock` `crates/sources/src/transport.rs` `crates/sources/tests/http_transport.rs` | `crates/alpaca/src/endpoints.rs#is_loopback` `crates/alpaca/src/limiter.rs#Sleeper` `crates/config/src/secrets.rs#Secret` `crates/archtest/tests/http_timeouts.rs` | - | `cargo test -p pt-sources --test http_transport` |
+| S03 | skeleton-sources | Add the HTTP transport | R-777, R-887 | `crates/sources/Cargo.toml` `Cargo.lock` `crates/sources/src/transport.rs` `crates/sources/tests/http_transport.rs` `crates/archtest/tests/http_timeouts.rs` | `crates/alpaca/src/endpoints.rs#is_loopback` `crates/alpaca/src/limiter.rs#Sleeper` `crates/config/src/secrets.rs#Secret` | - | `cargo test -p pt-sources --test http_transport && cargo test -p pt-archtest --test http_timeouts` |
 | S04 | skeleton-sources | Add the ingest tick | R-782, R-787 | `crates/sources/Cargo.toml` `Cargo.lock` `crates/sources/src/tick.rs` `crates/sources/tests/tick_basic.rs` | `crates/store/src/pit.rs#put_payload` `crates/store/src/pit.rs#log_fetch` `crates/store/src/pit.rs#put_records` `crates/core/src/clock.rs#FixedClock` `crates/sources/tests/fixtures/sources/observations.json` | `docs/reference/digest/cards/data-storage.md` | `cargo test -p pt-sources --test tick_basic` |
 | T01 | skeleton-text | Add the text cleaner | R-790 | `crates/text/src/normalize.rs` `crates/text/tests/clean.rs` | - | - | `cargo test -p pt-text --test clean` |
 | Y01 | skeleton-model | Add the scripted mock model server | R-843, R-844, R-845 | `crates/mock-model/src/server.rs` `crates/mock-model/Cargo.toml` `Cargo.lock` `crates/mock-model/tests/server.rs` `crates/mock-model/tests/stall.rs` | `crates/mock-alpaca/src/server.rs#reply_next` | - | `cargo test -p pt-mock-model --test server && cargo test -p pt-mock-model --test stall -- --ignored` |
 | X03 | skeleton-model | Add the model message types with the request writer | R-835 | `crates/model/src/wire.rs` `crates/model/Cargo.toml` `Cargo.lock` `crates/model/tests/wire_request.rs` | - | `docs/reference/digest/cards/ml-llm.md` | `cargo test -p pt-model --test wire_request` |
 | X04 | skeleton-model | Add the model reply parser | R-837 | `crates/model/src/wire.rs` `crates/model/tests/wire_reply.rs` | `crates/model/src/error.rs#ModelError` | `docs/reference/digest/cards/ml-llm.md` | `cargo test -p pt-model --test wire_reply` |
-| X02 | skeleton-model | Add the loopback model client | R-836, R-838, R-839, R-870 | `crates/model/src/client.rs` `crates/model/Cargo.toml` `Cargo.lock` `crates/model/tests/client.rs` `crates/model/tests/client_timeout.rs` | `crates/alpaca/src/endpoints.rs#is_loopback` `crates/mock-model/src/server.rs#MockModel` `crates/model/src/wire.rs#ChatRequest` `crates/archtest/tests/http_timeouts.rs` | - | `cargo test -p pt-model --test client && cargo test -p pt-model --test client_timeout -- --ignored` |
+| X02 | skeleton-model | Add the loopback model client | R-836, R-838, R-839, R-870, R-887 | `crates/model/src/client.rs` `crates/model/Cargo.toml` `Cargo.lock` `crates/model/tests/client.rs` `crates/model/tests/client_timeout.rs` `crates/archtest/tests/http_timeouts.rs` | `crates/alpaca/src/endpoints.rs#is_loopback` `crates/mock-model/src/server.rs#MockModel` `crates/model/src/wire.rs#ChatRequest` | - | `cargo test -p pt-model --test client && cargo test -p pt-model --test client_timeout -- --ignored && cargo test -p pt-archtest --test http_timeouts` |
 | U01 | skeleton-agent | Add the agent ID | R-740 | `crates/agent/Cargo.toml` `Cargo.lock` `crates/agent/src/agent_id.rs` `crates/agent/tests/agent_id.rs` | - | `docs/reference/digest/cards/research-llm-agents-eval.md` | `cargo test -p pt-agent --test agent_id` |
 | U02 | skeleton-agent | Add the proposal parser | R-747 | `crates/agent/Cargo.toml` `Cargo.lock` `crates/agent/src/proposal.rs` `crates/agent/tests/proposal_valid.rs` | - | `docs/reference/digest/cards/research-llm-agents-eval.md` | `cargo test -p pt-agent --test proposal_valid` |
 | U03 | skeleton-agent | Add the bundle builder | R-741 | `crates/agent/Cargo.toml` `Cargo.lock` `crates/agent/src/bundle.rs` `crates/agent/tests/bundle_build.rs` | - | `docs/reference/digest/cards/research-llm-agents-eval.md` | `cargo test -p pt-agent --test bundle_build` |
@@ -193,7 +206,7 @@ Stage 6 of the design. Builds `requirements.md` (R-670 to R-877) on `main` at `b
 | H37 | strategy-registry | Add registry build with kind | R-821 | `crates/strategy/src/registry.rs` `crates/strategy/tests/registry.rs` | `crates/strategy/src/combo.rs#new` `crates/strategy/src/sma.rs#new` `crates/strategy/src/trend_ema.rs#new` `crates/strategy/src/xsmom.rs#new` `crates/strategy/src/erc.rs#new` `crates/strategy/src/pairs.rs#new` `crates/strategy/src/alphas.rs#new` `crates/strategy/src/gpa.rs#new` `crates/strategy/src/lazy.rs#new` `crates/strategy/src/sestm_signal.rs#new` `crates/strategy/src/tsmom.rs#Tsmom` `crates/strategy/src/benchmark.rs#LongOnly` `crates/strategy/src/error.rs#Invalid` | - | `cargo test -p pt-strategy --test registry` |
 | H38 | strategy-registry | Pass only symbols of the strategy kind through the registry | R-822 | `crates/strategy/src/registry.rs` `crates/strategy/tests/registry_kinds.rs` | `crates/strategy/src/strategy.rs#Strategy` | `docs/reference/digest/cards/research-llm-agents-eval.md` | `cargo test -p pt-strategy --test registry_kinds` |
 | H39 | strategy-registry | Pin the canonical parameters of the registered strategies | R-824 | `crates/strategy/src/registry.rs` `crates/strategy/tests/registry_params.rs` | `crates/strategy/src/strategy.rs#params_canonical` | - | `cargo test -p pt-strategy --test registry_params` |
-| G44 | data-derive | Add derive for headline documents | R-727 | `crates/data/src/derive.rs` `crates/data/src/sestm_fit.rs` `crates/data/src/snapshot.rs` `crates/data/src/lib.rs` `crates/data/Cargo.toml` `Cargo.lock` `crates/data/tests/derive_headlines.rs` | `crates/text/src/normalize.rs#clean` `crates/store/src/pit.rs#records_without_document` `crates/store/src/pit.rs#put_document` `crates/data/src/error.rs#Invalid` | - | `cargo test -p pt-data --test derive_headlines` |
+| G44 | data-derive | Add derive for headline documents | R-727 | `crates/data/src/derive.rs` `crates/data/src/sestm_fit.rs` `crates/data/src/snapshot.rs` `crates/data/src/lib.rs` `crates/data/Cargo.toml` `Cargo.lock` `crates/data/tests/derive_headlines.rs` | `crates/text/src/normalize.rs#clean` `crates/text/src/normalize.rs#SANITIZER_VERSION` `crates/store/src/pit.rs#records_without_document` `crates/store/src/pit.rs#put_document` `crates/data/src/error.rs#Invalid` | - | `cargo test -p pt-data --test derive_headlines` |
 | G45 | data-derive | Derive sanitised documents from filing bodies | R-726 | `crates/data/src/derive.rs` `crates/data/tests/derive_filings.rs` | `crates/text/src/markup.rs#strip_markup` `crates/store/src/pit.rs#payload` `crates/store/src/pit.rs#put_document` | `docs/reference/digest/cards/research-text-signals.md` | `cargo test -p pt-data --test derive_filings` |
 | G46 | data-derive | Mark duplicate or stale headlines | R-735 | `crates/data/src/derive.rs` `crates/data/Cargo.toml` `Cargo.lock` `crates/data/tests/derive_stale.rs` | `crates/text/src/novelty.rs#novelty` `crates/text/src/tokens.rs#content_words` `crates/calendar/src/cut.rs#counting_session` `crates/store/src/market.rs#calendar` | `docs/reference/digest/cards/research-text-signals.md` | `cargo test -p pt-data --test derive_stale` |
 | G47 | data-derive | Derive the gpa feature | R-728 | `crates/data/src/derive.rs` `crates/data/tests/derive_gpa.rs` | `crates/store/src/pit.rs#put_features` `crates/store/src/pit.rs#records_before` | `docs/reference/digest/cards/research-factors-2.md` | `cargo test -p pt-data --test derive_gpa` |
@@ -257,6 +270,16 @@ Stage 6 of the design. Builds `requirements.md` (R-670 to R-877) on `main` at `b
 | R100 | cli-final | Pin the new commands in the help output | R-768 | `crates/cli/tests/help_new_commands.rs` | `crates/cli/src/cli.rs` `crates/cli/tests/help.rs` | - | `cargo test -p pt-cli --test help_new_commands --test help` |
 | R101 | cli-final | Name the ingest sections in the cron example | R-863 | `deploy/cron.example` `crates/cli/tests/deploy_cron_ingest.rs` | `crates/cli/tests/deploy_cron.rs` `crates/cli/tests/deploy_files.rs` | - | `cargo test -p pt-cli --test deploy_cron_ingest --test deploy_cron --test deploy_files` |
 | R102 | cli-final | Add the end-to-end test with derive plus a tool call | R-877 | `crates/cli/tests/e2e_agent_full.rs` | `crates/cli/src/cmd_agent.rs` `crates/cli/src/cmd_ingest.rs` `crates/store/src/pit.rs#put_records` `crates/store/src/agent.rs#model_calls` `crates/cli/tests/common/agent.rs` `crates/cli/tests/common/sources.rs` | `docs/reference/digest/cards/research-llm-agents-eval.md` | `cargo test -p pt-cli --test e2e_agent_full` |
+| W16 | error-enums | Add the policy test of the error enum variants with their texts | R-682 | `crates/archtest/tests/error_enums.rs` | `crates/sources/src/error.rs#SourcesError` `crates/text/src/error.rs#TextError` `crates/agent/src/error.rs#AgentError` `crates/model/src/error.rs#ModelError` | - | `cargo test -p pt-archtest --test error_enums` |
+| T11 | text-clean-format | Add the sanitizer version constant | R-878 | `crates/text/src/normalize.rs` `crates/text/tests/sanitizer_version.rs` | - | - | `cargo test -p pt-text --test sanitizer_version` |
+| T12 | text-clean-format | Drop the invisible format characters in clean | R-879 | `crates/text/src/normalize.rs` `crates/text/tests/clean_format.rs` | `crates/text/tests/clean.rs` | - | `cargo test -p pt-text --test clean_format --test clean` |
+| T13 | text-clean-format | Add the cap edge tests of clean | R-880 | `crates/text/tests/clean_cap.rs` | `crates/text/src/normalize.rs#clean` | - | `cargo test -p pt-text --test clean_cap` |
+| T14 | text-novelty-skip | Add the empty-document tests of novelty | R-881 | `crates/text/tests/novelty_skip.rs` | `crates/text/src/novelty.rs#novelty` `crates/text/src/tf.rs#TermCounts` | `docs/reference/digest/cards/research-text-signals.md` | `cargo test -p pt-text --test novelty_skip` |
+| X05 | model-reply-strict | Refuse a reply whose role is not assistant | R-882 | `crates/model/src/wire.rs` `crates/model/tests/wire_reply_role.rs` | `crates/model/src/error.rs#Malformed` `crates/model/tests/wire_reply.rs` | - | `cargo test -p pt-model --test wire_reply_role --test wire_reply` |
+| X06 | model-reply-strict | Add the fail-closed tests of the reply parser | R-883 | `crates/model/tests/wire_reply_strict.rs` | `crates/model/src/wire.rs#parse_reply` | - | `cargo test -p pt-model --test wire_reply_strict` |
+| X07 | model-reply-strict | Add the exact-text tests of the request writer | R-884 | `crates/model/tests/wire_request_text.rs` | `crates/model/src/wire.rs#request_json` | - | `cargo test -p pt-model --test wire_request_text` |
+| Y02 | mock-model-pins | Add the tests of any path, refused requests, zero usage | R-885 | `crates/mock-model/tests/server_pins.rs` | `crates/mock-model/src/server.rs#MockModel` | - | `cargo test -p pt-mock-model --test server_pins` |
+| D63 | store-schema-constraints | Add the constraint tests of migration 0007 | R-886 | `crates/store/tests/migrate_0007_constraints.rs` | `crates/store/src/db.rs#execute_raw` `crates/store/migrations/0007_pit.sql` | `docs/reference/digest/cards/data-storage.md` | `cargo test -p pt-store --test migrate_0007_constraints` |
 
 ## Waves
 
@@ -264,8 +287,8 @@ Wave | Chains that can run together
 --- | ---
 1 | guardrails (9)
 2 | skeleton (4)
-3 | skeleton-config (2), skeleton-store-schema (3), skeleton-text (1), skeleton-model (4), core-view (2), text-terms (5), stats-changepoint (4), strategy-base (2)
-4 | skeleton-store-pit (2), skeleton-store-agent (3), config-sources (3), config-agent (3), config-hash (3), text-markup (1), text-sestm (3), strategy-trend-a (2), strategy-trend-b (2), strategy-erc (2), strategy-pairs (3), strategy-alphas (3), strategy-features (3)
+3 | skeleton-config (2), skeleton-store-schema (3), skeleton-text (1), skeleton-model (4), core-view (2), text-terms (5), stats-changepoint (4), strategy-base (2), error-enums (1)
+4 | skeleton-store-pit (2), skeleton-store-agent (3), config-sources (3), config-agent (3), config-hash (3), text-markup (1), text-sestm (3), strategy-trend-a (2), strategy-trend-b (2), strategy-erc (2), strategy-pairs (3), strategy-alphas (3), strategy-features (3), text-clean-format (3), text-novelty-skip (1), model-reply-strict (3), mock-model-pins (1), store-schema-constraints (1)
 5 | skeleton-sources (4), store-features (4), store-allocation (1), strategy-registry (3)
 6 | skeleton-agent (6), data-view (1), validate-leak (1)
 7 | skeleton-cli (3), agent-toolbox (3), agent-proposal (1), agent-bundle (7)
@@ -280,7 +303,7 @@ Wave | Chains that can run together
 16 | cli-run (4)
 17 | cli-final (4)
 
-49 chains, 169 steps. Widest wave: 13 chains. Longest chain: 9 steps.
+55 chains, 179 steps. Widest wave: 18 chains. Longest chain: 9 steps.
 
 ## Open questions
 
