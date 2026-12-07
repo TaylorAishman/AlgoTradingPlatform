@@ -4,7 +4,7 @@ Stage 5 of the design. Built from `standards.md`, `requirements.md` and `CLAUDE.
 
 Revision 1 (2026-12-06): GR-16 gains its holder-list edits (R-887); GR-52 is new (R-682); `T0_BUDGET` is 180 s. No tier and no other row changes.
 
-Revision 2 (2026-12-06): GR-53 is new (R-889). GR-41 and GR-48 keep their mechanisms: the scan of GR-41 reads the text `is_loopback(`, which the call of `pt_core::loopback::is_loopback` in `crates/model/src/client.rs` holds; GR-48 passes with `pt-model` on `pt-core` (D-177). `crates/core/src/loopback.rs` is covered by the carried-over purity scan (directory `core/src/`). GR-48 refuses step U21 as planned: architecture section 11, Q-R3. No tier changes.
+Revision 2 (2026-12-06): GR-53 is new (R-889). GR-41 and GR-48 keep their mechanisms: the scan of GR-41 reads the text `is_loopback(`, which the call of `pt_core::loopback::is_loopback` in `crates/model/src/client.rs` holds; GR-48 passes with `pt-model` on `pt-core` (D-177). `crates/core/src/loopback.rs` is covered by the carried-over purity scan (directory `core/src/`). GR-48 also enforces D-185 (`decisions.md` Q-R3): a normal dependency of `pt-agent` on `pt-data` reaches `pt-gate` and fails the test; the `[dev-dependencies]` entry of step U21 is outside the closure it reads. `crates/archtest/tests/unused_deps.rs` requires that entry to be named by a file under `crates/agent/tests/`. No tier changes.
 
 ## 1. Tiers
 
