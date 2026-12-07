@@ -185,3 +185,44 @@ fn self_test_reports_a_missing_ban() {
     assert!(!missing.contains(&"ort") && !missing.contains(&"tokio"));
     assert_eq!(missing_bans("[bans]\n").len(), 10);
 }
+
+const MUTATED_FILES: [&str; 5] = [
+    "crates/agent/src/proposal.rs",
+    "crates/agent/src/blend.rs",
+    "crates/agent/src/stored.rs",
+    "crates/calendar/src/cut.rs",
+    "crates/store/src/pit.rs",
+];
+
+fn missing_mutated(mutants_toml: &str) -> Vec<&'static str> {
+    let doc: toml::Value = toml::from_str(mutants_toml).expect("mutants.toml parses");
+    let have: Vec<&str> = doc
+        .get("examine_globs")
+        .and_then(|g| g.as_array())
+        .map(|a| a.iter().filter_map(|e| e.as_str()).collect())
+        .unwrap_or_default();
+    MUTATED_FILES
+        .iter()
+        .copied()
+        .filter(|f| !have.contains(f))
+        .collect()
+}
+
+// R-871
+#[test]
+fn mutation_list_holds_the_allocation_files() {
+    let text = fs::read_to_string(root().join(".cargo").join("mutants.toml"))
+        .expect(".cargo/mutants.toml readable");
+    let missing = missing_mutated(&text);
+    assert!(missing.is_empty(), "examine_globs lacks: {missing:?}");
+}
+
+// R-871 self-test
+#[test]
+fn self_test_reports_a_missing_mutation_entry() {
+    let partial = "examine_globs = [\"crates/agent/src/blend.rs\", \"crates/store/src/pit.rs\"]\n";
+    let missing = missing_mutated(partial);
+    assert_eq!(missing.len(), 3);
+    assert!(!missing.contains(&"crates/agent/src/blend.rs"));
+    assert_eq!(missing_mutated("").len(), 5);
+}
