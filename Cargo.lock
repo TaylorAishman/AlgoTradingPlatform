@@ -872,6 +872,10 @@ dependencies = [
 [[package]]
 name = "pt-mock-model"
 version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "tiny_http",
+]
 
 [[package]]
 name = "pt-model"
