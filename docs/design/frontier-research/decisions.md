@@ -78,3 +78,63 @@ Only conflicts whose Items column names an in-scope source are resolved. This ru
 - Observable behaviour of existing `trader` commands does not change unless a requirement row says so.
 - Standards carry over from `docs/design/codebase-audit/standards.md`; requirement and decision IDs continue after the landed maxima; component letters keep the landed assignment and `Z` stays guardrails.
 - Sign-off thresholds measure fidelity and leakage controls, not returns; the landed validation thresholds are not changed.
+
+## Revision 1: close the requirement gaps (2026-12-06)
+
+Goal: "revise: close the requirement gaps in .devteam/state/gaps/frontier-research.md" (44 gap lines logged by testers and implementers of skeleton, skeleton-text, skeleton-config, skeleton-store-schema, skeleton-model, core-view and text-terms).
+
+### Q-R1: Must `pt_text::normalize::clean` also remove invisible Unicode format characters?
+
+Answer (owner): **Remove a fixed list.** `clean` drops U+00AD, U+061C, U+180E, U+200B to U+200F, U+202A to U+202E, U+2060 to U+2064, U+2066 to U+206F, U+FEFF, U+FFF9 to U+FFFB and U+E0000 to U+E007F like control characters. No new dependency; `SANITIZER_VERSION` stays 1 (no document row is stored yet). D-136 and R-790 are amended; one new T step changes `normalize.rs` (T01 is not edited). Source: research (Unicode general category Cf), not digest.
+
+### Assumptions adopted (ratify the implemented choice unless stated)
+
+Revision mechanics
+- Reviewed chains and committed steps of active chains are not edited; any code change is a new step with a new ID. New IDs continue at R-878 and D-167; amended requirement rows keep their IDs.
+- Every ratified choice is written into architecture.md section 6 as an observable interface and into the acceptance column of the named requirement.
+
+skeleton (W14, W15, B08)
+- A scaffold step's Proof may hold scans that pass before the step; W14's red phase is members.rs only; a step that only extends a scan list has no red phase (W15, R-873).
+- R-682 acceptance gains "each enum holds exactly the variants of Arch 6.4, 6.6, 6.7".
+- The `#[error]` texts of the four new error.rs files as written by W14 are ratified and listed in Arch 6.4, 6.6, 6.7. `SourcesError::Secret` carries the key name, never a value.
+- `ToolError` and `ProposalError` are type aliases of `AgentError` in crates/agent/src/error.rs.
+- `SANITIZER_VERSION` lives in crates/text/src/normalize.rs (`pt_text::normalize::SANITIZER_VERSION`); no root re-export. One new T step adds it.
+- R-677 year 9999: "a value or None, no panic".
+- `counting_session` and `decision_session` skip a session whose `session_cut` is None.
+
+skeleton-text (T01)
+- `clean` order: decode lossily, whitespace runs to one space, drop control characters, trim, cut to max_chars characters, trim the trailing space left by the cut.
+- `truncated` is true only when the cleaned text held more than max_chars characters; max_chars == 0 gives empty text, truncated true when the cleaned text was non-empty.
+- `Cleaned` derives Debug, Clone, PartialEq, Eq with public fields text, truncated.
+
+skeleton-config (C20, C21)
+- Rust names: Transport {Http, Alpaca, File}, ForEach {Once, Symbol, Stock, Series, Record}, Format {JsonRows, JsonColumns, Csv, Document}, RecordKind {Observation, Filing, Fundamental, Headline, Event, Document}, serde snake_case; field names equal TOML keys.
+- u64 for ingest.max_body_bytes, agent.max_bundle_bytes, tools.doc_max_chars, model.seeds; u32 for every other integer key including stocks[].sic.
+- Decimal keys are rust_decimal::Decimal; default temperature prints 0.
+- model.training_cutoff is a quoted "YYYY-MM-DD" string into Option<NaiveDate>; an unquoted TOML date is ConfigError::Parse.
+- [[stocks]] beyond the empty default stays with R-703.
+- R-704 gains "a seed above 9223372036854775807 returns Invalid" (config u64, wire/store i64); lands in config-agent.
+- agent_id writes the temperature as its normalised decimal text.
+
+skeleton-store-schema (D61, D62)
+- Foreign keys of migration 0007: documents.record_id -> records(id), documents.duplicate_of -> documents(id) only; records.payload_sha256 and fetches.sha256 carry none.
+- CHECK constraints: 0/1 on boolean columns, stale NULL/0/1 INTEGER, status >= 0, n_articles >= 0; enumerated text columns of Arch 6.3 get a CHECK on their listed values.
+- The trigger text "<table> is append-only" reaches the caller through StoreError::to_string().
+- R-711 "row unchanged" is read by a query of the test, not through execute_raw (execute_raw refuses row-returning statements).
+
+skeleton-model (Y01, X03, X04)
+- MockModel answers a POST on any path, records every request body including a refused one, sends usage 0 and 0 in the default reply.
+- Role {System, User, Assistant, Tool} derives Debug, Clone, Copy, PartialEq, Eq; Message and ToolCallWire derive Debug, Clone, PartialEq, Eq.
+- request_json writes temperature as a JSON number from the normalised decimal text; object keys in byte order; no hash over the request text.
+- parse_reply: reply role must be assistant; missing/null usage count gives 0; non-integer, negative or above-u32::MAX count, non-string non-null content, non-array tool_calls, tool call without id/function.name/string arguments are Malformed (fail closed).
+
+core-view (A14)
+- FeatureName derives Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash; AdjBar and FeaturePoint derive Debug, Clone, PartialEq and keep f64 (statistics only; no order price or cash amount is read from them).
+
+text-terms (T06, T07)
+- novelty skips pairs where cosine is None, so an empty doc gives 1.0; identical counts give 0.0 within 1e-15.
+- R-870 speed test uses 1000 distinct words to 1,000,000 tokens; wall-clock limit 2 s.
+
+Found outside the gaps file
+- Arch 6.9 data_block: every "<<<" in json is written escaped so the end marker occurs once (R-744); the current text is a no-op and is corrected.
+- pt-store declares its own pit::RecordKind with the same six variants and lower-case text; pt-sources::extract maps the config value to it.
