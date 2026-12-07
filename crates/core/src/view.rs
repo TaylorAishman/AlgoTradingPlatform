@@ -84,6 +84,8 @@ pub trait MarketView: HistoryView {
 pub struct MemoryView {
     adj: BTreeMap<Symbol, BTreeMap<NaiveDate, f64>>,
     exec: BTreeMap<Symbol, BTreeMap<NaiveDate, Bar>>,
+    adj_bars: BTreeMap<Symbol, BTreeMap<NaiveDate, AdjBar>>,
+    features: BTreeMap<(Symbol, FeatureName), Vec<FeaturePoint>>,
 }
 
 impl MemoryView {
@@ -106,6 +108,22 @@ impl MemoryView {
             .or_default()
             .insert(date, close);
     }
+
+    /// Record an adjusted bar; a later push for the same symbol and date replaces the earlier one.
+    pub fn push_adj_bar(&mut self, symbol: &Symbol, bar: AdjBar) {
+        self.adj_bars
+            .entry(symbol.clone())
+            .or_default()
+            .insert(bar.date, bar);
+    }
+
+    /// Record a feature point; among points of one instant, the later push wins.
+    pub fn push_feature(&mut self, symbol: &Symbol, name: &FeatureName, point: FeaturePoint) {
+        self.features
+            .entry((symbol.clone(), name.clone()))
+            .or_default()
+            .push(point);
+    }
 }
 
 impl HistoryView for MemoryView {
@@ -121,6 +139,36 @@ impl HistoryView for MemoryView {
             .collect();
         out.reverse();
         out
+    }
+
+    fn adj_bars(&self, symbol: &Symbol, asof: NaiveDate, max: usize) -> Vec<AdjBar> {
+        let Some(series) = self.adj_bars.get(symbol) else {
+            return Vec::new();
+        };
+        let mut out: Vec<AdjBar> = series
+            .range(..=asof)
+            .rev()
+            .take(max)
+            .map(|(_, b)| b.clone())
+            .collect();
+        out.reverse();
+        out
+    }
+
+    fn feature(
+        &self,
+        symbol: &Symbol,
+        name: &FeatureName,
+        before: DateTime<Utc>,
+    ) -> Option<FeaturePoint> {
+        let points = self.features.get(&(symbol.clone(), name.clone()))?;
+        // `max_by_key` returns the last maximum, so a later push of the same
+        // instant wins.
+        points
+            .iter()
+            .filter(|p| p.available_at < before)
+            .max_by_key(|p| p.available_at)
+            .cloned()
     }
 }
 
