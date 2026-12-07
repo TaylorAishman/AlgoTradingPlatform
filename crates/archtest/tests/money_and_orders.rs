@@ -101,7 +101,7 @@ fn submit_calls(text: &str) -> usize {
         .sum()
 }
 
-const MONEY_FILES: [&str; 19] = [
+const MONEY_FILES: [&str; 20] = [
     "core/src/money.rs",
     "core/src/cost.rs",
     "engine/src/book.rs",
@@ -121,6 +121,7 @@ const MONEY_FILES: [&str; 19] = [
     "alpaca/src/activities.rs",
     "alpaca/src/orders_read.rs",
     "alpaca/src/orders_write.rs",
+    "agent/src/proposal.rs", // R-873
 ];
 
 // ST-01: a money file holds no `f32` or `f64` token, except inside `Price::from_f64_shortest`.
