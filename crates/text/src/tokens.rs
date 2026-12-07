@@ -12,3 +12,18 @@ pub fn words(text: &str) -> Vec<String> {
         .map(str::to_ascii_lowercase)
         .collect()
 }
+
+/// Stop words removed by `content_words` (Arch 6.8 `STOP_WORDS`; S167-X11).
+const STOP_WORDS: [&str; 23] = [
+    "and", "the", "is", "are", "a", "an", "of", "to", "in", "on", "for", "with", "by", "at",
+    "from", "as", "or", "be", "was", "were", "it", "this", "that",
+];
+
+/// Returns `words(text)` without the stop words, keeping the order and
+/// repeats of the remaining words (R-793; S167-X11).
+pub fn content_words(text: &str) -> Vec<String> {
+    words(text)
+        .into_iter()
+        .filter(|word| !STOP_WORDS.contains(&word.as_str()))
+        .collect()
+}
