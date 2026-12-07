@@ -4,6 +4,7 @@
 //! synthetic in its first 200 bytes.
 
 use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -59,15 +60,22 @@ fn is_marked_synthetic(bytes: &[u8]) -> bool {
         .contains(MARK)
 }
 
+/// True when a fixture read result is a violation: the bytes lack the mark, or the
+/// read failed for any reason other than a missing file.
+fn read_is_violation(result: io::Result<Vec<u8>>) -> bool {
+    match result {
+        Ok(bytes) => !is_marked_synthetic(&bytes),
+        // Deleted in the working tree but still indexed: nothing to scan.
+        Err(e) if e.kind() == io::ErrorKind::NotFound => false,
+        Err(_) => true,
+    }
+}
+
 fn unmarked_fixtures(base: &Path, paths: &[String]) -> Vec<String> {
     paths
         .iter()
         .filter(|p| is_source_fixture(p))
-        .filter(|p| match fs::read(base.join(p)) {
-            Ok(bytes) => !is_marked_synthetic(&bytes),
-            // Deleted in the working tree but still indexed: nothing to scan.
-            Err(_) => false,
-        })
+        .filter(|p| read_is_violation(fs::read(base.join(p))))
         .cloned()
         .collect()
 }
@@ -116,6 +124,15 @@ fn self_test_rejects_fixture_without_the_mark() {
         vec![paths[1].clone(), paths[2].clone()],
         "only unmarked fixtures are reported"
     );
+}
+
+// R-868 self-test: only a missing fixture is skipped; any other read error fails the scan.
+#[test]
+fn self_test_only_a_missing_fixture_is_skipped() {
+    let missing = io::Error::from(io::ErrorKind::NotFound);
+    assert!(!read_is_violation(Err(missing)));
+    let denied = io::Error::from(io::ErrorKind::PermissionDenied);
+    assert!(read_is_violation(Err(denied)));
 }
 
 #[test]

@@ -19,9 +19,9 @@ fn strip_ws(text: &str) -> String {
     text.chars().filter(|c| !c.is_whitespace()).collect()
 }
 
-/// Checks `(workspace-relative path, text)` pairs. `Ok` when exactly one file holds the
-/// attribute is the mock-alpaca `lib.rs` (required) and optionally the mock-model `lib.rs`
-/// (R-683), and each names `clippy::expect_used` only.
+/// Checks `(workspace-relative path, text)` pairs for the crate-level clippy exemption.
+/// The mock-alpaca `lib.rs` must hold it, the mock-model `lib.rs` may hold it (R-683), and
+/// both may name only `clippy::expect_used`. Any other file holding it is rejected.
 fn check(files: &[(String, String)]) -> Result<(), String> {
     let needle = needle();
     let mut holders = Vec::new();
@@ -100,9 +100,10 @@ fn mock_sample() -> (String, String) {
     )
 }
 
-// R-552 (b): the workspace has the attribute only in the mock's lib.rs.
+// R-552 (b), R-683: the workspace has the attribute only in the mock-alpaca lib.rs and,
+// optionally, the mock-model lib.rs.
 #[test]
-fn only_the_mock_keeps_a_crate_level_clippy_exemption() {
+fn only_the_mock_crates_keep_a_crate_level_clippy_exemption() {
     assert_eq!(check(&workspace_sources()), Ok(()));
 }
 
