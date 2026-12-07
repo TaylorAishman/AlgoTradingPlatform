@@ -4,7 +4,7 @@ Stage 3 of the design. Extends `docs/design/paper-trader/`, `docs/design/paper-t
 
 Revision 1 (2026-12-06, `decisions.md` "Revision 1"): closes the 44 logged requirement gaps of chains `skeleton`, `skeleton-text`, `skeleton-config`, `skeleton-store-schema`, `skeleton-model`, `core-view`, `text-terms` and one plan defect of steps X02 and S03. Changed: 3 (budget), 6.1 to 6.4, 6.6, 6.7, 6.8 (`clean`, `novelty`), 6.9 (`data_block`), 6.13 and 6.14 (new), D-136, D-167 to D-176 (new), 8.3. Code state of the built chains: branches `chain/frontier-research/<chain>` at 2026-12-06.
 
-Revision 2 (2026-12-06, `decisions.md` "Revision 2", with the M23 defect of R-831 against R-832 added by the coordinator during the revision): resolves the defects that stopped steps X02, C22, C25 and M23. Changed: 5 (rows A, E; the dependency table), 6.1 (`loopback`), 6.2 (`tools.bocpd_lambda`; the validation functions), 6.5 (derives of the changepoint types), 6.8 (`regime`), 6.11, 6.15 (new), D-152, D-159, D-177 to D-180 (new), 11 (Q-R3, open). It also closes the 23 lines of `.devteam/state/gaps/frontier-research.md` logged after revision 1 (steps D50, C22, C25, M23, X02, H21): 6.2 (source key rules, error text, `model.endpoint`, `model.path`), 6.3 (`bundles.body`), 6.5 (`quintile`, `demean_unit_gross`), D-181 to D-184 (new). Code state: `chain/frontier-research/skeleton-model` at `94b7427`, `chain/frontier-research/config-sources` at `11c357d`.
+Revision 2 (2026-12-06, `decisions.md` "Revision 2", with the M23 defect of R-831 against R-832 added by the coordinator during the revision): resolves the defects that stopped steps X02, C22, C25 and M23. Changed: 5 (rows A, E; the dependency table), 6.1 (`loopback`), 6.2 (`tools.bocpd_lambda`; the validation functions), 6.5 (derives of the changepoint types), 6.8 (`regime`), 6.11, 6.15 (new), D-152, D-159, D-177 to D-180 (new), 11 (Q-R3, answered by the owner: option A), 5, 6.6, 6.9, 6.10 (the view loader, D-185). It also closes the 23 lines of `.devteam/state/gaps/frontier-research.md` logged after revision 1 (steps D50, C22, C25, M23, X02, H21): 6.2 (source key rules, error text, `model.endpoint`, `model.path`), 6.3 (`bundles.body`), 6.5 (`quintile`, `demean_unit_gross`), D-181 to D-184 (new). Code state: `chain/frontier-research/skeleton-model` at `94b7427`, `chain/frontier-research/config-sources` at `11c357d`.
 
 ## 1. Scope
 
@@ -124,11 +124,11 @@ Dependencies of the new crates (normal edges):
 | `pt-text` | none | `thiserror` |
 | `pt-model` | `pt-core` (`loopback::is_loopback` only; D-177) | `ureq`, `serde_json`, `rust_decimal`, `thiserror`; dev: `pt-mock-model` |
 | `pt-mock-model` | none | `tiny_http`, `serde_json` |
-| `pt-agent` | `pt-core`, `pt-calendar`, `pt-config`, `pt-store`, `pt-text`, `pt-data` (open: Q-R3 of section 11; this edge reaches `pt-gate`), `pt-strategy`, `pt-stats`, `pt-model` | `serde_json`, `sha2`, `rust_decimal`, `chrono`, `thiserror`; dev: `pt-mock-model` |
+| `pt-agent` | `pt-core`, `pt-calendar`, `pt-config`, `pt-store`, `pt-text`, `pt-strategy`, `pt-stats`, `pt-model`. Not `pt-data` (D-185) | `serde_json`, `sha2`, `rust_decimal`, `chrono`, `thiserror`; dev: `pt-mock-model`, `pt-data` (from step U21, under `[dev-dependencies]` only) |
 
 Added edges of landed crates: `pt-alpaca` to `pt-core` (revision 2, E43); `pt-data` to `pt-text`, `pt-calendar`; `pt-store` to `sha2`, `serde_json`; `pt-validate` to `pt-agent`, `serde_json`; `pt-cli` to `pt-sources`, `pt-agent`, `pt-model`; `pt-calendar` to `chrono-tz`. Tested boundaries (`crates/archtest/tests/boundaries.rs`): `pt-text` depends on no workspace crate; `pt-agent` and `pt-model` cannot reach `pt-live` or `pt-gate`; `pt-strategy` keeps its landed rule; `pt-sources` cannot reach `pt-agent`, `pt-model`, `pt-strategy`.
 
-Reach of `pt-gate` among the dependencies of the new crates at `94b7427` (`cargo metadata`, normal edges): `pt-alpaca` depends on `pt-gate`, and `pt-data` on `pt-alpaca`; `pt-core`, `pt-calendar`, `pt-config`, `pt-store`, `pt-strategy`, `pt-stats` do not reach `pt-gate`. `pt-sources` may reach it (no rule). `pt-model` must not (D-177). `pt-agent` must not: Q-R3.
+Reach of `pt-gate` among the dependencies of the new crates at `94b7427` (`cargo metadata`, normal edges): `pt-alpaca` depends on `pt-gate`, and `pt-data` on `pt-alpaca`; `pt-core`, `pt-calendar`, `pt-config`, `pt-store`, `pt-strategy`, `pt-stats` do not reach `pt-gate`. `pt-sources` may reach it (no rule). `pt-model` must not (D-177). `pt-agent` must not: it has no normal edge to `pt-data` or `pt-alpaca`; the caller supplies the market view (D-185). A dev-dependency is not in the closure R-681 tests.
 
 ## 6. Interfaces
 
@@ -498,7 +498,7 @@ pub struct ToolLimits<'a> { pub tools: &'a [String], pub symbols: &'a BTreeSet<S
 pub fn definitions() -> serde_json::Value;                             // the `tools` array of 6.7
 pub fn parse_call(name: &str, arguments_json: &str, limits: &ToolLimits) -> Result<ToolCall, ToolError>;
 // tools.rs (effectful, read-only)
-pub struct ToolEnv<'a> { pub store: &'a Store, pub cfg: &'a Config, pub allocatable: &'a BTreeSet<String>, pub session: NaiveDate, pub cut_at: DateTime<Utc>, pub created_at: DateTime<Utc> }
+pub struct ToolEnv<'a> { pub store: &'a Store, pub cfg: &'a Config, pub view: &'a dyn HistoryView, pub allocatable: &'a BTreeSet<String>, pub session: NaiveDate, pub cut_at: DateTime<Utc>, pub created_at: DateTime<Utc> }   // `view`: D-185
 pub fn execute(call: &ToolCall, env: &ToolEnv) -> String;              // canonical JSON; an error is {"error":"<text>"}
 // proposal.rs (pure)
 pub struct Allocation { pub weights: BTreeMap<String, Decimal>, pub cash: Decimal }
@@ -510,7 +510,9 @@ pub struct Blend;  impl Blend { pub fn new(id: String, parts: Vec<(f64, Box<dyn 
 pub struct StoredAgent<'a>;  impl<'a> StoredAgent<'a> { pub fn new(store: &'a Store, cfg: &'a Config, agent_id: String, start: NaiveDate) -> Result<Self>; }   impl Strategy for StoredAgent<'_>
 // run.rs
 pub struct ProposeReport { pub agent_id: String, pub session: NaiveDate, pub outcomes: Vec<(i64, String)> }   // seed, status
-pub fn propose(store: &Store, cfg: &Config, model: &ModelClient, allowlist: &[String], session: NaiveDate, clock: &dyn Clock) -> Result<ProposeReport>;
+/// Loads the market view of one decision. The argument is the bundle's `created_at` (D-185).
+pub type ViewLoader<'a> = dyn Fn(DateTime<Utc>) -> Result<Box<dyn HistoryView>, AgentError> + 'a;
+pub fn propose(store: &Store, cfg: &Config, model: &ModelClient, views: &ViewLoader, allowlist: &[String], session: NaiveDate, clock: &dyn Clock) -> Result<ProposeReport>;
 pub fn verify_bundles(store: &Store, cfg: &Config) -> Result<Vec<String>>;    // rebuilds each bundle of the current agent ID from its stored `session`, `created_at` and the `allocatable` flags of its body; returns the hashes that differ
 ```
 
@@ -531,7 +533,23 @@ Tools (the `name` of 6.7), arguments and limits:
 | `vol_state` | `symbol` | symbol not in `[[universe]]` |
 | `universe` | none | never |
 
-Every string taken from a record field passes through `pt_text::normalize::clean` with `agent.max_text_chars` before it enters a bundle or a tool result. Every tool reads as of the bundle: bars with date on or before `session` and fetched at or before `created_at`; records, documents and features with `available_at < cut_at`, derived rows with `computed_at <= created_at`. An unknown tool name, an unknown argument key and a missing argument are refused. A refusal is returned to the model as `{"error":"<reason>"}` and counts as a tool call.
+Every string taken from a record field passes through `pt_text::normalize::clean` with `agent.max_text_chars` before it enters a bundle or a tool result. Every tool reads as of the bundle: bars with date on or before `session` and fetched at or before `created_at`; records, documents and features with `available_at < cut_at`, derived rows with `computed_at <= created_at`. Market data reaches a tool only through `env.view` (table below). An unknown tool name, an unknown argument key and a missing argument are refused. A refusal is returned to the model as `{"error":"<reason>"}` and counts as a tool call.
+
+The market view (D-185, `decisions.md` Q-R3). `pt-agent` does not depend on `pt-data`; the caller of `propose` supplies a loader, and the caller of `execute` supplies a view.
+
+| Item | Rule |
+| --- | --- |
+| `ViewLoader` | Declared in `run.rs` (step U06). A closure or function from the bundle's `created_at` to an owned view; its error is returned unchanged |
+| Contract of a loader | The view answers, for every `[[universe]]` symbol and `strategy.risk_free_symbol`, `adj_closes` and `adj_bars` from the bars of feed `data.feed` in the version of each date fetched at or before the argument, and `feature` from the feature rows computed at or before the argument. `StoreView::load(store, symbols, feed, basis, Some(created_at))` meets it |
+| When `propose` calls it | Once per call of `propose`, with the `created_at` of the bundle (the stored value when the bundle exists), before the bundle row is written and before the first model request. Not at all when every seed of `model.seeds` has a stored proposal (from step U26) |
+| A loader error | `propose` returns `Err` with that `AgentError`; no model request is sent; no row is written to `bundles`, `model_calls` or `proposals` |
+| Use of the view | The one loaded view serves every seed and every tool call of that `propose` call: it is `ToolEnv.view` |
+| `bars` | `env.view.adj_bars(symbol, env.session, sessions)`; no bar gives `[]` |
+| `strategy_signals` | `registry::build(id, ..)` then `signals(<the universe symbols of the strategy's kind>, env.session, env.view)` |
+| `vol_state`, `regime` | Closes from `env.view.adj_closes(symbol, env.session, ..)` |
+| `features`, `records`, `universe`, `list_strategies` | Read `env.store` and `env.cfg`; they do not read `env.view` |
+| Tests of `pt-agent` | A test of `propose` passes a loader that returns a `pt_core::view::MemoryView`; a test of a tool that reads stored bars builds `env.view` with `StoreView::load(.., Some(created_at))`. `pt-data` is listed under `[dev-dependencies]` of `crates/agent/Cargo.toml` by the first step whose test names it (U21) and never under `[dependencies]` |
+| `StoredAgent`, `Blend` | Unchanged: `Strategy::signals` receives the view from its caller |
 
 ### 6.7 Model wire format (`pt-model`, `pt-mock-model`)
 
@@ -640,7 +658,7 @@ Prompt: `SYSTEM_PROMPT` states the task, the output schema and that text inside 
 
 Proposal: the final assistant `content`, after trimming white space, must be one JSON object `{"allocation": {"<id>": "<decimal>", ...}, "cash": "<decimal>"}`. Values are JSON strings or numbers with at most 4 decimal places, each in [0, 1]; the sum of all values and `cash` equals 1 exactly; every `<id>` is allocatable; no other key; no duplicate key; an omitted allocatable id is 0. Anything else is `invalid` with a reason from: `not_json`, `unknown_key`, `unknown_strategy`, `out_of_range`, `too_many_decimals`, `sum_not_one`, `duplicate_key`, `missing_cash`.
 
-Loop (`propose`), per seed in `model.seeds` order: skip a seed with a stored proposal; send the messages; while the reply has `tool_calls` and fewer than `agent.max_tool_calls` were executed, execute each in order and append the results; a reply with `tool_calls` at the limit, a model error, or a final reply that fails `parse` ends the seed with status `error`, `error` or `invalid`. Every request and reply is one `model_calls` row. One `proposals` row per seed.
+Before the loop, when at least one seed has no stored proposal: fix `created_at`, call the view loader with it (6.6), build and store the bundle. Loop (`propose`), per seed in `model.seeds` order: skip a seed with a stored proposal; send the messages; while the reply has `tool_calls` and fewer than `agent.max_tool_calls` were executed, execute each in order and append the results; a reply with `tool_calls` at the limit, a model error, or a final reply that fails `parse` ends the seed with status `error`, `error` or `invalid`. Every request and reply is one `model_calls` row. One `proposals` row per seed.
 
 Allocatable set: `agent.tools` intersected with the owner file's `strategy_allowlist`, stored with the proposal (D-127).
 
@@ -660,6 +678,8 @@ Blend: `Blend::signals` calls each part, then `signal_s = sum_k w_k * signal_k,s
 | `trader agent propose [--session <date>]` | dry_run | Per seed: `proposal <agent_id> <session> seed=<n> <status>` | 0; 1 when the primary seed is not `valid` |
 | `trader agent verify` | none | `bundles=<n> mismatches=<n>` then each mismatching hash | 0; 1 on a mismatch |
 | `trader agent report` | none | The path of `agent-report.json` | 0 |
+
+The view loader of `pt-cli` (D-185) is one function, `view_loader(store, cfg)` in `crates/cli/src/cmd_agent.rs` (step R80), used by `trader agent propose` and by step (c) of `trader run`: it returns a closure that calls `StoreView::load` with the store, the `[[universe]]` symbols plus `strategy.risk_free_symbol`, `cfg.data.feed`, `PriceBasis::Adjusted` and `Some(created_at)`, where `created_at` is the closure's argument; it boxes the view and maps a `DataError` to `AgentError::Store` holding its text.
 
 `FileTransport` is rooted at the directory of the config file. Test hook: for a source named `<name>`, the environment variable `PT_SOURCE_URL_<NAME>` (the name in upper case) replaces `sources[].host`; a value that fails `is_loopback` is refused with exit 1 before any request, as `PT_ALPACA_DATA_URL` is.
 
@@ -819,6 +839,7 @@ Every other statement added by revision 1 describes the code as built.
 | D-182 | Source rules as tested by C22, with the open points fixed: `Invalid` text `sources[<name>].<key>`; name 1 to 32 characters; `host` refused for `alpaca` and `file`; the missing one of `auth_header`, `secret` is named; the five placeholders in any source, repeated; an unclosed or unknown placeholder names `request`; `request` starts with `/` for `http` and `alpaca` and is not empty for `file`; `rows` is empty or starts with `/`; `of` names another source, earlier or later; `max_requests_per_minute` at least 1 | A bare key in the text (`of` is a substring of other words); per-`for_each` placeholder sets | The locked test of C22 is ratified; the rules it does not reach are step C32 (R-891) |
 | D-183 | `bundles.body` is `BLOB NOT NULL`; the body crosses `pt-store` as bytes | A `TEXT` column with `String` bodies | As built by D50, like `payloads.body`; R-712, R-721 and R-757 compare byte for byte |
 | D-184 | `quintile` and `demean_unit_gross` stay as built by H21: total, no guard; the results for a NaN rank, `n = 0` and non-finite values are those of 6.5 and are pinned by a test-only step | A `Result` or an `Option` return | No caller passes such input (ranks come from `average_ranks`, values are filtered finite); a committed step is not edited (D-173) |
+| D-185 | The caller supplies the market view: `propose` takes a `ViewLoader`, `ToolEnv` holds the loaded view, `pt-cli` builds the loader on `StoreView::load`; `pt-data` is a dev-dependency of `pt-agent` only | `pt-agent` to `pt-data` (reaches `pt-gate` through `pt-alpaca`: R-681 fails at U21); moving `StoreView` to `pt-store`; removing the `pt-alpaca` to `pt-gate` edge; a weaker R-681 | `decisions.md` Q-R3 (owner, option A): no landed file moves and R-681 stays strict |
 
 ## 8. Testing
 
@@ -872,23 +893,9 @@ No agent performs these.
 
 ## 11. Open questions
 
-One. It stops chain `agent-tools` (step U21) and every chain after it; it does not affect steps A16, E43, X02, C22 to C27, C31 to C33, M23 to M26, H40.
+none
 
-Q-R3: How does `pt-agent` read adjusted bars with features without reaching `pt-gate`?
-
-| Fact | Evidence |
-| --- | --- |
-| Section 5 and step U21 make `pt-data` a normal dependency of `pt-agent` (`tools.rs` uses `pt_data::view::StoreView`) | `plan.md` row U21: Files hold `crates/agent/Cargo.toml`, Uses hold `crates/data/src/view.rs#StoreView` |
-| `pt-data` reaches `pt-gate` through `pt-alpaca` | `crates/data/Cargo.toml` holds `pt-alpaca.workspace = true`; `crates/alpaca/Cargo.toml` holds `pt-gate.workspace = true`; `cargo metadata` at `94b7427` |
-| R-681 (GR-48) refuses it | `boundaries.rs`, test `agent_and_model_closures_exclude_live_and_gate`: the same failure as X02 (`decisions.md` Q-R2) |
-| `StoreView` itself needs only `pt-core`, `pt-store` and `DataError` | `crates/data/src/view.rs`, 105 lines |
-
-| Option | Consequence |
-| --- | --- |
-| A (recommended): the caller supplies the view. `propose` and `ToolEnv` take a view loader (`&dyn Fn(DateTime<Utc>) -> Result<Box<dyn HistoryView>, AgentError>`); `pt-cli` passes a loader built on `StoreView::load`; `pt-agent` lists `pt-data` under `[dev-dependencies]` only | No landed file moves; R-681 holds (dev edges are not in the closure); the signatures of `propose` (U06, not built) and `ToolEnv` (U08, not built) change; the rows of U06, U08, U21, U22, R80, R97 follow |
-| B: move `StoreView` to `pt-store` with a re-export at `pt_data::view`, as Q-R2 did for `is_loopback` | `StoreView::load` returns `DataError`, which `pt-store` cannot name: the error type changes or a wrapper stays in `pt-data`; the callers in `pt-live` and `pt-shadow` are source files D-126 freezes; G54 moves with it |
-| C: remove the `pt-alpaca` to `pt-gate` edge (the order client moves out of `pt-alpaca`) | Reopens the landed gate design of `codebase-audit`; `pt-live` changes |
-| D: R-681 forbids `pt-live` only for `pt-agent` | Contradicts Q-R2 "R-681 stays strict" |
+Q-R3 (how `pt-agent` reads adjusted bars with features without reaching `pt-gate`) was answered by the owner: option A, the caller supplies the view (`decisions.md` Q-R3; D-185; sections 5, 6.6, 6.9, 6.10).
 
 ## 12. Later phase: intraday tools (specified, not built)
 
