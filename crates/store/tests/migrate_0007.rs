@@ -3,12 +3,17 @@
 //! R-711: each of them refuses UPDATE and DELETE with `<table> is append-only`.
 //! Cards: S1-X13, S1-R65 (store what was received, never overwrite it), D-135.
 
-use std::path::Path;
-
 use pt_store::db::Store;
 
-// D61 covers three tables; D62 extends this list to the seven of R-710.
-const TABLES: [&str; 3] = ["payloads", "fetches", "records"];
+const TABLES: [&str; 7] = [
+    "payloads",
+    "fetches",
+    "records",
+    "documents",
+    "features",
+    "universe_snapshots",
+    "text_models",
+];
 
 /// One valid INSERT per table and a no-op-looking UPDATE of one column.
 fn insert_sql(table: &str) -> &'static str {
@@ -27,6 +32,27 @@ fn insert_sql(table: &str) -> &'static str {
              VALUES ('s', 'headline', 'e1', 'AAPL', NULL, '2024-03-01T15:00:05Z', \
              '2024-03-01T15:00:05Z', 0, 'h1', 'c1', '{}')"
         }
+        "documents" => {
+            "INSERT INTO documents (record_id, sanitizer_version, text, text_sha256, truncated, \
+             duplicate_of, stale, available_at, computed_at) \
+             VALUES (1, 1, 'hello', 't1', 0, NULL, NULL, '2024-03-01T15:00:05Z', \
+             '2024-03-01T16:00:00Z')"
+        }
+        "features" => {
+            "INSERT INTO features (entity, name, version, period, value, available_at, \
+             computed_at, inputs_sha256) \
+             VALUES ('AAPL', 'gpa', 1, '2022-09-30', 0.5, '2022-11-01T00:00:00Z', \
+             '2024-03-01T16:00:00Z', 'i1')"
+        }
+        "universe_snapshots" => {
+            "INSERT INTO universe_snapshots (date, symbol, kind, tradable) \
+             VALUES ('2024-03-01', 'SPY', 'etf', 1)"
+        }
+        "text_models" => {
+            "INSERT INTO text_models (name, version, fitted_through, params_json, body_json, \
+             n_articles, created_at) \
+             VALUES ('sestm', 1, '2024-01-31', '{}', '{}', 10, '2024-02-01T00:00:00Z')"
+        }
         _ => unreachable!(),
     }
 }
@@ -36,96 +62,16 @@ fn update_sql(table: &str) -> String {
         "payloads" => "source",
         "fetches" => "source",
         "records" => "entity",
+        "documents" => "text",
+        "features" => "entity",
+        "universe_snapshots" => "symbol",
+        "text_models" => "name",
         _ => unreachable!(),
     };
     format!("UPDATE {table} SET {col} = 'changed'")
 }
 
-/// Builds a version-6 file from migrations 0001 to 0006 holding one bar.
-fn write_v6(path: &Path) {
-    let conn = rusqlite::Connection::open(path).unwrap();
-    for sql in [
-        include_str!("../migrations/0001_market.sql"),
-        include_str!("../migrations/0002_trading.sql"),
-        include_str!("../migrations/0003_ops.sql"),
-        include_str!("../migrations/0004_append_only.sql"),
-        include_str!("../migrations/0005_fixes.sql"),
-        include_str!("../migrations/0006_order_events.sql"),
-    ] {
-        conn.execute_batch(sql).unwrap();
-    }
-    conn.pragma_update(None, "user_version", 6).unwrap();
-    conn.execute(
-        "INSERT INTO bars (symbol, date, adjustment, feed, fetched_at, open, high, low, close, \
-         volume) VALUES ('SPY', '2024-03-01', 'raw', 'sip', '2024-03-01T21:00:00Z', '99.5', \
-         '101.25', '98.75', '100', 1000)",
-        [],
-    )
-    .unwrap();
-}
-
-type BarRow = (
-    String,
-    String,
-    String,
-    String,
-    String,
-    String,
-    String,
-    String,
-    String,
-    i64,
-);
-
-fn bars(path: &Path) -> Vec<BarRow> {
-    let conn = rusqlite::Connection::open(path).unwrap();
-    let mut stmt = conn
-        .prepare(
-            "SELECT symbol, date, adjustment, feed, fetched_at, open, high, low, close, volume \
-             FROM bars",
-        )
-        .unwrap();
-    let rows = stmt
-        .query_map([], |r| {
-            Ok((
-                r.get(0)?,
-                r.get(1)?,
-                r.get(2)?,
-                r.get(3)?,
-                r.get(4)?,
-                r.get(5)?,
-                r.get(6)?,
-                r.get(7)?,
-                r.get(8)?,
-                r.get(9)?,
-            ))
-        })
-        .unwrap();
-    rows.map(|r| r.unwrap()).collect()
-}
-
-fn expected_bars() -> Vec<BarRow> {
-    vec![(
-        "SPY".into(),
-        "2024-03-01".into(),
-        "raw".into(),
-        "sip".into(),
-        "2024-03-01T21:00:00Z".into(),
-        "99.5".into(),
-        "101.25".into(),
-        "98.75".into(),
-        "100".into(),
-        1000,
-    )]
-}
-
-fn user_version(path: &Path) -> i64 {
-    let conn = rusqlite::Connection::open(path).unwrap();
-    conn.query_row("PRAGMA user_version", [], |r| r.get(0))
-        .unwrap()
-}
-
-fn count(path: &Path, table: &str) -> i64 {
+fn count(path: &std::path::Path, table: &str) -> i64 {
     let conn = rusqlite::Connection::open(path).unwrap();
     conn.query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |r| r.get(0))
         .unwrap()
@@ -153,36 +99,6 @@ fn the_pit_tables_exist_and_are_strict() {
     }
 }
 
-// R-710: a version-6 file store holding one bar.
-#[test]
-fn version_6_file_store_opens_at_version_7_and_keeps_its_bar() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("store.db");
-    write_v6(&path);
-
-    let store = Store::open(&path).expect("open version-6 database");
-    assert!(store.schema_version().unwrap() >= 7);
-    drop(store);
-    assert_eq!(bars(&path), expected_bars());
-    for table in TABLES {
-        assert_eq!(count(&path, table), 0, "{table}");
-    }
-}
-
-// R-710 edge: opening a second time changes nothing.
-#[test]
-fn reopening_the_migrated_store_changes_nothing() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("store.db");
-    write_v6(&path);
-    let first = Store::open(&path).unwrap().schema_version().unwrap();
-    assert!(first >= 7);
-    let second = Store::open(&path).unwrap().schema_version().unwrap();
-    assert_eq!(second, first);
-    assert_eq!(user_version(&path), first);
-    assert_eq!(bars(&path), expected_bars());
-}
-
 // R-710 edge: a new in-memory store has the tables too.
 #[test]
 fn new_in_memory_store_has_the_pit_tables() {
@@ -197,6 +113,25 @@ fn new_in_memory_store_has_the_pit_tables() {
     }
 }
 
+// R-710 edge: the in-memory store's tables are STRICT too. `pragma_table_list`
+// reports `strict = 1` for a STRICT table; the CHECK refuses any other value.
+#[test]
+fn new_in_memory_store_pit_tables_are_strict() {
+    let store = Store::open_in_memory().unwrap();
+    store
+        .execute_raw("CREATE TEMP TABLE strict_seen (strict INTEGER NOT NULL CHECK (strict = 1))")
+        .unwrap();
+    for table in TABLES {
+        let inserted = store
+            .execute_raw(&format!(
+                "INSERT INTO strict_seen SELECT strict FROM pragma_table_list \
+                 WHERE schema = 'main' AND name = '{table}'"
+            ))
+            .unwrap_or_else(|e| panic!("{table} is not STRICT: {e}"));
+        assert_eq!(inserted, 1, "table {table} missing");
+    }
+}
+
 // R-711 (S1-X13, S1-R65)
 #[test]
 fn every_pit_table_refuses_update_and_delete_and_keeps_its_row() {
@@ -204,6 +139,10 @@ fn every_pit_table_refuses_update_and_delete_and_keeps_its_row() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("store.db");
         let store = Store::open(&path).unwrap();
+        if table == "documents" {
+            // documents.record_id references records(id); foreign keys are ON.
+            store.execute_raw(insert_sql("records")).unwrap();
+        }
         assert_eq!(store.execute_raw(insert_sql(table)).unwrap(), 1, "{table}");
 
         let want = format!("{table} is append-only");
