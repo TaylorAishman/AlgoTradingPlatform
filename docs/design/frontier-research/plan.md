@@ -14,7 +14,8 @@ Stage 6 of the design. Builds `requirements.md` (R-670 to R-877) on `main` at `b
 | Topic | Rule |
 | --- | --- |
 | Dependencies | A step declares a crate dependency in the commit that first uses it (`unused_deps.rs`); such a step lists the crate's `Cargo.toml` and `Cargo.lock` |
-| `Cargo.lock` | After `skeleton`, the chains that change it are ordered: `sources-io`, `data-derive`, `agent-blend`, `validate-registry`, `agent-tools`, `validate-agent-eval` |
+| `Cargo.lock` | The chains that change it are ordered: `skeleton`, `skeleton-model`, `skeleton-store-pit`, `skeleton-sources`, `skeleton-agent`, `skeleton-cli`, `sources-io`, `data-derive`, `agent-blend`, `validate-registry`, `agent-tools`, `validate-agent-eval` |
+| Skeleton chains | `skeleton` is the base every chain is After; the `skeleton-*` chains hold the rest of the walking skeleton, one component each; `skeleton-cli` holds the end-to-end acceptance test (R81) |
 | Module files | W14 writes every `lib.rs` of the new crates with all `pub mod` lines; a later step fills a stub file and never edits those `lib.rs` files |
 | Stubs in landed crates | G44 adds `derive.rs`, `sestm_fit.rs`, `snapshot.rs` to `pt-data`; H20 adds one file per new strategy module to `pt-strategy`; D49 and D50 add `pit.rs` and `agent.rs` to `pt-store` |
 | Schema version | D49 and D50 change the version asserted in `migrate_0005.rs` and `migrate_0006.rs` to 7, then 8 |
@@ -28,16 +29,25 @@ Stage 6 of the design. Builds `requirements.md` (R-670 to R-877) on `main` at `b
 | Chain | Scope | After |
 | --- | --- | --- |
 | guardrails | Every policy test, ban list entry, mutation list entry of guardrails.md section 4 exists | - |
-| skeleton | One source tick, then one recorded dry-run proposal over stored records, runs end to end through the CLI against a mock source with a mock model | - |
+| skeleton | The five new crates are scaffolded; `is_loopback` is public; the session cut functions exist; the money-file scan lists the proposal parser | - |
+| skeleton-config | The ingestion sections with the agent sections parse into config types | skeleton |
+| skeleton-store-schema | Migrations 0007, 0008 create the point-in-time tables with the agent tables | skeleton |
+| skeleton-text | Text is cleaned | skeleton |
+| skeleton-model | The loopback model client completes a chat against the scripted mock model server | skeleton |
+| skeleton-store-pit | The store holds payloads, the fetch log, records | skeleton-store-schema, skeleton-model |
+| skeleton-store-agent | The store holds bundles, proposals, the model-call log | skeleton-store-schema |
+| skeleton-sources | One tick fetches a json_rows source over HTTP into stored records | skeleton-config, skeleton-store-pit |
+| skeleton-agent | The propose loop records one proposal from a reply without tool calls | skeleton-sources, skeleton-store-agent, skeleton-text |
+| skeleton-cli | One source tick, then one recorded dry-run proposal over stored records, runs end to end through the CLI against a mock source with a mock model | skeleton-agent |
 | core-view | HistoryView offers adjusted bars with features; MemoryView serves them | skeleton |
-| config-sources | The ingestion sections are validated | skeleton |
-| config-agent | The agent sections are validated | skeleton |
-| config-hash | The config hash covers the new keys; source secrets load; the example config documents the sections | skeleton |
-| store-features | The store holds documents, features, universe snapshots, text models | skeleton |
-| store-allocation | The store returns the effective allocation of an agent at a date | skeleton |
-| sources-io | Every body format is extracted; every transport fetches | skeleton |
-| sources-tick | The tick honours intervals, repeats, failures, fan-out; a probe prints a response shape | skeleton |
-| text-markup | Filing markup is removed | skeleton |
+| config-sources | The ingestion sections are validated | skeleton-config |
+| config-agent | The agent sections are validated | skeleton-config |
+| config-hash | The config hash covers the new keys; source secrets load; the example config documents the sections | skeleton-config |
+| store-features | The store holds documents, features, universe snapshots, text models | skeleton-store-pit |
+| store-allocation | The store returns the effective allocation of an agent at a date | skeleton-store-agent |
+| sources-io | Every body format is extracted; every transport fetches | skeleton-cli |
+| sources-tick | The tick honours intervals, repeats, failures, fan-out; a probe prints a response shape | sources-io |
+| text-markup | Filing markup is removed | skeleton-text |
 | text-terms | Words, term counts, cosine similarity, novelty are computed | skeleton |
 | text-sestm | The SESTM model is fitted; an article is scored | skeleton, text-terms |
 | stats-changepoint | The run-length posterior of a return series is computed | skeleton |
@@ -53,9 +63,9 @@ Stage 6 of the design. Builds `requirements.md` (R-670 to R-877) on `main` at `b
 | data-sestm | The SESTM model is fitted monthly; headlines are scored per stock per session | data-derive, text-sestm |
 | data-snapshot | The universe is recorded once per session | data-derive |
 | data-view | StoreView serves adjusted bars with features as of an instant | core-view, store-features |
-| agent-toolbox | The model can call the records tool with the universe tool inside the propose loop | skeleton, core-view |
-| agent-proposal | Every malformed model output is refused with its reason | skeleton |
-| agent-bundle | The bundle holds every key of its version; it is byte-identical on rebuild | store-features, store-allocation |
+| agent-toolbox | The model can call the records tool with the universe tool inside the propose loop | skeleton-agent, core-view |
+| agent-proposal | Every malformed model output is refused with its reason | skeleton-agent |
+| agent-bundle | The bundle holds every key of its version; it is byte-identical on rebuild | store-features, store-allocation, skeleton-agent |
 | agent-blend | A stored allocation trades as a strategy | strategy-registry, store-allocation, data-derive |
 | agent-tools | Every tool of the tool box answers as of the bundle | validate-registry, stats-changepoint, data-view, agent-toolbox |
 | agent-loop | The propose loop records failures, repeats nothing, honours the owner allowlist; stored bundles verify | agent-tools, agent-bundle, agent-proposal |
@@ -84,33 +94,33 @@ Stage 6 of the design. Builds `requirements.md` (R-670 to R-877) on `main` at `b
 | W14 | skeleton | Scaffold the five new crates with their error enums | R-680, R-682 | `Cargo.toml` `Cargo.lock` `crates/sources/` `crates/text/` `crates/agent/` `crates/model/` `crates/mock-model/` `crates/archtest/tests/members.rs` | `crates/mock-alpaca/Cargo.toml` `crates/archtest/tests/lints.rs` `crates/archtest/tests/unused_deps.rs` | - | `cargo test -p pt-archtest --test members --test lints --test purity --test lint_exemptions --test unused_deps --test boundaries` |
 | E42 | skeleton | Make is_loopback public | R-690 | `crates/alpaca/src/endpoints.rs` `crates/alpaca/tests/is_loopback.rs` | - | - | `cargo test -p pt-alpaca --test is_loopback` |
 | B08 | skeleton | Add the session cut functions | R-677, R-678, R-679 | `crates/calendar/src/cut.rs` `crates/calendar/src/lib.rs` `crates/calendar/Cargo.toml` `Cargo.lock` `crates/calendar/tests/cut.rs` | `crates/calendar/src/calendar.rs#TradingCalendar` | `docs/reference/digest/cards/research-llm.md` `docs/reference/digest/cards/research-text-signals.md` | `cargo test -p pt-calendar --test cut` |
-| C20 | skeleton | Add the config types of the three ingestion sections | R-700 | `crates/config/src/sources.rs` `crates/config/src/config.rs` `crates/config/src/lib.rs` `crates/config/tests/sections_ingest.rs` | `config/paper-trader.example.toml` `crates/config/src/error.rs#Parse` | - | `cargo test -p pt-config --test sections_ingest` |
-| C21 | skeleton | Add the config types of the three agent sections | R-699 | `crates/config/src/agent.rs` `crates/config/src/config.rs` `crates/config/src/lib.rs` `crates/config/tests/sections_agent.rs` | `config/paper-trader.example.toml` | - | `cargo test -p pt-config --test sections_agent` |
-| D49 | skeleton | Add migration 0007 with the seven point-in-time tables | R-710, R-711 | `crates/store/migrations/0007_pit.sql` `crates/store/src/db.rs` `crates/store/src/lib.rs` `crates/store/src/pit.rs` `crates/store/tests/migrate_0007.rs` `crates/store/tests/migrate_0005.rs` `crates/store/tests/migrate_0006.rs` | `crates/store/migrations/0004_append_only.sql` | `docs/reference/digest/cards/data-storage.md` | `cargo test -p pt-store --test migrate_0007 --test migrate_0005 --test migrate_0006` |
-| D50 | skeleton | Add migration 0008 with the three agent tables | R-712 | `crates/store/migrations/0008_agent.sql` `crates/store/src/db.rs` `crates/store/src/lib.rs` `crates/store/src/agent.rs` `crates/store/tests/migrate_0008.rs` `crates/store/tests/migrate_0005.rs` `crates/store/tests/migrate_0006.rs` | `crates/store/migrations/0004_append_only.sql` | `docs/reference/digest/cards/data-storage.md` | `cargo test -p pt-store --test migrate_0008 --test migrate_0005 --test migrate_0006` |
-| D51 | skeleton | Add the payload store with the fetch log | R-713, R-714 | `crates/store/src/pit.rs` `crates/store/tests/pit_fetches.rs` | `crates/store/src/db.rs#open_in_memory` `crates/store/src/codec.rs` | `docs/reference/digest/cards/data-storage.md` | `cargo test -p pt-store --test pit_fetches` |
-| D52 | skeleton | Add the record repository | R-715, R-716 | `crates/store/src/pit.rs` `crates/store/Cargo.toml` `Cargo.lock` `crates/store/tests/pit_records.rs` | `crates/store/src/codec.rs` `crates/store/src/error.rs#Invalid` | `docs/reference/digest/cards/data-storage.md` `docs/reference/digest/cards/research-llm.md` | `cargo test -p pt-store --test pit_records` |
-| D53 | skeleton | Add the bundle repository | R-721 | `crates/store/src/agent.rs` `crates/store/tests/agent_bundles.rs` | `crates/store/src/codec.rs` | - | `cargo test -p pt-store --test agent_bundles` |
-| D54 | skeleton | Add the proposal repository | R-723 | `crates/store/src/agent.rs` `crates/store/tests/agent_proposals.rs` | `crates/store/src/codec.rs` | - | `cargo test -p pt-store --test agent_proposals` |
-| D55 | skeleton | Add the model-call log | R-722 | `crates/store/src/agent.rs` `crates/store/tests/agent_model_calls.rs` | `crates/store/src/codec.rs` | `docs/reference/digest/cards/research-llm-agents-eval.md` | `cargo test -p pt-store --test agent_model_calls` |
-| S01 | skeleton | Add parse_instant | R-771 | `crates/sources/Cargo.toml` `Cargo.lock` `crates/sources/src/extract.rs` `crates/sources/tests/parse_instant.rs` | - | `docs/reference/digest/cards/research-llm.md` | `cargo test -p pt-sources --test parse_instant` |
-| S02 | skeleton | Add extraction of json_rows bodies | R-772 | `crates/sources/Cargo.toml` `Cargo.lock` `crates/sources/src/extract.rs` `crates/sources/tests/extract_rows.rs` `crates/sources/tests/fixtures/sources/observations.json` | `crates/config/src/sources.rs#SourceCfg` `crates/store/src/pit.rs#NewRecord` | `docs/reference/digest/cards/data-storage.md` | `cargo test -p pt-sources --test extract_rows` |
-| S03 | skeleton | Add the HTTP transport | R-777 | `crates/sources/Cargo.toml` `Cargo.lock` `crates/sources/src/transport.rs` `crates/sources/tests/http_transport.rs` | `crates/alpaca/src/endpoints.rs#is_loopback` `crates/alpaca/src/limiter.rs#Sleeper` `crates/config/src/secrets.rs#Secret` `crates/archtest/tests/http_timeouts.rs` | - | `cargo test -p pt-sources --test http_transport` |
-| S04 | skeleton | Add the ingest tick | R-782, R-787 | `crates/sources/Cargo.toml` `Cargo.lock` `crates/sources/src/tick.rs` `crates/sources/tests/tick_basic.rs` | `crates/store/src/pit.rs#put_payload` `crates/store/src/pit.rs#log_fetch` `crates/store/src/pit.rs#put_records` `crates/core/src/clock.rs#FixedClock` `crates/sources/tests/fixtures/sources/observations.json` | `docs/reference/digest/cards/data-storage.md` | `cargo test -p pt-sources --test tick_basic` |
-| T01 | skeleton | Add the text cleaner | R-790 | `crates/text/src/normalize.rs` `crates/text/tests/clean.rs` | - | - | `cargo test -p pt-text --test clean` |
-| Y01 | skeleton | Add the scripted mock model server | R-843, R-844, R-845 | `crates/mock-model/src/server.rs` `crates/mock-model/Cargo.toml` `Cargo.lock` `crates/mock-model/tests/server.rs` `crates/mock-model/tests/stall.rs` | `crates/mock-alpaca/src/server.rs#reply_next` | - | `cargo test -p pt-mock-model --test server && cargo test -p pt-mock-model --test stall -- --ignored` |
-| X01 | skeleton | Add the model wire types | R-835, R-837 | `crates/model/src/wire.rs` `crates/model/Cargo.toml` `Cargo.lock` `crates/model/tests/wire.rs` | - | `docs/reference/digest/cards/ml-llm.md` | `cargo test -p pt-model --test wire` |
-| X02 | skeleton | Add the loopback model client | R-836, R-838, R-839, R-870 | `crates/model/src/client.rs` `crates/model/Cargo.toml` `Cargo.lock` `crates/model/tests/client.rs` `crates/model/tests/client_timeout.rs` | `crates/alpaca/src/endpoints.rs#is_loopback` `crates/mock-model/src/server.rs#MockModel` `crates/model/src/wire.rs#ChatRequest` `crates/archtest/tests/http_timeouts.rs` | - | `cargo test -p pt-model --test client && cargo test -p pt-model --test client_timeout -- --ignored` |
-| U01 | skeleton | Add the agent ID | R-740 | `crates/agent/Cargo.toml` `Cargo.lock` `crates/agent/src/agent_id.rs` `crates/agent/tests/agent_id.rs` | - | `docs/reference/digest/cards/research-llm-agents-eval.md` | `cargo test -p pt-agent --test agent_id` |
-| U02 | skeleton | Add the proposal parser | R-747 | `crates/agent/Cargo.toml` `Cargo.lock` `crates/agent/src/proposal.rs` `crates/agent/tests/proposal_valid.rs` | - | `docs/reference/digest/cards/research-llm-agents-eval.md` | `cargo test -p pt-agent --test proposal_valid` |
 | W15 | skeleton | Add the proposal parser to the money-file list | R-873 | `crates/archtest/tests/money_and_orders.rs` | `crates/agent/src/proposal.rs` | - | `cargo test -p pt-archtest --test money_and_orders` |
-| U03 | skeleton | Add the bundle builder | R-741 | `crates/agent/Cargo.toml` `Cargo.lock` `crates/agent/src/bundle.rs` `crates/agent/tests/bundle_build.rs` | - | `docs/reference/digest/cards/research-llm-agents-eval.md` | `cargo test -p pt-agent --test bundle_build` |
-| U04 | skeleton | Add the prompt builder | R-744 | `crates/agent/Cargo.toml` `Cargo.lock` `crates/agent/src/prompt.rs` `crates/agent/prompts/system-v1.txt` `crates/agent/tests/prompt.rs` | `crates/model/src/wire.rs#Message` | `docs/reference/digest/cards/research-llm.md` | `cargo test -p pt-agent --test prompt` |
-| U05 | skeleton | Add the bundle input loader for macro records | R-759 | `crates/agent/Cargo.toml` `Cargo.lock` `crates/agent/src/store_view.rs` `crates/agent/tests/load_inputs_basic.rs` | `crates/store/src/pit.rs#records_before` `crates/calendar/src/cut.rs#session_cut` `crates/text/src/normalize.rs#clean` `crates/agent/src/bundle.rs#BundleInputs` | `docs/reference/digest/cards/research-llm.md` | `cargo test -p pt-agent --test load_inputs_basic` |
-| U06 | skeleton | Add the propose loop for replies without tool calls | R-751 | `crates/agent/Cargo.toml` `Cargo.lock` `crates/agent/src/run.rs` `crates/agent/tests/propose_valid.rs` `crates/agent/tests/common/mod.rs` | `crates/model/src/client.rs#ModelClient` `crates/mock-model/src/server.rs#MockModel` `crates/store/src/agent.rs#put_proposal` `crates/store/src/agent.rs#put_bundle` `crates/store/src/agent.rs#log_model_call` `crates/core/src/clock.rs#FixedClock` `crates/agent/src/store_view.rs#load_inputs` `crates/agent/src/prompt.rs#initial_messages` `crates/agent/src/proposal.rs#parse` `crates/agent/src/agent_id.rs#agent_id` | `docs/reference/digest/cards/ml-llm.md` `docs/reference/digest/cards/research-llm-agents-eval.md` | `cargo test -p pt-agent --test propose_valid` |
-| R79 | skeleton | Add the ingest tick command | R-767 | `crates/cli/src/cli.rs` `crates/cli/src/main.rs` `crates/cli/src/cmd_ingest.rs` `crates/cli/src/wiring.rs` `crates/cli/Cargo.toml` `Cargo.lock` `crates/cli/tests/ingest_tick.rs` `crates/cli/tests/common/sources.rs` `crates/cli/tests/common/mod.rs` | `crates/sources/src/tick.rs#tick` `crates/sources/src/transport.rs#HttpTransport` `crates/cli/src/wiring.rs#open_store` `crates/cli/src/main.rs#minimum_stage` `crates/sources/tests/fixtures/sources/observations.json` | - | `cargo test -p pt-cli --test ingest_tick` |
-| R80 | skeleton | Add the agent propose command for a given session | R-859 | `crates/cli/src/cli.rs` `crates/cli/src/main.rs` `crates/cli/src/cmd_agent.rs` `crates/cli/src/wiring.rs` `crates/cli/Cargo.toml` `Cargo.lock` `crates/cli/tests/agent_propose.rs` `crates/cli/tests/common/agent.rs` `crates/cli/tests/common/mod.rs` | `crates/agent/src/run.rs#propose` `crates/model/src/client.rs#ModelClient` `crates/mock-model/src/server.rs#MockModel` `crates/gate/src/owner.rs#strategy_allowlist` `crates/cli/src/wiring.rs#load_owner` `crates/calendar/src/cut.rs#session_cut` | `docs/reference/digest/cards/research-llm-agents-eval.md` | `cargo test -p pt-cli --test agent_propose` |
-| R81 | skeleton | Add the end-to-end test from ingest tick to recorded proposal | R-864 | `crates/cli/tests/e2e_agent_thin.rs` | `crates/cli/tests/common/agent.rs` `crates/cli/tests/common/sources.rs` `crates/cli/src/cmd_agent.rs` `crates/cli/src/cmd_ingest.rs` `crates/store/src/pit.rs#put_records` `crates/store/src/agent.rs#proposals` | `docs/reference/digest/cards/research-llm-agents-eval.md` | `cargo test -p pt-cli --test e2e_agent_thin` |
+| C20 | skeleton-config | Add the config types of the three ingestion sections | R-700 | `crates/config/src/sources.rs` `crates/config/src/config.rs` `crates/config/src/lib.rs` `crates/config/tests/sections_ingest.rs` | `config/paper-trader.example.toml` `crates/config/src/error.rs#Parse` | - | `cargo test -p pt-config --test sections_ingest` |
+| C21 | skeleton-config | Add the config types of the three agent sections | R-699 | `crates/config/src/agent.rs` `crates/config/src/config.rs` `crates/config/src/lib.rs` `crates/config/tests/sections_agent.rs` | `config/paper-trader.example.toml` | - | `cargo test -p pt-config --test sections_agent` |
+| D49 | skeleton-store-schema | Add migration 0007 with the seven point-in-time tables | R-710, R-711 | `crates/store/migrations/0007_pit.sql` `crates/store/src/db.rs` `crates/store/src/lib.rs` `crates/store/src/pit.rs` `crates/store/tests/migrate_0007.rs` `crates/store/tests/migrate_0005.rs` `crates/store/tests/migrate_0006.rs` | `crates/store/migrations/0004_append_only.sql` | `docs/reference/digest/cards/data-storage.md` | `cargo test -p pt-store --test migrate_0007 --test migrate_0005 --test migrate_0006` |
+| D50 | skeleton-store-schema | Add migration 0008 with the three agent tables | R-712 | `crates/store/migrations/0008_agent.sql` `crates/store/src/db.rs` `crates/store/src/lib.rs` `crates/store/src/agent.rs` `crates/store/tests/migrate_0008.rs` `crates/store/tests/migrate_0005.rs` `crates/store/tests/migrate_0006.rs` | `crates/store/migrations/0004_append_only.sql` | `docs/reference/digest/cards/data-storage.md` | `cargo test -p pt-store --test migrate_0008 --test migrate_0005 --test migrate_0006` |
+| D51 | skeleton-store-pit | Add the payload store with the fetch log | R-713, R-714 | `crates/store/src/pit.rs` `crates/store/tests/pit_fetches.rs` | `crates/store/src/db.rs#open_in_memory` `crates/store/src/codec.rs` | `docs/reference/digest/cards/data-storage.md` | `cargo test -p pt-store --test pit_fetches` |
+| D52 | skeleton-store-pit | Add the record repository | R-715, R-716 | `crates/store/src/pit.rs` `crates/store/Cargo.toml` `Cargo.lock` `crates/store/tests/pit_records.rs` | `crates/store/src/codec.rs` `crates/store/src/error.rs#Invalid` | `docs/reference/digest/cards/data-storage.md` `docs/reference/digest/cards/research-llm.md` | `cargo test -p pt-store --test pit_records` |
+| D53 | skeleton-store-agent | Add the bundle repository | R-721 | `crates/store/src/agent.rs` `crates/store/tests/agent_bundles.rs` | `crates/store/src/codec.rs` | - | `cargo test -p pt-store --test agent_bundles` |
+| D54 | skeleton-store-agent | Add the proposal repository | R-723 | `crates/store/src/agent.rs` `crates/store/tests/agent_proposals.rs` | `crates/store/src/codec.rs` | - | `cargo test -p pt-store --test agent_proposals` |
+| D55 | skeleton-store-agent | Add the model-call log | R-722 | `crates/store/src/agent.rs` `crates/store/tests/agent_model_calls.rs` | `crates/store/src/codec.rs` | `docs/reference/digest/cards/research-llm-agents-eval.md` | `cargo test -p pt-store --test agent_model_calls` |
+| S01 | skeleton-sources | Add parse_instant | R-771 | `crates/sources/Cargo.toml` `Cargo.lock` `crates/sources/src/extract.rs` `crates/sources/tests/parse_instant.rs` | - | `docs/reference/digest/cards/research-llm.md` | `cargo test -p pt-sources --test parse_instant` |
+| S02 | skeleton-sources | Add extraction of json_rows bodies | R-772 | `crates/sources/Cargo.toml` `Cargo.lock` `crates/sources/src/extract.rs` `crates/sources/tests/extract_rows.rs` `crates/sources/tests/fixtures/sources/observations.json` | `crates/config/src/sources.rs#SourceCfg` `crates/store/src/pit.rs#NewRecord` | `docs/reference/digest/cards/data-storage.md` | `cargo test -p pt-sources --test extract_rows` |
+| S03 | skeleton-sources | Add the HTTP transport | R-777 | `crates/sources/Cargo.toml` `Cargo.lock` `crates/sources/src/transport.rs` `crates/sources/tests/http_transport.rs` | `crates/alpaca/src/endpoints.rs#is_loopback` `crates/alpaca/src/limiter.rs#Sleeper` `crates/config/src/secrets.rs#Secret` `crates/archtest/tests/http_timeouts.rs` | - | `cargo test -p pt-sources --test http_transport` |
+| S04 | skeleton-sources | Add the ingest tick | R-782, R-787 | `crates/sources/Cargo.toml` `Cargo.lock` `crates/sources/src/tick.rs` `crates/sources/tests/tick_basic.rs` | `crates/store/src/pit.rs#put_payload` `crates/store/src/pit.rs#log_fetch` `crates/store/src/pit.rs#put_records` `crates/core/src/clock.rs#FixedClock` `crates/sources/tests/fixtures/sources/observations.json` | `docs/reference/digest/cards/data-storage.md` | `cargo test -p pt-sources --test tick_basic` |
+| T01 | skeleton-text | Add the text cleaner | R-790 | `crates/text/src/normalize.rs` `crates/text/tests/clean.rs` | - | - | `cargo test -p pt-text --test clean` |
+| Y01 | skeleton-model | Add the scripted mock model server | R-843, R-844, R-845 | `crates/mock-model/src/server.rs` `crates/mock-model/Cargo.toml` `Cargo.lock` `crates/mock-model/tests/server.rs` `crates/mock-model/tests/stall.rs` | `crates/mock-alpaca/src/server.rs#reply_next` | - | `cargo test -p pt-mock-model --test server && cargo test -p pt-mock-model --test stall -- --ignored` |
+| X01 | skeleton-model | Add the model wire types | R-835, R-837 | `crates/model/src/wire.rs` `crates/model/Cargo.toml` `Cargo.lock` `crates/model/tests/wire.rs` | - | `docs/reference/digest/cards/ml-llm.md` | `cargo test -p pt-model --test wire` |
+| X02 | skeleton-model | Add the loopback model client | R-836, R-838, R-839, R-870 | `crates/model/src/client.rs` `crates/model/Cargo.toml` `Cargo.lock` `crates/model/tests/client.rs` `crates/model/tests/client_timeout.rs` | `crates/alpaca/src/endpoints.rs#is_loopback` `crates/mock-model/src/server.rs#MockModel` `crates/model/src/wire.rs#ChatRequest` `crates/archtest/tests/http_timeouts.rs` | - | `cargo test -p pt-model --test client && cargo test -p pt-model --test client_timeout -- --ignored` |
+| U01 | skeleton-agent | Add the agent ID | R-740 | `crates/agent/Cargo.toml` `Cargo.lock` `crates/agent/src/agent_id.rs` `crates/agent/tests/agent_id.rs` | - | `docs/reference/digest/cards/research-llm-agents-eval.md` | `cargo test -p pt-agent --test agent_id` |
+| U02 | skeleton-agent | Add the proposal parser | R-747 | `crates/agent/Cargo.toml` `Cargo.lock` `crates/agent/src/proposal.rs` `crates/agent/tests/proposal_valid.rs` | - | `docs/reference/digest/cards/research-llm-agents-eval.md` | `cargo test -p pt-agent --test proposal_valid` |
+| U03 | skeleton-agent | Add the bundle builder | R-741 | `crates/agent/Cargo.toml` `Cargo.lock` `crates/agent/src/bundle.rs` `crates/agent/tests/bundle_build.rs` | - | `docs/reference/digest/cards/research-llm-agents-eval.md` | `cargo test -p pt-agent --test bundle_build` |
+| U04 | skeleton-agent | Add the prompt builder | R-744 | `crates/agent/Cargo.toml` `Cargo.lock` `crates/agent/src/prompt.rs` `crates/agent/prompts/system-v1.txt` `crates/agent/tests/prompt.rs` | `crates/model/src/wire.rs#Message` | `docs/reference/digest/cards/research-llm.md` | `cargo test -p pt-agent --test prompt` |
+| U05 | skeleton-agent | Add the bundle input loader for macro records | R-759 | `crates/agent/Cargo.toml` `Cargo.lock` `crates/agent/src/store_view.rs` `crates/agent/tests/load_inputs_basic.rs` | `crates/store/src/pit.rs#records_before` `crates/calendar/src/cut.rs#session_cut` `crates/text/src/normalize.rs#clean` `crates/agent/src/bundle.rs#BundleInputs` | `docs/reference/digest/cards/research-llm.md` | `cargo test -p pt-agent --test load_inputs_basic` |
+| U06 | skeleton-agent | Add the propose loop for replies without tool calls | R-751 | `crates/agent/Cargo.toml` `Cargo.lock` `crates/agent/src/run.rs` `crates/agent/tests/propose_valid.rs` `crates/agent/tests/common/mod.rs` | `crates/model/src/client.rs#ModelClient` `crates/mock-model/src/server.rs#MockModel` `crates/store/src/agent.rs#put_proposal` `crates/store/src/agent.rs#put_bundle` `crates/store/src/agent.rs#log_model_call` `crates/core/src/clock.rs#FixedClock` `crates/agent/src/store_view.rs#load_inputs` `crates/agent/src/prompt.rs#initial_messages` `crates/agent/src/proposal.rs#parse` `crates/agent/src/agent_id.rs#agent_id` | `docs/reference/digest/cards/ml-llm.md` `docs/reference/digest/cards/research-llm-agents-eval.md` | `cargo test -p pt-agent --test propose_valid` |
+| R79 | skeleton-cli | Add the ingest tick command | R-767 | `crates/cli/src/cli.rs` `crates/cli/src/main.rs` `crates/cli/src/cmd_ingest.rs` `crates/cli/src/wiring.rs` `crates/cli/Cargo.toml` `Cargo.lock` `crates/cli/tests/ingest_tick.rs` `crates/cli/tests/common/sources.rs` `crates/cli/tests/common/mod.rs` | `crates/sources/src/tick.rs#tick` `crates/sources/src/transport.rs#HttpTransport` `crates/cli/src/wiring.rs#open_store` `crates/cli/src/main.rs#minimum_stage` `crates/sources/tests/fixtures/sources/observations.json` | - | `cargo test -p pt-cli --test ingest_tick` |
+| R80 | skeleton-cli | Add the agent propose command for a given session | R-859 | `crates/cli/src/cli.rs` `crates/cli/src/main.rs` `crates/cli/src/cmd_agent.rs` `crates/cli/src/wiring.rs` `crates/cli/Cargo.toml` `Cargo.lock` `crates/cli/tests/agent_propose.rs` `crates/cli/tests/common/agent.rs` `crates/cli/tests/common/mod.rs` | `crates/agent/src/run.rs#propose` `crates/model/src/client.rs#ModelClient` `crates/mock-model/src/server.rs#MockModel` `crates/gate/src/owner.rs#strategy_allowlist` `crates/cli/src/wiring.rs#load_owner` `crates/calendar/src/cut.rs#session_cut` | `docs/reference/digest/cards/research-llm-agents-eval.md` | `cargo test -p pt-cli --test agent_propose` |
+| R81 | skeleton-cli | Add the end-to-end test from ingest tick to recorded proposal | R-864 | `crates/cli/tests/e2e_agent_thin.rs` | `crates/cli/tests/common/agent.rs` `crates/cli/tests/common/sources.rs` `crates/cli/src/cmd_agent.rs` `crates/cli/src/cmd_ingest.rs` `crates/store/src/pit.rs#put_records` `crates/store/src/agent.rs#proposals` | `docs/reference/digest/cards/research-llm-agents-eval.md` | `cargo test -p pt-cli --test e2e_agent_thin` |
 | A14 | core-view | Add the feature types with the two default methods of HistoryView | R-670, R-671 | `crates/core/src/view.rs` `crates/core/src/error.rs` `crates/core/tests/view_features.rs` | `crates/core/tests/view_traits.rs` | - | `cargo test -p pt-core --test view_features --test view_traits` |
 | A15 | core-view | Add the MemoryView setters for adjusted bars with features | R-672, R-673 | `crates/core/src/view.rs` `crates/core/tests/memory_view_features.rs` | - | - | `cargo test -p pt-core --test memory_view_features` |
 | C22 | config-sources | Validate the source entries | R-701 | `crates/config/src/sources.rs` `crates/config/tests/validate_sources.rs` | `crates/config/src/error.rs#Invalid` `crates/config/src/config.rs#validate` | - | `cargo test -p pt-config --test validate_sources` |
@@ -245,20 +255,24 @@ Stage 6 of the design. Builds `requirements.md` (R-670 to R-877) on `main` at `b
 Wave | Chains that can run together
 --- | ---
 1 | guardrails (9)
-2 | skeleton (30)
-3 | core-view (2), config-sources (3), config-agent (3), config-hash (3), store-features (4), store-allocation (1), sources-io (7), sources-tick (8), text-markup (1), text-terms (5), stats-changepoint (4), strategy-base (2), agent-proposal (1)
-4 | text-sestm (3), strategy-trend-a (2), strategy-trend-b (2), strategy-erc (2), strategy-pairs (3), strategy-alphas (3), strategy-features (3), data-derive (7), data-view (1), agent-toolbox (3), agent-bundle (7)
-5 | strategy-registry (3), data-sestm (2), data-snapshot (1), cli-ingest (5)
-6 | agent-blend (3), validate-leak (1)
-7 | validate-registry (2)
-8 | agent-tools (4), cli-strategy (3)
-9 | agent-loop (4)
-10 | validate-agent-eval (7)
-11 | cli-agent (5)
-12 | cli-run (4)
-13 | cli-final (4)
+2 | skeleton (4)
+3 | skeleton-config (2), skeleton-store-schema (2), skeleton-text (1), skeleton-model (3), core-view (2), text-terms (5), stats-changepoint (4), strategy-base (2)
+4 | skeleton-store-pit (2), skeleton-store-agent (3), config-sources (3), config-agent (3), config-hash (3), text-markup (1), text-sestm (3), strategy-trend-a (2), strategy-trend-b (2), strategy-erc (2), strategy-pairs (3), strategy-alphas (3), strategy-features (3)
+5 | skeleton-sources (4), store-features (4), store-allocation (1), strategy-registry (3)
+6 | skeleton-agent (6), data-view (1), validate-leak (1)
+7 | skeleton-cli (3), agent-toolbox (3), agent-proposal (1), agent-bundle (7)
+8 | sources-io (7)
+9 | sources-tick (8), data-derive (7)
+10 | data-sestm (2), data-snapshot (1), agent-blend (3), cli-ingest (5)
+11 | validate-registry (2)
+12 | agent-tools (4), cli-strategy (3)
+13 | agent-loop (4)
+14 | validate-agent-eval (7)
+15 | cli-agent (5)
+16 | cli-run (4)
+17 | cli-final (4)
 
-40 chains, 167 steps. Widest wave: 13 chains. Longest chain: 30 steps.
+49 chains, 167 steps. Widest wave: 13 chains. Longest chain: 9 steps.
 
 ## Open questions
 
