@@ -1,0 +1,79 @@
+# frontier-research: guardrails
+
+Stage 5 of the design. Built from `standards.md`, `requirements.md` and `CLAUDE.md`. Toolchain: cargo 1.100.0, `rustfmt`, Clippy, `pt-archtest`, `cargo deny`, `gitleaks`, `cargo llvm-cov`, `cargo mutants`, GitHub Actions, the devteam scripts. Code state: `main` at `bb699fa`.
+
+## 1. Tiers
+
+| Tier | Trigger | Command | Budget |
+| --- | --- | --- | --- |
+| T0 | each step | `CHECK_T0` in `.devteam/config`: format, both Clippy calls and the tests of the changed crates and `pt-archtest` | `T0_BUDGET=120` s |
+| T1 | chain tip, merge, landing | `CHECK_T1`: format, both Clippy calls, `cargo test --workspace --locked`, `cargo build --workspace --locked` | `T1_BUDGET=600` s |
+| T2 | integration commit, in CI | T1 at every step commit; `cargo deny`; `gitleaks`; `cargo llvm-cov`; `cargo mutants --in-diff` | gates landing |
+| T3 | scheduled, default branch | `cargo test --workspace --locked -- --ignored`; `cargo mutants --workspace` | reports |
+
+No tier changes. `CHECK_T0` maps `crates/<dir>/` to `-p pt-<dir>`, which holds for the five new crates (`sources`, `text`, `agent`, `model`, `mock-model`).
+
+## 2. Carried-over invariants
+
+GR-01 to GR-33 of `docs/design/codebase-audit/guardrails.md` stay as written. Each mechanism exists at `bb699fa`: the fifteen files of `crates/archtest/tests/`, `deny.toml`, `.gitleaks.toml`, `.cargo/mutants.toml`, `.github/workflows/ci.yml`, `.github/workflows/t3.yml`, the two `CHECK` values and the devteam hooks. They cover ST-01 to ST-32 and every `CLAUDE.md` invariant.
+
+| Carried row | Covers in this design without change | Exists |
+| --- | --- | --- |
+| GR-01, GR-02, GR-03, GR-04 | Format, Clippy, no panicking call, no `unsafe` in the five new crates (workspace lints, `crates/archtest/tests/lints.rs` reads every manifest) | yes |
+| GR-10 | ST-18 and the first clause of R-682: one error enum per new crate in `src/error.rs` (`crates/archtest/tests/purity.rs` reads every crate) | yes |
+| GR-14, GR-15 | ST-26, ST-27 for the new tests (`crates/archtest/tests/determinism.rs` reads every `tests/` directory) | yes |
+| GR-16 | ST-29: the agents of `pt-sources` and `pt-model` set a total timeout (`crates/archtest/tests/http_timeouts.rs` reads every crate) | yes |
+| GR-18, GR-19, GR-20, GR-21, GR-23 | Licences, advisories, secrets, the 80% coverage floor, the per-step check | yes |
+| GR-26, GR-30, GR-31, GR-32, GR-33 | Step budget, step size, no agent reads a secrets file, no unused dependency, owner-only paths | yes |
+
+## 3. New invariants
+
+| ID | Invariant | Tier | Mechanism | Exists |
+| --- | --- | --- | --- | --- |
+| GR-34 | ST-33, R-865: every table of migration `0007` or later has a no-update and a no-delete trigger | T1 | `crates/archtest/tests/append_only_tables.rs` | no |
+| GR-35 | ST-34, R-872: the pure files of the new crates import no I/O, clock or environment and hold no shared state | T1 | `crates/archtest/tests/purity.rs`, pure-file list | no |
+| GR-36 | ST-35, R-866: no source file of `pt-sources`, `pt-model`, `pt-agent`, `pt-text` names a host | T1 | `crates/archtest/tests/no_hosts.rs` | no |
+| GR-37 | ST-37, R-869: no ML runtime, Python bridge, async runtime or columnar engine among the dependencies | T2 | `cargo deny check bans` with `[bans] deny` in `deny.toml`, job `audit` of `.github/workflows/ci.yml`; the list is asserted at T1 by `crates/archtest/tests/repo_content.rs` | no |
+| GR-38 | ST-38, R-867: model output becomes an allocation in one file | T1 | `crates/archtest/tests/agent_boundaries.rs` | no |
+| GR-39 | ST-39, R-867: message roles are written in two files | T1 | `crates/archtest/tests/agent_boundaries.rs` | no |
+| GR-40 | ST-40, R-867: no order, file or process call under `crates/agent/src` or `crates/model/src` | T1 | `crates/archtest/tests/agent_boundaries.rs` | no |
+| GR-41 | ST-44, R-867: the model client checks `is_loopback` and is the only agent builder of `pt-model` | T1 | `crates/archtest/tests/agent_boundaries.rs` | no |
+| GR-42 | ST-45, R-868: no tracked `.py`, `.ipynb`, `.onnx`, `.gguf` or `.safetensors` file | T1 | `crates/archtest/tests/repo_content.rs` | no |
+| GR-43 | ST-46, R-868: every source fixture is marked synthetic | T1 | `crates/archtest/tests/repo_content.rs` | no |
+| GR-44 | R-683 (standards precedence row 17): the one new crate-level lint exemption is `expect_used` in `crates/mock-model/src/lib.rs` | T1 | `crates/archtest/tests/lint_exemptions.rs` | no |
+| GR-45 | R-871: the files that decide what can trade are mutation-tested | T2 | `examine_globs` of `.cargo/mutants.toml`, job `mutants`; the list is asserted at T1 by `crates/archtest/tests/repo_content.rs` | no |
+| GR-46 | R-870: tick of 20 sources not due under 1 s; bundle of 500 records under 1 s; changepoint on 2,520 returns under 1 s; 1,000,000 term counts under 2 s; model timeout of 2 s returns in under 4 s | T3 | Five `#[ignore]` tests run by `.github/workflows/t3.yml`; R-839 and R-845 are `#[ignore]` tests of the same run | no |
+| GR-47 | R-680, `CLAUDE.md`: twenty-five workspace packages | T1 | `crates/archtest/tests/members.rs` | no |
+| GR-48 | R-681: `pt-text` has no workspace dependency; `pt-agent` and `pt-model` cannot reach `pt-live` or `pt-gate`; `pt-sources` cannot reach `pt-agent`, `pt-model`, `pt-strategy` | T1 | `crates/archtest/tests/boundaries.rs` | no |
+| GR-49 | ST-01, R-873, `CLAUDE.md` "money is decimal": `crates/agent/src/proposal.rs` holds no float | T1 | `MONEY_FILES` of `crates/archtest/tests/money_and_orders.rs` | no |
+| GR-50 | `CLAUDE.md` "use fake keys": no source key reaches an output, an error text or a `Debug` text | T0 | Tests of R-708, R-777 and R-874 with `FAKE-SOURCE-KEY` | no |
+| GR-51 | ST-36, ST-41, ST-42, ST-43 (`review` enforcement) | - | No row: `REVIEW.md` rules, read by the reviewer | - |
+
+## 4. Chain `guardrails`
+
+The chain builds the rows whose mechanism does not depend on new code. Each test passes while the scanned packages, directories and files do not exist, and binds from the step that creates them; `members.rs` (GR-47) pins their existence from W14.
+
+| Row | Built by |
+| --- | --- |
+| GR-34 | Z12 |
+| GR-35 | Z13 |
+| GR-36 | Z14 |
+| GR-38, GR-39, GR-40, GR-41 | Z15 |
+| GR-42, GR-43 | Z16 |
+| GR-37 | Z17 |
+| GR-45 | Z18 |
+| GR-44 | Z19 |
+| GR-48 | Z20 |
+
+## 5. Rows that are not built first
+
+Their mechanism needs code of this design.
+
+| Row | Built by | Reason |
+| --- | --- | --- |
+| GR-47 | W14 (chain `skeleton`) | The member list changes in the commit that adds the crates |
+| GR-49 | W15 (chain `skeleton`) | The scan reads a file that W14 creates; the landed scan fails on a missing file |
+| GR-46 | X02, S19, U17, M26, T07, Y01 | Each test measures code of its own chain |
+| GR-50 | C29, S03, R85 | The tests exercise the code they guard |
+
+No change to `.devteam/config` or `.github/workflows/`: the scheduled workflow already runs every `#[ignore]` test, and the `audit` and `mutants` jobs already read `deny.toml` and `.cargo/mutants.toml`.
