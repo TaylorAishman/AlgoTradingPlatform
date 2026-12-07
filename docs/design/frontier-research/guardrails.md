@@ -2,11 +2,13 @@
 
 Stage 5 of the design. Built from `standards.md`, `requirements.md` and `CLAUDE.md`. Toolchain: cargo 1.100.0, `rustfmt`, Clippy, `pt-archtest`, `cargo deny`, `gitleaks`, `cargo llvm-cov`, `cargo mutants`, GitHub Actions, the devteam scripts. Code state: `main` at `bb699fa`.
 
+Revision 1 (2026-12-06): GR-16 gains its holder-list edits (R-887); GR-52 is new (R-682); `T0_BUDGET` is 180 s. No tier and no other row changes.
+
 ## 1. Tiers
 
 | Tier | Trigger | Command | Budget |
 | --- | --- | --- | --- |
-| T0 | each step | `CHECK_T0` in `.devteam/config`: format, both Clippy calls and the tests of the changed crates and `pt-archtest` | `T0_BUDGET=120` s |
+| T0 | each step | `CHECK_T0` in `.devteam/config`: format, both Clippy calls and the tests of the changed crates and `pt-archtest` | `T0_BUDGET=180` s |
 | T1 | chain tip, merge, landing | `CHECK_T1`: format, both Clippy calls, `cargo test --workspace --locked`, `cargo build --workspace --locked` | `T1_BUDGET=600` s |
 | T2 | integration commit, in CI | T1 at every step commit; `cargo deny`; `gitleaks`; `cargo llvm-cov`; `cargo mutants --in-diff` | gates landing |
 | T3 | scheduled, default branch | `cargo test --workspace --locked -- --ignored`; `cargo mutants --workspace` | reports |
@@ -22,7 +24,7 @@ GR-01 to GR-33 of `docs/design/codebase-audit/guardrails.md` stay as written. Ea
 | GR-01, GR-02, GR-03, GR-04 | Format, Clippy, no panicking call, no `unsafe` in the five new crates (workspace lints, `crates/archtest/tests/lints.rs` reads every manifest) | yes |
 | GR-10 | ST-18 and the first clause of R-682: one error enum per new crate in `src/error.rs` (`crates/archtest/tests/purity.rs` reads every crate) | yes |
 | GR-14, GR-15 | ST-26, ST-27 for the new tests (`crates/archtest/tests/determinism.rs` reads every `tests/` directory) | yes |
-| GR-16 | ST-29: the agents of `pt-sources` and `pt-model` set a total timeout (`crates/archtest/tests/http_timeouts.rs` reads every crate) | yes |
+| GR-16 | ST-29, R-887: the agents of `pt-sources` and `pt-model` set a total timeout (`crates/archtest/tests/http_timeouts.rs` reads every crate and asserts the exact list of files that build an agent; the step that adds a builder adds its file to the list, section 5) | yes |
 | GR-18, GR-19, GR-20, GR-21, GR-23 | Licences, advisories, secrets, the 80% coverage floor, the per-step check | yes |
 | GR-26, GR-30, GR-31, GR-32, GR-33 | Step budget, step size, no agent reads a secrets file, no unused dependency, owner-only paths | yes |
 
@@ -48,6 +50,7 @@ GR-01 to GR-33 of `docs/design/codebase-audit/guardrails.md` stay as written. Ea
 | GR-49 | ST-01, R-873, `CLAUDE.md` "money is decimal": `crates/agent/src/proposal.rs` holds no float | T1 | `MONEY_FILES` of `crates/archtest/tests/money_and_orders.rs` | no |
 | GR-50 | `CLAUDE.md` "use fake keys": no source key reaches an output, an error text or a `Debug` text | T0 | Tests of R-708, R-777 and R-874 with `FAKE-SOURCE-KEY` | no |
 | GR-51 | ST-36, ST-41, ST-42, ST-43 (`review` enforcement) | - | No row: `REVIEW.md` rules, read by the reviewer | - |
+| GR-52 | ST-18, R-682 (revision 1): the error enums of the four new crates hold exactly the variants and message texts of architecture 6.13, and the two aliases of `AgentError` exist | T1 | `crates/archtest/tests/error_enums.rs` | no |
 
 ## 4. Chain `guardrails`
 
@@ -75,5 +78,7 @@ Their mechanism needs code of this design.
 | GR-49 | W15 (chain `skeleton`) | The scan reads a file that W14 creates; the landed scan fails on a missing file |
 | GR-46 | X02, S19, U17, M26, T07, Y01 | Each test measures code of its own chain |
 | GR-50 | C29, S03, R85 | The tests exercise the code they guard |
+| GR-16 (list edit) | X02 (chain `skeleton-model`), then S03 (chain `skeleton-sources`) | The asserted list changes in the commit that adds the builder; `skeleton-sources` is ordered after `skeleton-model` through `skeleton-store-pit`, so the two edits do not meet in a merge |
+| GR-52 | W16 (chain `error-enums`) | The scan reads four files that W14 creates; the `guardrails` chain has landed and gains no step |
 
 No change to `.devteam/config` or `.github/workflows/`: the scheduled workflow already runs every `#[ignore]` test, and the `audit` and `mutants` jobs already read `deny.toml` and `.cargo/mutants.toml`.
