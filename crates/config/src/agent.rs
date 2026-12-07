@@ -1,0 +1,111 @@
+//! The agent sections: `[model]`, `[agent]` and `[tools]`.
+
+use chrono::NaiveDate;
+use rust_decimal::Decimal;
+use serde::{Deserialize, Deserializer};
+
+/// The local model the agent calls.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ModelCfg {
+    pub endpoint: String,
+    pub path: String,
+    pub name: String,
+    pub weights_sha256: String,
+    #[serde(deserialize_with = "optional_date_from_str")]
+    pub training_cutoff: Option<NaiveDate>,
+    pub temperature: Decimal,
+    pub seeds: Vec<u64>,
+    pub max_tokens: u32,
+    pub timeout_secs: u32,
+}
+
+impl Default for ModelCfg {
+    fn default() -> Self {
+        Self {
+            endpoint: String::new(),
+            path: "/v1/chat/completions".into(),
+            name: String::new(),
+            weights_sha256: String::new(),
+            training_cutoff: None,
+            temperature: Decimal::ZERO,
+            seeds: vec![1, 2, 3],
+            max_tokens: 1024,
+            timeout_secs: 120,
+        }
+    }
+}
+
+fn optional_date_from_str<'de, D: Deserializer<'de>>(d: D) -> Result<Option<NaiveDate>, D::Error> {
+    let text = String::deserialize(d)?;
+    let date = text.parse().map_err(serde::de::Error::custom)?;
+    Ok(Some(date))
+}
+
+/// The agent switch, its tools and its limits.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct AgentCfg {
+    pub enabled: bool,
+    pub tools: Vec<String>,
+    pub max_tool_calls: u32,
+    pub max_bundle_bytes: u64,
+    pub max_text_chars: u32,
+    pub price_sessions: u32,
+    pub signoff_min_sessions: u32,
+    pub signoff_max_invalid_fraction: Decimal,
+}
+
+impl Default for AgentCfg {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            tools: Vec::new(),
+            max_tool_calls: 8,
+            max_bundle_bytes: 60_000,
+            max_text_chars: 400,
+            price_sessions: 21,
+            signoff_min_sessions: 63,
+            signoff_max_invalid_fraction: Decimal::new(5, 2),
+        }
+    }
+}
+
+/// The parameters of the quant tools the agent can call.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ToolsCfg {
+    pub trend_ema_alpha: Decimal,
+    pub trend_ema_months: u32,
+    pub pairs_count: u32,
+    pub pairs_entry_sigmas: Decimal,
+    pub sestm_words_per_side: u32,
+    pub sestm_kappa_quantile: Decimal,
+    pub sestm_lambda: Decimal,
+    pub sestm_min_articles: u32,
+    pub sestm_long_short: u32,
+    pub bocpd_lambda: Decimal,
+    pub bocpd_a: Decimal,
+    pub bocpd_b: Decimal,
+    pub doc_max_chars: u64,
+}
+
+impl Default for ToolsCfg {
+    fn default() -> Self {
+        Self {
+            trend_ema_alpha: Decimal::new(2, 1),
+            trend_ema_months: 36,
+            pairs_count: 20,
+            pairs_entry_sigmas: Decimal::new(2, 0),
+            sestm_words_per_side: 50,
+            sestm_kappa_quantile: Decimal::new(90, 2),
+            sestm_lambda: Decimal::new(5, 0),
+            sestm_min_articles: 2000,
+            sestm_long_short: 50,
+            bocpd_lambda: Decimal::new(250, 0),
+            bocpd_a: Decimal::ONE,
+            bocpd_b: Decimal::new(1, 4),
+            doc_max_chars: 2_000_000,
+        }
+    }
+}

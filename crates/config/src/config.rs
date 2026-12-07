@@ -7,6 +7,7 @@ use serde::{Deserialize, Deserializer};
 use pt_core::cost::CostSpec;
 use pt_core::types::Symbol;
 
+use crate::agent::{AgentCfg, ModelCfg, ToolsCfg};
 use crate::error::ConfigError;
 use crate::sources::{IngestCfg, SourceCfg, StockCfg};
 
@@ -312,6 +313,12 @@ pub struct Config {
     pub sources: Vec<SourceCfg>,
     #[serde(default)]
     pub stocks: Vec<StockCfg>,
+    #[serde(default)]
+    pub model: ModelCfg,
+    #[serde(default)]
+    pub agent: AgentCfg,
+    #[serde(default)]
+    pub tools: ToolsCfg,
 }
 
 /// Parse configuration text.
