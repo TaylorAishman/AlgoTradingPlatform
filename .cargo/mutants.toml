@@ -13,4 +13,9 @@ examine_globs = [
     "crates/live/src/killswitch.rs",
     "crates/live/src/rebalance.rs",
     "crates/live/src/first_order.rs",
+    "crates/agent/src/proposal.rs",
+    "crates/agent/src/blend.rs",
+    "crates/agent/src/stored.rs",
+    "crates/calendar/src/cut.rs",
+    "crates/store/src/pit.rs",
 ]

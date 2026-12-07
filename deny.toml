@@ -34,6 +34,20 @@ confidence-threshold = 0.8
 multiple-versions = "warn"
 wildcards = "deny"
 allow-wildcard-paths = true
+# R-869 / GR-37: no ML runtime, Python bridge, async runtime or columnar engine.
+# The list is asserted at T1 by crates/archtest/tests/repo_content.rs.
+deny = [
+    { name = "ort" },
+    { name = "tch" },
+    { name = "candle-core" },
+    { name = "burn" },
+    { name = "pyo3" },
+    { name = "tokio" },
+    { name = "async-std" },
+    { name = "polars" },
+    { name = "arrow" },
+    { name = "parquet" },
+]
 
 [sources]
 unknown-registry = "deny"
