@@ -1,0 +1,94 @@
+# frontier-research: standards
+
+Stage 2 of the design. Built from the reference digest (S1 to S169), the standards registry, the code on `main` at `bb699fa`, and `decisions.md`. Carries over `docs/design/codebase-audit/standards.md` (ST-01 to ST-32) unchanged, as `decisions.md` "Assumptions" states; this file lists what is added or widened.
+
+## 1. Languages and domain
+
+| Item | Value |
+| --- | --- |
+| Languages | Rust 2021 on toolchain 1.100.0; SQL (SQLite dialect) in `crates/store/migrations/`; TOML for config; JSON for the context bundle, the model wire format and stored payload fields |
+| Domains | Financial calculation and trading (paper venue only); data pipeline (scheduled ingest of filings, fundamentals, macro series, events, headlines); numerical and scientific (statistics, text statistics); security-sensitive service (untrusted text, outbound HTTP, a local model endpoint) |
+| Not in scope | Python, shell scripts, any live endpoint, model training, any async runtime |
+
+## 2. Standards selected
+
+| Standard | Source | Used for |
+| --- | --- | --- |
+| ST-01 to ST-32 | `docs/design/codebase-audit/standards.md` | Every rule stays in force with its enforcement; ST-06 and ST-08, ST-09 are widened by ST-33 and section 3 |
+| Digest items S1-X13, S1-R65, S1-R30, S65-X01, S65-X02, S65-X03, S157-X09, S157-X10, S157-X11 | `docs/reference/digest/cards/data-storage.md`, `cards/backtest-methodology.md`, `cards/research-llm.md`, `cards/research-llm-agents-eval.md` | Append-only receipt of data, point-in-time reads, strict publication-time rule, date-bounded data interface |
+| Digest items S154-X27, S156-I25, S9-X20, S9-D108, S2-R27 | `cards/research-llm-agents-eval.md`, `cards/research-llm.md`, `cards/owner-scope.md` | Model output overridable by independent modules, gating of a proposed action, no implicit execution, untrusted claims, owner approval |
+| Digest items S1-X07, S24-X003, S154-X06, S154-X11, S65-R49, S65-F03, S1-C22, S2-C18, S155-D06 | `cards/ml-llm.md`, `cards/research-llm.md`, `cards/research-llm-agents-eval.md` | Post-cutoff evidence, replay check, seeds, trial ledger |
+| Digest items S2-R02, S2-R05, S2-X03, S1-R57, S1-R56, S1-X15 | `cards/owner-scope.md`, `cards/architecture.md`, `cards/paper-validation.md` | Rust only, SQLite, no live path, synchronous core, injected clock, credentials outside the repository |
+| "Financial calculation and trading" | registry, domain table | Carried by ST-01 to ST-06 |
+| "Data pipelines": idempotent, restartable stages; schema validated at boundaries; no silent row loss | registry, domain table | ST-33, ST-36, ST-41, ST-42 |
+| "Numerical and scientific": stated tolerances; reproducible seeds | registry, domain table | ST-27, ST-28 carried over; model seeds are config values |
+| "Security-sensitive services": OWASP ASVS 5.0 V1 (encoding and sanitisation), V2 (validation and business logic); CWE-20, CWE-74, CWE-918 | registry, domain table; research, owasp.org and cwe.mitre.org | ST-35, ST-37, ST-38, ST-39, ST-40 |
+| OWASP Top 10 for LLM Applications 2025: LLM01 prompt injection, LLM05 improper output handling, LLM06 excessive agency | research, genai.owasp.org | ST-38, ST-39, ST-40 |
+| Rust API Guidelines; Rust Style Guide; Clippy subsets of ST-10 and ST-12 | registry, row Rust | Carried by ST-10, ST-12, ST-19, ST-20, ST-22 |
+| "SQL: migrations forward-only" | registry, row SQL | ST-07 carried over; migrations 0007 and later are additive |
+| `CLAUDE.md` conventions | repository | Toolchain pin, `rustfmt`, Clippy, no `unsafe`, decimals, one error enum per crate, no secrets file read |
+| Default style rules | registry, "Default style" | ST-08 to ST-17 carried over; section 3 lists the pure modules added |
+
+## 3. Rules
+
+Pure modules (ST-08, ST-09), added to the carried-over list: every file under `crates/text/src`; `crates/agent/src/bundle.rs`, `crates/agent/src/proposal.rs`, `crates/agent/src/toolspec.rs`, `crates/agent/src/blend.rs`, `crates/agent/src/agent_id.rs`, `crates/agent/src/prompt.rs`; `crates/sources/src/extract.rs`, `crates/sources/src/template.rs`. Every new file under `crates/core/src`, `crates/calendar/src`, `crates/strategy/src`, `crates/stats/src` is pure by the carried-over directory rule.
+
+Money files (ST-01): unchanged. No new file holds money or a price as a decimal; allocations are `Decimal` fractions in `crates/agent/src/proposal.rs`, which is added to the list.
+
+Point-in-time tables (ST-33): every table created by migration `0007` or later.
+
+| ID | Rule | From | Enforcement |
+| --- | --- | --- | --- |
+| ST-33 | A table created by migration `0007` or later is append-only. | S1-X13, S1-R65; registry data pipelines | archtest: for every `CREATE TABLE <t>` in a file `crates/store/migrations/00NN_*.sql` with NN >= 07, the migrations hold `CREATE TRIGGER <t>_no_update` and `CREATE TRIGGER <t>_no_delete` |
+| ST-34 | The files listed as pure in this section satisfy ST-08 and ST-09. | default style; S1-X08, S1-R56 | archtest: the pure-file scan of `crates/archtest/tests/purity.rs` covers `text/src/` and the eight named files of `agent/src` and `sources/src` |
+| ST-35 | No source file of `pt-sources`, `pt-model`, `pt-agent` or `pt-text` names a network host; hosts come from config. | CWE-918; `decisions.md` "Assumptions" (host allowlist) | archtest: no file under `crates/sources/src`, `crates/model/src`, `crates/agent/src`, `crates/text/src` contains `http://` or `https://` |
+| ST-36 | A point-in-time read compares `available_at` to the cut with strict `<`. | S65-X02; `decisions.md` Q4 | review: a diff adds `available_at <=`, `available_at >=` or `available_at =` under `crates/store/src`, `crates/data/src` or `crates/agent/src` |
+| ST-37 | No dependency on a machine-learning runtime, a Python bridge, an async runtime or a columnar engine. | S2-R02, S2-R05, S1-R57; `decisions.md` Q2, Q5 | lint: `cargo deny check bans` with `ort`, `tch`, `candle-core`, `burn`, `pyo3`, `tokio`, `async-std`, `polars`, `arrow`, `parquet` in `[bans] deny` |
+| ST-38 | Model output becomes an allocation only through `pt_agent::proposal::parse`. | OWASP LLM05; S154-X27; `decisions.md` Q6 | archtest: the text `Allocation {` occurs under `crates/*/src` only in `crates/agent/src/proposal.rs` |
+| ST-39 | Ingested text enters a model request only through `pt_agent::prompt::data_block`. | OWASP LLM01; S9-D108; CWE-74 | archtest: the text `"role"` occurs under `crates/agent/src` only in `prompt.rs`; under `crates/model/src` only in `wire.rs` |
+| ST-40 | Code reachable from a model tool call changes no order, no config and no file. | OWASP LLM06; S154-X27, S9-X20; `decisions.md` Q6 | archtest: no file under `crates/agent/src` or `crates/model/src` contains `submit_order`, `set_order_state`, `insert_order`, `cancel_order`, `std::fs::write`, `File::create`, `std::process` or `pt_live` |
+| ST-41 | A fetch is stored with its receive time before its body is parsed. | S1-X13; registry data pipelines | review: a diff adds a call of `extract` under `crates/sources/src` or `crates/cli/src` that is not preceded in the same function by `put_payload` |
+| ST-42 | A record that fails extraction or validation is counted and reported, never dropped. | registry data pipelines (no silent row loss) | review: a diff adds `filter_map`, `.ok()?` or `continue` inside a loop over extracted rows under `crates/sources/src` or `crates/data/src` |
+| ST-43 | A model request carries the configured seed and temperature; no source file sets either from a literal. | S2-C18, S1-C22; registry numerical (reproducible seeds) | review: a diff adds a numeric literal next to `seed` or `temperature` under `crates/agent/src` or `crates/model/src` |
+| ST-44 | The model endpoint is refused unless `pt_alpaca::endpoints::is_loopback` accepts it. | CWE-918; `decisions.md` Q5 | archtest: `crates/model/src/client.rs` contains `is_loopback(`, and no other file under `crates/model/src` contains `Agent::config_builder` |
+| ST-45 | No file with extension `.py`, `.ipynb`, `.onnx`, `.gguf` or `.safetensors` is tracked. | S2-R02; `decisions.md` Q5 (no weights committed) | archtest: `git ls-files` lists no path ending in one of the five extensions |
+| ST-46 | A test fixture of a source response is synthetic and carries the key `"synthetic": true` or the first line `# synthetic`. | `decisions.md` Q3 (no licensed text) | archtest: every file under `crates/*/tests/fixtures/sources/` contains `synthetic` in its first 200 bytes |
+
+## 4. Precedence
+
+Order: digest and `decisions.md`, then domain standard, then language standard, then default style. Rows 1 to 10 of `docs/design/codebase-audit/standards.md` section 4 stay.
+
+| # | Conflict | Rule that won |
+| --- | --- | --- |
+| 11 | ST-06 (five named tables) against the new tables | ST-33: the rule is stated by migration number, so no table list is edited per table |
+| 12 | Default style "Illegal states unrepresentable" against `HistoryView`, whose new methods take `&str` feature names | ST-13 applies to new `pub fn` items: `feature` takes `FeatureName`, a newtype in `crates/core/src/view.rs` |
+| 13 | Default style "Rule of Three" against the one generic JSON extractor of `pt-sources` | Kept: four configured sources call it (macro series, filing index, fundamentals, headlines); `decisions.md` Q3 "one adapter per source behind one interface" |
+| 14 | ST-08 (pure core) against `pt-agent`, which calls the model and reads the store | The crate is split by file: the six files of section 3 are pure; `run.rs`, `tools.rs` and `store_view.rs` are effectful |
+| 15 | Registry "Financial calculation: decimal arithmetic" against signals, features and text statistics held as `f64` | `CLAUDE.md` and `decisions.md` "Assumptions": floats only for statistics; an allocation fraction is `Decimal` |
+| 16 | OWASP ASVS V1 (output encoding, Unicode normalisation) against "no new dependency without need" | Domain standard wins in scope: sanitising removes control characters and markup and caps length; Unicode normal-form conversion is not done (architecture D-136), because the text reaches no interpreter other than the model, behind ST-39 |
+| 17 | ST-10 (no panicking call) against `pt-mock-model`, a test double | Row 3 applies: the crate root carries `#![allow(clippy::expect_used)]`; the scan of GR-17 lists `crates/mock-model/src/lib.rs` as the second exempt file |
+| 18 | S1-R57 "async only for I/O" against `decisions.md` Q2 "no async runtime" | `decisions.md`: blocking `ureq` with a total timeout (ST-29) |
+| 19 | ST-14 (iterator chains) against the changepoint recursion and the equal-risk iteration | Section 5.1 exceptions |
+
+## 5. Exceptions
+
+### 5.1 Local mutation
+
+Added to the carried-over list. Each is behind a pure function.
+
+| Item | File | Measurement |
+| --- | --- | --- |
+| `bocpd_step` and `RunLengths` | `crates/stats/src/changepoint.rs` | `crates/stats/tests/changepoint_speed.rs` (`#[ignore]`): 2,520 observations in under 1 s |
+| `erc_weights` | `crates/strategy/src/erc.rs` | None: at most 500 iterations over at most 64 symbols, not optimised |
+| `term_counts` | `crates/text/src/tf.rs` | `crates/text/tests/tf_speed.rs` (`#[ignore]`): 1,000,000 tokens in under 2 s |
+| `pair_position` | `crates/strategy/src/pairs.rs` | None: one pass per pair over at most 126 sessions |
+
+### 5.2 Rule exceptions
+
+Added to the carried-over list.
+
+| Rule | Item | File | Decision |
+| --- | --- | --- | --- |
+| ST-13 | `pt_mock_model::MockModel::reply_next(status: u16, body: &str)` and `script(bodies: &[&str])` | `crates/mock-model/src/server.rs` | Test helper, same shape as `MockAlpaca::reply_next` |
+| ST-13 | `HistoryView::feature(&self, symbol: &Symbol, name: &FeatureName, before: DateTime<Utc>)` | `crates/core/src/view.rs` | Three parameters of three distinct types; listed because the instant is a bare `DateTime<Utc>`, as in `StoreView::load` |
+| ST-35 | `crates/alpaca/src/endpoints.rs` | `crates/alpaca/src/endpoints.rs` | Outside the scanned crates; ST-23 already governs it |
