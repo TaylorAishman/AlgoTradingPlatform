@@ -1,5 +1,6 @@
 //! SQLite schema, migrations and repositories for market data, trading and operations records.
 
+pub mod agent;
 pub mod codec;
 pub mod db;
 pub mod error;
