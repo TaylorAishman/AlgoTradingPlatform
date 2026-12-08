@@ -72,6 +72,39 @@ fn ln_student_t(x: f64, nu: f64, chi: f64, ln_gamma_ratio: f64) -> f64 {
 
 /// Run-length posterior of `returns` (oldest first) by the recursion of Arch 6.8.
 pub fn bocpd(returns: &[f64], p: &BocpdParams) -> Result<RunLengthSummary, StatsError> {
+    // Domain of Arch 6.8 `regime` (D-179).
+    if returns.is_empty() {
+        return Err(StatsError::TooFewObservations);
+    }
+    if returns.iter().any(|x| !x.is_finite()) {
+        return Err(StatsError::OutOfDomain(
+            "returns must be finite".to_string(),
+        ));
+    }
+    if !(p.lambda.is_finite() && p.lambda >= 1.0) {
+        return Err(StatsError::OutOfDomain(format!(
+            "lambda must be finite and at least 1, got {}",
+            p.lambda
+        )));
+    }
+    if !(p.a.is_finite() && p.a > 0.0) {
+        return Err(StatsError::OutOfDomain(format!(
+            "a must be finite and greater than 0, got {}",
+            p.a
+        )));
+    }
+    if !(p.b.is_finite() && p.b > 0.0) {
+        return Err(StatsError::OutOfDomain(format!(
+            "b must be finite and greater than 0, got {}",
+            p.b
+        )));
+    }
+    if !(p.tail_mass >= 0.0 && p.tail_mass < 1.0) {
+        return Err(StatsError::OutOfDomain(format!(
+            "tail_mass must be in [0, 1), got {}",
+            p.tail_mass
+        )));
+    }
     let hazard = 1.0 / p.lambda;
     // probs[r] = P(r_t = r | x_1:t); chi[r] = b + sum of the last r squared returns / 2.
     let mut probs: Vec<f64> = vec![1.0];
@@ -137,13 +170,24 @@ pub fn bocpd(returns: &[f64], p: &BocpdParams) -> Result<RunLengthSummary, Stats
         .filter(|&(_, nu, _)| nu > 1.0)
         .map(|(pr, nu, c)| pr * c / (nu - 1.0))
         .sum();
+    let predictive_vol = (DAYS_PER_YEAR * variance).sqrt();
+
+    // A return whose square overflows, or a subnormal b, makes every predictive density 0 at
+    // some step; the posterior is then undefined and no finite summary exists.
+    if !(p_run_under_5.is_finite() && expected_run_length.is_finite() && predictive_vol.is_finite())
+    {
+        return Err(StatsError::OutOfDomain(
+            "returns and b give no finite run-length posterior (a squared return or x^2 / b overflows)"
+                .to_string(),
+        ));
+    }
 
     Ok(RunLengthSummary {
         n: returns.len(),
         map_run_length,
         p_run_under_5,
         expected_run_length,
-        predictive_vol: (DAYS_PER_YEAR * variance).sqrt(),
+        predictive_vol,
     })
 }
 
