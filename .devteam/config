@@ -35,7 +35,7 @@ REPLAN=1
 # Re-plans allowed per chain before it waits for you.
 REPLAN_MAX=3
 # Chains running at once. Unset = every ready chain (the plan decides).
-MAX_PARALLEL=6
+MAX_PARALLEL=3
 # Retry a failing CHECK once; a pass on retry is logged as flaky, not fatal.
 FLAKY_RETRY=1
 
