@@ -133,9 +133,10 @@ const PLACEHOLDERS: [&str; 5] = ["symbol", "cik", "series", "from", "to"];
 /// The fields every format except `document` must map.
 const REQUIRED_FIELDS: [&str; 2] = ["external_id", "published_at"];
 
-/// Checks the `[[sources]]` entries in file order, then the `[ingest]` table;
-/// the first broken rule is returned as `Invalid` naming
-/// `sources[<name>].<key>` (D-182) or `ingest.<key>`.
+/// Checks the `[[sources]]` entries in file order, then the `[ingest]` table,
+/// then the `[[stocks]]` entries in file order; the first broken rule is
+/// returned as `Invalid` naming `sources[<name>].<key>` (D-182),
+/// `ingest.<key>` or `stocks[<symbol>].<key>`.
 pub(crate) fn validate(cfg: &Config) -> Result<(), ConfigError> {
     let names: BTreeSet<&str> = cfg.sources.iter().map(|s| s.name.as_str()).collect();
     let mut seen = BTreeSet::new();
@@ -242,6 +243,30 @@ pub(crate) fn validate(cfg: &Config) -> Result<(), ConfigError> {
     }
     if ingest.time_zone_default != "America/New_York" {
         return invalid("time_zone_default", "must be \"America/New_York\"");
+    }
+    let universe: BTreeSet<&str> = cfg.universe.iter().map(|i| i.symbol.as_str()).collect();
+    let mut seen_stocks = BTreeSet::new();
+    for stock in &cfg.stocks {
+        let symbol = stock.symbol.as_str();
+        let invalid = |key: &str, rule: &str| {
+            Err(ConfigError::Invalid(format!(
+                "stocks[{symbol}].{key} {rule}"
+            )))
+        };
+        if !universe.contains(symbol) {
+            return invalid("symbol", "must be a symbol of [[universe]]");
+        }
+        if !seen_stocks.insert(symbol) {
+            return invalid("symbol", "repeats the symbol of an earlier stock");
+        }
+        let cik_ok =
+            (1..=10).contains(&stock.cik.len()) && stock.cik.chars().all(|c| c.is_ascii_digit());
+        if !cik_ok {
+            return invalid("cik", "must be 1 to 10 digits");
+        }
+        if stock.sic > 9999 {
+            return invalid("sic", "must be 0 to 9999");
+        }
     }
     Ok(())
 }
