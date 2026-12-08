@@ -1,16 +1,18 @@
 # frontier-research: plan
 
-Stage 6 of the design. Builds `requirements.md` (R-670 to R-893) on `main` at `bb699fa`.
+Stage 6 of the design. Builds `requirements.md` (R-670 to R-904) on `main` at `bb699fa`.
 
 Revision 1 (2026-12-06, `decisions.md` "Revision 1"): six new chains (`error-enums`, `text-clean-format`, `text-novelty-skip`, `model-reply-strict`, `mock-model-pins`, `store-schema-constraints`) with ten new steps (W16, T11 to T14, X05 to X07, Y02, D63). No row of a committed step is changed and no landed, integrated, reviewed or finished chain gains a step. Rows of uncommitted steps changed: X02, S03 (Files, Reqs, Uses, Proof), G44 (Uses). Chain row changed: `data-derive` (After).
 
 Revision 2 (2026-12-06, `decisions.md` "Revision 2", and the 23 lines of `.devteam/state/gaps/frontier-research.md` logged after revision 1): six new steps (A16, E43 in `skeleton-model` before X02; C32 in `config-sources`; C33, C31 in `config-agent`; H40 in the new chain `strategy-rank-pins`). No row of a committed step is changed and no landed, integrated, reviewed or finished chain gains a step: `skeleton-model` holds three commits with X02 open; `config-sources` and `config-agent` hold none; `strategy-base` is finished and gains none. Rows of uncommitted steps changed: X02, S03 (Uses), C22, C25 (Files, Uses), M24 (Step, Files, Uses), M25 (Step). Chain rows changed: `skeleton-model` (Scope), `config-agent` (Scope, After). Q-R3 is answered (`decisions.md` Q-R3, option A; D-185): rows of unbuilt steps changed: U06 (Reqs, Files, Uses, Proof), U08, U21, U22, U23, U24, R80, R97 (Uses); one more new step, R103 in `cli-final` (R-895). No chain of these steps has a branch. Open questions: none.
 
+Revision 3 (2026-12-07, `decisions.md` "Revision 3", and the 29 lines of `.devteam/state/gaps/frontier-research.md` logged after revision 2): six new chains (`text-markup-close`, `config-sources-host`, `config-agent-pins`, `config-hash-pins`, `store-bundle-pins`, `stats-changepoint-pins`) with eight new steps (T15, T16, C34, C35, C36, C37, D64, M27), and one new step of chain `guardrails` (Z21). No row of a committed step is changed. No integrated, reviewed, finished or active chain other than `guardrails` gains a step: `guardrails` had landed with Z12 to Z20 and reopens for Z21 (`decisions.md` Q-R4), so every unfinished chain waits for it. Rows of uncommitted steps changed: S19, U17 (Proof). Chain rows changed: `guardrails` (Scope), `data-derive` (After). Open questions: none.
+
 | Item | Value |
 | --- | --- |
 | Step IDs | Continue each component's numbering after the landed plans: A14, B08, C20, D49, E42, G44, H20, M23, R79, V28, W14, Z12; the new components S, T, U, X, Y start at 01 |
 | Components without a step | F, I, J, K, L, N, O, P, Q |
-| Limits | `STEP_TARGET` 150 changed lines, `STEP_MAX` 400, `MAX_PARALLEL` 6 |
+| Limits | `STEP_TARGET` 150 changed lines, `STEP_MAX` 400, `MAX_PARALLEL` 3 (`.devteam/config`) |
 | Later phase | The intraday tools of `architecture.md` section 12 have no step |
 
 ## Conventions
@@ -29,11 +31,11 @@ Revision 2 (2026-12-06, `decisions.md` "Revision 2", and the 23 lines of `.devte
 | Model wire file | X03 creates `wire.rs` with `Role`, `Message`, `ToolCallWire`, `ChatRequest`, `request_json` and declares `rust_decimal`, `serde_json`; X04 adds `ChatReply`, `parse_reply` and the private wire-text reader of `Role` to the same file (unused before X04, so not in X03); X04 changes no `Cargo.toml` |
 | Model wire tests | `wire_request.rs` (X03) holds the R-835 checks with the empty message list and the escaping rows of the edge-case table; `wire_reply.rs` (X04) holds the R-837 checks with the token count above `u32::MAX` |
 | Retired IDs | D49 (over `STEP_MAX` at 465 changed lines), replaced by D61, D62; X01 (over `STEP_MAX` at 412 changed lines), replaced by X03, X04 |
-| Ignored tests | A step whose Reqs hold R-870, R-839 or R-845 adds an `#[ignore]` test; its Proof runs it with `-- --ignored`; tier T3 |
+| Ignored tests | A step whose Reqs hold R-870, R-839 or R-845 adds an `#[ignore]` test; its Proof runs it with `-- --ignored`; tier T3. From revision 3 the bounds are release-profile bounds (D-188): the Proof of an uncommitted such step (S19, U17) runs `--release -- --ignored`; the committed steps T07, M26, X02, Y01 keep their Proof text, and the scheduled job runs them in release from Z21 |
 | CLI tests | The CLI reads the system clock; a test seeds past records through `Store::put_records` and uses a stored calendar of 2024 |
 | Secrets | Tests use the fake key `FAKE-SOURCE-KEY`; no step reads a `*.secrets.toml` or `.env` file |
 | Uses | A `path#symbol` of a file created by an earlier step of the same or an ancestor chain is defined in `architecture.md` section 6 |
-| Red phase | A scaffold step's Proof may hold scans that pass before the step (W14: only `members.rs` fails first). A step that only extends a scan list (W15) or only adds tests of built behaviour (T07, S19, R81, T13, T14, X06, X07, Y02, D63, W16, M24, C31, C33, H40, R103) has no red phase: its tests pass on the parent commit, and a failure is a defect of the built code to report, not to patch inside the step |
+| Red phase | A scaffold step's Proof may hold scans that pass before the step (W14: only `members.rs` fails first). A step that only extends a scan list (W15) or only adds tests of built behaviour (T07, S19, R81, T13, T14, X06, X07, Y02, D63, W16, M24, C31, C33, H40, R103, T16, C35, C36, C37, D64, M27) has no red phase: its tests pass on the parent commit, and a failure is a defect of the built code to report, not to patch inside the step |
 | Timeout scan list | `crates/archtest/tests/http_timeouts.rs` asserts the exact list of files that build an HTTP agent. X02 adds `crates/model/src/client.rs`; S03 adds `crates/sources/src/transport.rs`. `skeleton-sources` is after `skeleton-model` through `skeleton-store-pit`, so the two edits are ordered and cannot meet in a merge. No other step builds an agent |
 | Amended requirements | Revision 1 amended acceptance checks that an uncommitted step proves: R-704 (C25), R-712 (D50), R-740 (U01), R-744 (U04), R-838 (X02). The other amended rows state behaviour as built; their new clauses are proven by W16 (R-682) or by the new rows R-878 to R-886 |
 | Sanitizer version | T11 adds `pt_text::normalize::SANITIZER_VERSION`; `data-derive` is after `text-clean-format`, so every stored document is written by the cleaner of R-879 with version 1 |
@@ -48,12 +50,18 @@ Revision 2 (2026-12-06, `decisions.md` "Revision 2", and the 23 lines of `.devte
 | Amended requirements, revision 2 | Acceptance checks amended for an uncommitted step: R-701 (C22), R-704 (C25), R-705 (C26), R-706 (C27), R-721 (D53), R-830 and R-831 (M23), R-832 (M24), R-833 (M25). The amendments of R-701 and R-704 state what the locked tests of C22 and C25 assert; the rules those tests do not reach are R-891 (C32) and R-892 (C33). For D-185: R-751 (U06), R-754 (U26), R-738 (U21), R-739 (U22), R-758 (U23), R-737 (U24); new R-894 (U06), R-895 (R103). R-712 (D50, committed) states the column type as built; R-721 pins it |
 | Gap lines closed by revision 2 | D50 `bundles.body`: Arch 6.3, R-712, R-721 (D53). C25 endpoint, `max_tokens`, `path`: D-181, R-704, R-892 (C33). C22 key names, name length, placeholders, `of`, `host`: D-182, R-701; `request`, `rows`, `of` naming itself, rate: R-891 (C32). M23: R-830 to R-833, D-179, D-180. X02: D-177 (A16, E43). C22, C25 Files: D-178. H21 `quintile`, `demean_unit_gross`: D-184, R-893 (H40) |
 | Market view (D-185) | `pt-agent` never lists `pt-data` under `[dependencies]` (R-681). U06 declares `ViewLoader` in `run.rs` and gives `propose` the parameter `views`; U08 gives `ToolEnv` the field `view`; U09 passes the loaded view to `execute`. U21 adds `pt-data` under `[dev-dependencies]` of `crates/agent/Cargo.toml`, used by `tools_bars.rs`; the tests of U22, U23, U24 use the same entry. `crates/agent/tests/common/mod.rs` (U06) holds the loader of the `propose` tests, which returns a `MemoryView`. R80 adds `view_loader` to `crates/cli/src/cmd_agent.rs`; R97 calls it; R103 pins it |
+| Revision 3 chains | A new step goes in a new chain After the built one: `text-markup-close` after `text-markup` (integrated), `config-sources-host` after `config-sources` (integrated), `config-agent-pins` after `config-agent` (active, C27, C33, C31 open), `config-hash-pins` after `config-hash` (active, C29, C30 open), `store-bundle-pins` after `skeleton-store-agent` (active, D54, D55 open), `stats-changepoint-pins` after `stats-changepoint` (reviewed). Each new test file is new; no test file of a committed step is edited |
+| Guardrails step Z21 | Built by the integrator in guardrails mode: one line of job `timing` in `.github/workflows/t3.yml` becomes `cargo test --workspace --locked --release -- --ignored`; `crates/archtest/tests/repo_content.rs` gains the assertion of R-904 with its self-test. `chains.sh` orders every chain after `guardrails`: each unfinished chain is blocked until Z21 lands, or stacks on the reviewed `guardrails` branch (`STACK=1`) |
+| Markup closing tag | T15 changes how `crates/text/src/markup.rs` finds a closing tag (Arch 6.8 "Closing tag", D-186) and adds `markup_close.rs`; `markup.rs` of T02 passes unedited. T16 is test-only and comes after T15: its cases hold before and after T15. `data-derive` is after `text-markup-close`, so every stored document is written by the final `strip_markup` with `SANITIZER_VERSION` 1 |
+| Source host | C34 adds the `@`, backslash, white-space rule to the host check of the source entry loop in `crates/config/src/sources.rs` (D-187); the error text does not hold the host value; it edits no line of `config.rs`. C35 is test-only and comes after C34: its cases hold before and after C34 |
+| Amended requirements, revision 3 | Stating behaviour as built by a committed step, committed tests unedited: R-701 (C22), R-703 (C24), R-705 (C26), R-707 (C28), R-721 (D53), R-791 (T02), R-833 (M25), R-836, R-838 (X02), R-870 (M26). Amended for an uncommitted step, which proves the new clause: R-713 (D51), R-716 (D52), R-723 (D54), R-722 (D55), R-770 (S12); for the Arch 6.3 field rule D54 and D55 read `architecture.md` 6.3 "Repository types" and "Stored instants" |
+| Gap lines closed by revision 3 | T02 digit share, spaces, `&nbsp;`, unclosed elements, bare `<`, entity case: Arch 6.8 "`strip_markup`, exact", D-190, R-791, R-897 (T16); `</table >`: D-186, R-896 (T15). C28 tables with defaults, list fields, `training_cutoff`: Arch 6.2 "`config_hash`", D-137, R-707, R-901 (C37). D53 fields, order, `version`, instants: Arch 6.3, D-191, R-721, R-902 (D64). C22 host, both fields, stray `}`: Arch 6.2, D-192, R-701, R-899 (C35); userinfo: D-187, R-898 (C34). C24 stock text, order: Arch 6.2, D-192, R-703, R-899 (C35). C26 bounds, disabled configs, tool IDs, order: Arch 6.2, D-192, R-705, R-900 (C36). M25 error order, non-finite summary: Arch 6.8 `regime`, D-193, R-833, R-903 (M27). M26 inputs, profile: Arch 8.3, D-188, R-870, R-904 (Z21). X02 ST-13: `standards.md` 5.2, D-189, R-836 |
 
 ## Chains
 
 | Chain | Scope | After |
 | --- | --- | --- |
-| guardrails | Every policy test, ban list entry, mutation list entry of guardrails.md section 4 exists | - |
+| guardrails | Every policy test, ban list entry, mutation list entry of guardrails.md section 4 exists; the scheduled timing job runs in the release profile | - |
 | skeleton | The five new crates are scaffolded; `is_loopback` is public; the session cut functions exist; the money-file scan lists the proposal parser | - |
 | skeleton-config | The ingestion sections with the agent sections parse into config types | skeleton |
 | skeleton-store-schema | Migrations 0007, 0008 create the point-in-time tables with the agent tables | skeleton |
@@ -84,7 +92,7 @@ Revision 2 (2026-12-06, `decisions.md` "Revision 2", and the 23 lines of `.devte
 | strategy-alphas | The five alpha101 tools signal | skeleton, strategy-base, core-view |
 | strategy-features | gpa-v1, lazy-prices-v1, sestm-v1 signal from stored features | skeleton, strategy-base, core-view |
 | strategy-registry | Every strategy ID builds through one registry | strategy-trend-a, strategy-trend-b, strategy-erc, strategy-pairs, strategy-alphas, strategy-features |
-| data-derive | Headlines, filings, fundamentals become documents with features | sources-io, text-markup, text-terms, store-features, text-clean-format |
+| data-derive | Headlines, filings, fundamentals become documents with features | sources-io, text-markup, text-terms, store-features, text-clean-format, text-markup-close |
 | data-sestm | The SESTM model is fitted monthly; headlines are scored per stock per session | data-derive, text-sestm |
 | data-snapshot | The universe is recorded once per session | data-derive |
 | data-view | StoreView serves adjusted bars with features as of an instant | core-view, store-features |
@@ -109,6 +117,12 @@ Revision 2 (2026-12-06, `decisions.md` "Revision 2", and the 23 lines of `.devte
 | mock-model-pins | The mock model's answers to any path, to a refused request, with zero usage are pinned | skeleton-model |
 | store-schema-constraints | The foreign keys with the CHECK constraints of migration 0007 are pinned | skeleton-store-schema |
 | strategy-rank-pins | The results of quintile with demean_unit_gross for NaN, infinite, out-of-range inputs are pinned | strategy-base |
+| text-markup-close | A closing tag with white space before its end closes its element; the markup rules of Arch 6.8 are pinned | text-markup |
+| config-sources-host | A source host that holds userinfo is refused; the source rules with the stock rules that no test reached are pinned | config-sources |
+| config-agent-pins | The agent table rules that no test reached are pinned | config-agent |
+| config-hash-pins | The config hash of every source field, stock field, the cutoff, the seed list, the tool list is pinned | config-hash |
+| store-bundle-pins | The order of bundles, their stored instants, the version codec are pinned | skeleton-store-agent |
+| stats-changepoint-pins | The empty-slice precedence of the changepoint inputs is pinned | stats-changepoint |
 
 ## Steps
 
@@ -123,6 +137,7 @@ Revision 2 (2026-12-06, `decisions.md` "Revision 2", and the 23 lines of `.devte
 | Z18 | guardrails | Add the allocation files to the mutation list | R-871 | `.cargo/mutants.toml` `crates/archtest/tests/repo_content.rs` | - | - | `cargo test -p pt-archtest --test repo_content` |
 | Z19 | guardrails | Accept the mock-model crate root in the lint-exemption scan | R-683 | `crates/archtest/tests/lint_exemptions.rs` | - | - | `cargo test -p pt-archtest --test lint_exemptions` |
 | Z20 | guardrails | Add the boundary rules of the new crates | R-681 | `crates/archtest/tests/boundaries.rs` | - | - | `cargo test -p pt-archtest --test boundaries` |
+| Z21 | guardrails | Run the scheduled ignored tests in the release profile | R-904 | `.github/workflows/t3.yml` `crates/archtest/tests/repo_content.rs` | - | - | `cargo test -p pt-archtest --test repo_content` |
 | W14 | skeleton | Scaffold the five new crates with their error enums | R-680, R-682 | `Cargo.toml` `Cargo.lock` `crates/sources/` `crates/text/` `crates/agent/` `crates/model/` `crates/mock-model/` `crates/archtest/tests/members.rs` | `crates/mock-alpaca/Cargo.toml` `crates/archtest/tests/lints.rs` `crates/archtest/tests/unused_deps.rs` | - | `cargo test -p pt-archtest --test members --test lints --test purity --test lint_exemptions --test unused_deps --test boundaries` |
 | E42 | skeleton | Make is_loopback public | R-690 | `crates/alpaca/src/endpoints.rs` `crates/alpaca/tests/is_loopback.rs` | - | - | `cargo test -p pt-alpaca --test is_loopback` |
 | B08 | skeleton | Add the session cut functions | R-677, R-678, R-679 | `crates/calendar/src/cut.rs` `crates/calendar/src/lib.rs` `crates/calendar/Cargo.toml` `Cargo.lock` `crates/calendar/tests/cut.rs` | `crates/calendar/src/calendar.rs#TradingCalendar` | `docs/reference/digest/cards/research-llm.md` `docs/reference/digest/cards/research-text-signals.md` | `cargo test -p pt-calendar --test cut` |
@@ -190,7 +205,7 @@ Revision 2 (2026-12-06, `decisions.md` "Revision 2", and the 23 lines of `.devte
 | S16 | sources-tick | Fan a source out by series, symbol or stock | R-785 | `crates/sources/src/tick.rs` `crates/sources/tests/tick_for_each.rs` | `crates/config/src/sources.rs#StockCfg` | - | `cargo test -p pt-sources --test tick_for_each` |
 | S17 | sources-tick | Fetch one document per record of a named source | R-786 | `crates/sources/src/tick.rs` `crates/sources/tests/tick_documents.rs` | `crates/store/src/pit.rs#records_before` `crates/store/src/pit.rs#put_payload` | `docs/reference/digest/cards/research-text-signals.md` | `cargo test -p pt-sources --test tick_documents` |
 | S18 | sources-tick | Add the probe of a source | R-788 | `crates/sources/src/tick.rs` `crates/sources/tests/probe.rs` | `crates/sources/src/extract.rs#shape` `crates/sources/src/error.rs#UnknownSource` | - | `cargo test -p pt-sources --test probe` |
-| S19 | sources-tick | Add the tick speed test | R-870 | `crates/sources/tests/tick_speed.rs` | `crates/sources/src/tick.rs#tick` | - | `cargo test -p pt-sources --test tick_speed -- --ignored` |
+| S19 | sources-tick | Add the tick speed test | R-870 | `crates/sources/tests/tick_speed.rs` | `crates/sources/src/tick.rs#tick` | - | `cargo test -p pt-sources --test tick_speed --release -- --ignored` |
 | T02 | text-markup | Add strip_markup | R-791 | `crates/text/src/markup.rs` `crates/text/tests/markup.rs` | `crates/text/src/normalize.rs#clean` | `docs/reference/digest/cards/research-text-signals.md` | `cargo test -p pt-text --test markup` |
 | T03 | text-terms | Add the word tokenizer | R-792 | `crates/text/src/tokens.rs` `crates/text/tests/words.rs` | - | `docs/reference/digest/cards/research-text-signals.md` | `cargo test -p pt-text --test words` |
 | T04 | text-terms | Add the content-word filter | R-793 | `crates/text/src/tokens.rs` `crates/text/tests/content_words.rs` | - | `docs/reference/digest/cards/research-text-signals.md` | `cargo test -p pt-text --test content_words` |
@@ -245,7 +260,7 @@ Revision 2 (2026-12-06, `decisions.md` "Revision 2", and the 23 lines of `.devte
 | U14 | agent-bundle | Take the bundle universe from the session's snapshot | R-828 | `crates/agent/src/store_view.rs` `crates/agent/tests/load_inputs_universe.rs` | `crates/store/src/pit.rs#universe_on` `crates/store/src/pit.rs#put_universe_snapshot` | `docs/reference/digest/cards/backtest-methodology.md` | `cargo test -p pt-agent --test load_inputs_universe` |
 | U15 | agent-bundle | Cap the bundle size by dropping the oldest headlines | R-743 | `crates/agent/src/bundle.rs` `crates/agent/tests/bundle_truncate.rs` | - | - | `cargo test -p pt-agent --test bundle_truncate` |
 | U16 | agent-bundle | Add the randomised-future replay check | R-750 | `crates/agent/tests/replay_check.rs` | `crates/agent/src/store_view.rs#load_inputs` `crates/agent/src/bundle.rs#build` `crates/store/src/pit.rs#put_records` `crates/store/src/pit.rs#put_features` | `docs/reference/digest/cards/research-llm.md` `docs/reference/digest/cards/research-llm-agents-eval.md` | `cargo test -p pt-agent --test replay_check` |
-| U17 | agent-bundle | Add the bundle speed test | R-870 | `crates/agent/tests/bundle_speed.rs` | `crates/agent/src/bundle.rs#build` | - | `cargo test -p pt-agent --test bundle_speed -- --ignored` |
+| U17 | agent-bundle | Add the bundle speed test | R-870 | `crates/agent/tests/bundle_speed.rs` | `crates/agent/src/bundle.rs#build` | - | `cargo test -p pt-agent --test bundle_speed --release -- --ignored` |
 | U18 | agent-blend | Add tool_context | R-826 | `crates/agent/Cargo.toml` `Cargo.lock` `crates/agent/src/context.rs` `crates/agent/tests/tool_context.rs` | `crates/strategy/src/registry.rs#ToolContext` `crates/config/src/sources.rs#StockCfg` `crates/config/src/agent.rs#ToolsCfg` | - | `cargo test -p pt-agent --test tool_context` |
 | U19 | agent-blend | Add the Blend strategy | R-749 | `crates/agent/src/blend.rs` `crates/agent/tests/blend.rs` | `crates/strategy/src/strategy.rs#Strategy` `crates/core/src/signal.rs#SignalSet` | - | `cargo test -p pt-agent --test blend` |
 | U20 | agent-blend | Add the StoredAgent strategy | R-756 | `crates/agent/src/stored.rs` `crates/agent/tests/stored_agent.rs` | `crates/store/src/agent.rs#effective_allocation` `crates/strategy/src/registry.rs#build` `crates/store/src/market.rs#calendar` `crates/agent/src/proposal.rs#from_json` | - | `cargo test -p pt-agent --test stored_agent` |
@@ -300,17 +315,25 @@ Revision 2 (2026-12-06, `decisions.md` "Revision 2", and the 23 lines of `.devte
 | Y02 | mock-model-pins | Add the tests of any path, refused requests, zero usage | R-885 | `crates/mock-model/tests/server_pins.rs` | `crates/mock-model/src/server.rs#MockModel` | - | `cargo test -p pt-mock-model --test server_pins` |
 | D63 | store-schema-constraints | Add the constraint tests of migration 0007 | R-886 | `crates/store/tests/migrate_0007_constraints.rs` | `crates/store/src/db.rs#execute_raw` `crates/store/migrations/0007_pit.sql` | `docs/reference/digest/cards/data-storage.md` | `cargo test -p pt-store --test migrate_0007_constraints` |
 | H40 | strategy-rank-pins | Add the edge tests of quintile with demean_unit_gross | R-893 | `crates/strategy/tests/rank_edges.rs` | `crates/strategy/src/rank.rs#quintile` `crates/strategy/src/rank.rs#demean_unit_gross` `crates/strategy/tests/rank.rs` | - | `cargo test -p pt-strategy --test rank_edges --test rank` |
+| T15 | text-markup-close | Accept white space before the end of a closing tag in strip_markup | R-896 | `crates/text/src/markup.rs` `crates/text/tests/markup_close.rs` | `crates/text/src/normalize.rs#clean` `crates/text/tests/markup.rs` | - | `cargo test -p pt-text --test markup_close --test markup` |
+| T16 | text-markup-close | Add the as-built rule tests of strip_markup | R-897 | `crates/text/tests/markup_rules.rs` | `crates/text/src/markup.rs#strip_markup` `crates/text/src/normalize.rs#clean` | - | `cargo test -p pt-text --test markup_rules` |
+| C34 | config-sources-host | Refuse a source host that holds userinfo, a backslash or white space | R-898 | `crates/config/src/sources.rs` `crates/config/tests/validate_sources_host.rs` | `crates/config/src/error.rs#Invalid` `crates/config/tests/validate_sources.rs` `crates/config/tests/validate_sources_keys.rs` | - | `cargo test -p pt-config --test validate_sources_host --test validate_sources --test validate_sources_keys` |
+| C35 | config-sources-host | Add the as-built rule tests of the source entries with the stock entries | R-899 | `crates/config/tests/validate_sources_rules.rs` | `crates/config/src/config.rs#parse` `crates/config/src/sources.rs#validate` | - | `cargo test -p pt-config --test validate_sources_rules` |
+| C36 | config-agent-pins | Add the as-built rule tests of the agent table | R-900 | `crates/config/tests/validate_agent_rules.rs` | `crates/config/src/config.rs#parse` `crates/config/tests/validate_agent.rs` | - | `cargo test -p pt-config --test validate_agent_rules --test validate_agent` |
+| C37 | config-hash-pins | Add the hash tests of the source fields, stock fields, cutoff, seed list, tool list | R-901 | `crates/config/tests/hash_new_fields.rs` | `crates/config/src/hash.rs#config_hash` `config/paper-trader.example.toml` `crates/config/tests/hash_new_sections.rs` | - | `cargo test -p pt-config --test hash_new_fields --test hash_new_sections` |
+| D64 | store-bundle-pins | Add the order, instant, version tests of the bundle repository | R-902 | `crates/store/tests/agent_bundles_order.rs` | `crates/store/src/agent.rs#bundles` `crates/store/src/db.rs#open` | - | `cargo test -p pt-store --test agent_bundles_order` |
+| M27 | stats-changepoint-pins | Add the empty-slice precedence test of the changepoint inputs | R-903 | `crates/stats/tests/changepoint_empty.rs` | `crates/stats/src/changepoint.rs#bocpd` `crates/stats/src/error.rs#StatsError` | - | `cargo test -p pt-stats --test changepoint_empty` |
 
 ## Waves
 
 Wave | Chains that can run together
 --- | ---
-1 | guardrails (9)
+1 | guardrails (10)
 2 | skeleton (4)
 3 | skeleton-config (2), skeleton-store-schema (3), skeleton-text (1), skeleton-model (6), core-view (2), text-terms (5), stats-changepoint (4), strategy-base (2), error-enums (1)
-4 | skeleton-store-pit (2), skeleton-store-agent (3), config-sources (4), config-hash (3), text-markup (1), text-sestm (3), strategy-trend-a (2), strategy-trend-b (2), strategy-erc (2), strategy-pairs (3), strategy-alphas (3), strategy-features (3), text-clean-format (3), text-novelty-skip (1), model-reply-strict (3), mock-model-pins (1), store-schema-constraints (1), strategy-rank-pins (1)
-5 | skeleton-sources (4), config-agent (5), store-features (4), store-allocation (1), strategy-registry (3)
-6 | skeleton-agent (6), data-view (1), validate-leak (1)
+4 | skeleton-store-pit (2), skeleton-store-agent (3), config-sources (4), config-hash (3), text-markup (1), text-sestm (3), strategy-trend-a (2), strategy-trend-b (2), strategy-erc (2), strategy-pairs (3), strategy-alphas (3), strategy-features (3), text-clean-format (3), text-novelty-skip (1), model-reply-strict (3), mock-model-pins (1), store-schema-constraints (1), strategy-rank-pins (1), stats-changepoint-pins (1)
+5 | skeleton-sources (4), config-agent (5), store-features (4), store-allocation (1), strategy-registry (3), text-markup-close (2), config-sources-host (2), config-hash-pins (1), store-bundle-pins (1)
+6 | skeleton-agent (6), data-view (1), validate-leak (1), config-agent-pins (1)
 7 | skeleton-cli (3), agent-toolbox (3), agent-proposal (1), agent-bundle (7)
 8 | sources-io (7)
 9 | sources-tick (8), data-derive (7)
@@ -323,7 +346,7 @@ Wave | Chains that can run together
 16 | cli-run (4)
 17 | cli-final (5)
 
-56 chains, 186 steps. Widest wave: 18 chains. Longest chain: 9 steps.
+62 chains, 195 steps. Widest wave: 19 chains. Longest chain: 10 steps.
 
 ## Open questions
 
