@@ -718,6 +718,7 @@ name = "pt-alpaca"
 version = "0.1.0"
 dependencies = [
  "chrono",
+ "pt-core",
  "pt-gate",
  "rust_decimal",
  "serde",
