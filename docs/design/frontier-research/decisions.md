@@ -164,3 +164,79 @@ Answer (owner): **Move `is_loopback` to pt-core.** pt-core does not reach pt-gat
 Context: architecture section 5 and step U21 make pt-data a normal dependency of pt-agent (`tools.rs` uses `pt_data::view::StoreView`). pt-data depends on pt-alpaca, which depends on pt-gate, so R-681 refuses it, as it refused X02.
 
 Answer (owner): **The caller supplies the view (option A).** `propose` and `ToolEnv` take a view loader; pt-cli passes one built on `StoreView::load`; pt-data becomes a dev-dependency of pt-agent only. No landed file moves. Rows U06, U08, U21, U22, R80 and R97 change (none built). R-681 stays strict.
+
+## Revision 3: close the requirement gaps (2026-12-07)
+
+Goal: "revise: close the requirement gaps in .devteam/state/gaps/frontier-research.md" (29 lines at the start of stage 2).
+
+### Q-R4: Which build profile do the T3 wall-clock tests run in?
+
+Context: `t3.yml` job `timing` runs `cargo test --workspace --locked -- --ignored` (debug). The R-870 bocpd test took 0.97 to 1.32 s of its 1 s bound in debug before the `ln_gamma` cache fix; at 9a8db18 it takes 0.25 to 0.30 s in debug and 0.06 to 0.07 s in release on the development machine. T3 reports; it does not gate landing.
+
+Answer (owner): **Release.** `t3.yml` runs `cargo test --workspace --locked --release -- --ignored`. Every bound of Arch 8.3 and of landed GR-24 is a release-profile bound; R-870 and GR-46 name the profile. One `guardrails` step (integrator) edits `t3.yml`. The Proof of each uncommitted `#[ignore]` step gains `--release`.
+
+### Q-R5: Does `ModelClient::new(endpoint: &str, path: &str, timeout: Duration)` get an ST-13 exception?
+
+Context: two adjacent `&str` parameters; the signature is fixed by Arch 6.7 and R-836; X02 is built and its tests are locked. As built, `new` refuses a `path` that is not empty and does not start with `/`, and re-checks the joined URL with `is_loopback`, so swapped arguments return `EndpointNotAllowed`. Precedent: codebase-audit Q8 and Q10.
+
+Answer (owner): **Exception row.** Standards 5.2 gains `ST-13 | pt_model::client::ModelClient::new(endpoint: &str, path: &str, timeout: Duration) | crates/model/src/client.rs`. No code step.
+
+### Q-R6: What does `strip_markup` do with a closing tag that holds white space before `>`?
+
+Context: as built a closing tag matches only the exact text `</name>` (any case). `</table >` is not found, the table counts as unclosed, and the rest of the filing is dropped. HTML allows white space after the tag name of an end tag.
+
+Answer (owner): **Accept white space.** A closing tag is `</name`, zero or more white-space characters, then `>`, for `table`, `script` and `style`. One new T step in a new chain after `text-markup`; R-791 gains the acceptance rows; `SANITIZER_VERSION` stays 1. A bare `<` keeps its as-built behaviour (drops text up to the next `>`, or to the end).
+
+### Q-R7: Must `parse` refuse a `sources[].host` that holds userinfo?
+
+Context: as built (C22) the host is `https://` followed by a non-empty text without `/`, `?`, `#`; `https://user:key@data.example` and `https://data.example:8443` both parse. Error texts reach the append-only `fetches.error`.
+
+Answer (owner): **Refuse userinfo.** A host holding `@`, white space or `\` returns `Invalid` naming `sources[<name>].host`; a port stays unchecked text. One new C step in a new chain after `config-sources` (C22 is not edited); one new requirement row.
+
+### Assumptions (from the questions-mode architect; ratified as built unless stated)
+
+Revision mechanics
+- Committed steps and reviewed chains are not edited; a code or test change is a new step with a new ID in a new chain After the built one. New IDs continue at R-896, D-186, GR-54, T15, C34, D64, M27, X08, Z21.
+- Every ratified choice is written into architecture.md section 6 and into the acceptance column of the named requirement; a choice no built test asserts gets a test-only step (no red phase).
+- Fixes made in review are recorded as built and not reopened: T02 digit share over decoded, tag-stripped table text with strict `>` 15% and nested tables ending at their own `</table>`; M23/M25 cached `ln_gamma` terms and `OutOfDomain` for a non-finite summary; X02 `max_redirects(0)`, so a 3xx reply is `Http { status }`, plus the path and joined-URL checks.
+
+text-markup T02 (R-791, Arch 6.8 "Filing sanitiser")
+- Digit share = ASCII digits over non-white-space characters of the table's text after tag removal and entity decoding (`&nbsp;` counts as white space); dropped when `digits * 100 > non_space * 15`, so exactly 15% is kept and an empty table is kept. A table ends at its own `</table>`; a kept outer table has its nested tables judged on their own.
+- Each removed tag and each removed table, script or style element leaves one space, which `clean` collapses; the tests compare after `clean`.
+- `&nbsp;` decodes to U+00A0; entity names are case-sensitive (`&AMP;` is kept as written); only the six entities of Arch 6.8 decode.
+- An opening tag is `<name` followed by `>`, `/`, white space or the end of the text; `<table` with no `>` at the end, an unclosed `<table ...>`, an unclosed `<script` and an unclosed `<style` each drop the rest of the text. One test-only row covers the bare `<table`.
+- A bare `<` drops text up to the next `>`, or to the end when none follows (valid HTML writes `&lt;`).
+- Order of work in `strip_markup`: numeric tables, then script, then style, then tags, then entities.
+
+config-hash C28 (R-707, D-137)
+- R-707 acceptance reads "followed by the four tables `[ingest]`, `[model]`, `[agent]`, `[tools]` with every default value, without `model.training_cutoff`": `[[sources]]` and `[[stocks]]` have no default entry and `training_cutoff` has no default value.
+- A non-empty `sources` list writes `sources.len` and every field of every entry in file order, with `fields.len` and the `fields` entries in key order; `stocks` likewise with `stocks.len`; an empty list writes nothing.
+- `model.training_cutoff` writes a line only when `Some`; `model.seeds` and `agent.tools` write one line when off the default.
+
+skeleton-store-agent D53 (R-721, Arch 6.3)
+- `NewBundle<'a> { sha256: &str, agent_id: &str, session: NaiveDate, cut_at: DateTime<Utc>, created_at: DateTime<Utc>, version: u32, body: &[u8] }`; `BundleRow` holds the same fields owned; both derive `Debug, Clone, PartialEq, Eq`.
+- `bundles(None)` and `bundles(Some(agent))` are ordered by `session`, then `sha256`; R-721 gains the `None` order.
+- `version` is `u32`, stored `INTEGER`; a stored value outside `u32` is `StoreError::Codec`.
+- Every instant written by `crates/store/src/agent.rs`, and by `pit.rs` when built, is RFC 3339 UTC with `Z` and nine fractional digits, through the one helper of its module (ST-03), so text order equals time order (ST-36). `ops.rs` and `trading.rs` are unchanged.
+
+config-sources C22, C24 (R-701, R-703, Arch 6.2)
+- Host rule: `https://` plus a non-empty text without `/`, `?`, `#`; a trailing slash is refused; a port is unchecked; userinfo is refused per Q-R7.
+- `fields.external_id` and `fields.published_at` are both required for every format except `document`; the error names `sources[<name>].fields.<field>`; R-701 gains the `published_at` case in a test-only step.
+- A `}` with no open `{` in `request` is literal text, in `parse` and in `pt_sources::template::expand`.
+- A stock error text is `stocks[<symbol>].<key> <rule>` with keys `symbol`, `cik`, `sic` (matches D-182); R-703 and the "Error text" row of Arch 6.2 are amended.
+- The check order inside one `[[stocks]]` entry is not specified (as built: symbol in universe, repeated symbol, `cik`, `sic`), the same rule Arch 6.2 gives one `[[sources]]` entry; entries are checked in file order.
+
+config-agent C25, C26 (R-704, R-705, Arch 6.2)
+- `[model]` ranges are checked always; `endpoint`, `name`, `weights_sha256`, `training_cutoff` only when `agent.enabled` (C25 as built).
+- `[agent]` ranges are checked always, in field order (`max_tool_calls` 0 to 32, `max_bundle_bytes` >= 1000, `max_text_chars` >= 50, `price_sessions` >= 1, `signoff_min_sessions` >= 1, `signoff_max_invalid_fraction` 0 to 1); then, only when enabled: tools non-empty, no repeated ID, each ID 1 to 40 Unicode characters, no character-set rule. Messages read `agent.<key> <rule>`. R-705 gains the untested rows (`max_tool_calls` lower bound, empty tool ID, `signoff_min_sessions` 0, fraction below 0) in a test-only step. (C26 as built.)
+
+skeleton-model X02 (R-836, Arch 6.7)
+- `ModelClient::new` returns `EndpointNotAllowed(<joined URL>)` for a `path` that is not empty and does not start with `/`, and for a joined URL that `is_loopback` refuses; Arch 6.7 "ModelClient URL" and R-836 gain the rows. The client follows no redirects (R-838). The signature stays (Q-R5).
+
+stats-changepoint M25, M26 (R-833, R-870)
+- An empty slice returns `TooFewObservations` whatever the parameters; when several `OutOfDomain` rules break, the variant is fixed and the message text is not an interface (as built: returns, `lambda`, `a`, `b`, `tail_mass`). R-833 gains "empty slice with `lambda = 0` returns `TooFewObservations`" in a test-only step.
+- R-833 gains: a finite input whose summary is not finite returns `OutOfDomain`.
+- The R-870 bocpd test uses `lambda = 250`, `a = 1`, `b = 0.0001`, `tail_mass = 1e-4` on 2,520 seeded returns uniform in about +-2%; R-870, Arch 8.3 and standards 5.1 name them. The profile is release (Q-R4).
+
+Outside the gaps file, not changed by this revision
+- Named entities other than the six of Arch 6.8 (for example `&rsquo;`, `&mdash;`, `&#160;`) are kept as written by `strip_markup`; S165 states no entity rule.
