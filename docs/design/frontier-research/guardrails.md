@@ -6,6 +6,8 @@ Revision 1 (2026-12-06): GR-16 gains its holder-list edits (R-887); GR-52 is new
 
 Revision 2 (2026-12-06): GR-53 is new (R-889). GR-41 and GR-48 keep their mechanisms: the scan of GR-41 reads the text `is_loopback(`, which the call of `pt_core::loopback::is_loopback` in `crates/model/src/client.rs` holds; GR-48 passes with `pt-model` on `pt-core` (D-177). `crates/core/src/loopback.rs` is covered by the carried-over purity scan (directory `core/src/`). GR-48 also enforces D-185 (`decisions.md` Q-R3): a normal dependency of `pt-agent` on `pt-data` reaches `pt-gate` and fails the test; the `[dev-dependencies]` entry of step U21 is outside the closure it reads. `crates/archtest/tests/unused_deps.rs` requires that entry to be named by a file under `crates/agent/tests/`. No tier changes.
 
+Revision 3 (2026-12-07, `decisions.md` "Revision 3"): the T3 command gains `--release` (Q-R4, D-188); GR-54 is new (R-904) and is built by step Z21, so chain `guardrails` gains one step; GR-46 names the profile and the changepoint inputs; GR-50 gains the test of R-898. The ST-13 exception of `ModelClient::new` (`standards.md` 5.2, Q-R5) has `review` enforcement and no row. No other tier and no other row changes.
+
 ## 1. Tiers
 
 | Tier | Trigger | Command | Budget |
@@ -13,9 +15,9 @@ Revision 2 (2026-12-06): GR-53 is new (R-889). GR-41 and GR-48 keep their mechan
 | T0 | each step | `CHECK_T0` in `.devteam/config`: format, both Clippy calls and the tests of the changed crates and `pt-archtest` | `T0_BUDGET=180` s |
 | T1 | chain tip, merge, landing | `CHECK_T1`: format, both Clippy calls, `cargo test --workspace --locked`, `cargo build --workspace --locked` | `T1_BUDGET=600` s |
 | T2 | integration commit, in CI | T1 at every step commit; `cargo deny`; `gitleaks`; `cargo llvm-cov`; `cargo mutants --in-diff` | gates landing |
-| T3 | scheduled, default branch | `cargo test --workspace --locked -- --ignored`; `cargo mutants --workspace` | reports |
+| T3 | scheduled, default branch | `cargo test --workspace --locked --release -- --ignored` (from Z21; debug profile before it); `cargo mutants --workspace` | reports |
 
-No tier changes. `CHECK_T0` maps `crates/<dir>/` to `-p pt-<dir>`, which holds for the five new crates (`sources`, `text`, `agent`, `model`, `mock-model`).
+No tier changes other than the release profile of the T3 timing command (revision 3): every wall-clock bound of GR-46 and of the carried-over GR-24 is a release-profile bound. `CHECK_T0` maps `crates/<dir>/` to `-p pt-<dir>`, which holds for the five new crates (`sources`, `text`, `agent`, `model`, `mock-model`).
 
 ## 2. Carried-over invariants
 
@@ -46,14 +48,15 @@ GR-01 to GR-33 of `docs/design/codebase-audit/guardrails.md` stay as written. Ea
 | GR-43 | ST-46, R-868: every source fixture is marked synthetic | T1 | `crates/archtest/tests/repo_content.rs` | no |
 | GR-44 | R-683 (standards precedence row 17): the one new crate-level lint exemption is `expect_used` in `crates/mock-model/src/lib.rs` | T1 | `crates/archtest/tests/lint_exemptions.rs` | no |
 | GR-45 | R-871: the files that decide what can trade are mutation-tested | T2 | `examine_globs` of `.cargo/mutants.toml`, job `mutants`; the list is asserted at T1 by `crates/archtest/tests/repo_content.rs` | no |
-| GR-46 | R-870: tick of 20 sources not due under 1 s; bundle of 500 records under 1 s; changepoint on 2,520 returns under 1 s; 1,000,000 term counts under 2 s; model timeout of 2 s returns in under 4 s | T3 | Five `#[ignore]` tests run by `.github/workflows/t3.yml`; R-839 and R-845 are `#[ignore]` tests of the same run | no |
+| GR-46 | R-870, each bound in the release profile: tick of 20 sources not due under 1 s; bundle of 500 records under 1 s; changepoint on 2,520 seeded returns (`lambda = 250`, `a = 1`, `b = 0.0001`, `tail_mass = 1e-4`) under 1 s; 1,000,000 term counts under 2 s; model timeout of 2 s returns in under 4 s | T3 | Five `#[ignore]` tests run by job `timing` of `.github/workflows/t3.yml`; R-839 and R-845 are `#[ignore]` tests of the same run | no |
 | GR-47 | R-680, `CLAUDE.md`: twenty-five workspace packages | T1 | `crates/archtest/tests/members.rs` | no |
 | GR-48 | R-681: `pt-text` has no workspace dependency; `pt-agent` and `pt-model` cannot reach `pt-live` or `pt-gate`; `pt-sources` cannot reach `pt-agent`, `pt-model`, `pt-strategy` | T1 | `crates/archtest/tests/boundaries.rs` | no |
 | GR-49 | ST-01, R-873, `CLAUDE.md` "money is decimal": `crates/agent/src/proposal.rs` holds no float | T1 | `MONEY_FILES` of `crates/archtest/tests/money_and_orders.rs` | no |
-| GR-50 | `CLAUDE.md` "use fake keys": no source key reaches an output, an error text or a `Debug` text | T0 | Tests of R-708, R-777 and R-874 with `FAKE-SOURCE-KEY` | no |
+| GR-50 | `CLAUDE.md` "use fake keys": no source key reaches an output, an error text or a `Debug` text; a credential written into `sources[].host` is refused and not repeated in the error (R-898) | T0 | Tests of R-708, R-777 and R-874 with `FAKE-SOURCE-KEY`; the test of R-898 with the fake userinfo `u5er:s3cr3t` | no |
 | GR-51 | ST-36, ST-41, ST-42, ST-43 (`review` enforcement) | - | No row: `REVIEW.md` rules, read by the reviewer | - |
 | GR-52 | ST-18, R-682 (revision 1): the error enums of the four new crates hold exactly the variants and message texts of architecture 6.13, and the two aliases of `AgentError` exist | T1 | `crates/archtest/tests/error_enums.rs` | no |
 | GR-53 | ST-44, R-889 (revision 2): `crates/alpaca/src/endpoints.rs` re-exports `pt_core::loopback::is_loopback` and holds no definition of it | T0 | `crates/alpaca/tests/is_loopback_source.rs` | no |
+| GR-54 | R-904, D-188 (revision 3): the scheduled timing job runs the `#[ignore]` tests in the release profile | T3 | Job `timing` of `.github/workflows/t3.yml` with `--release`; the command line is asserted at T1 by `crates/archtest/tests/repo_content.rs` | no |
 
 ## 4. Chain `guardrails`
 
@@ -70,6 +73,9 @@ The chain builds the rows whose mechanism does not depend on new code. Each test
 | GR-45 | Z18 |
 | GR-44 | Z19 |
 | GR-48 | Z20 |
+| GR-54 | Z21 (revision 3) |
+
+Z12 to Z20 have landed. Z21 reopens the chain: `chains.sh` orders every other chain after `guardrails`, so each unfinished chain waits until Z21 has landed (or, with `STACK=1`, starts on the reviewed `guardrails` branch). Z21 is built by the integrator: it changes one line of `.github/workflows/t3.yml` and adds the assertion to `crates/archtest/tests/repo_content.rs`.
 
 ## 5. Rows that are not built first
 
@@ -80,9 +86,9 @@ Their mechanism needs code of this design.
 | GR-47 | W14 (chain `skeleton`) | The member list changes in the commit that adds the crates |
 | GR-49 | W15 (chain `skeleton`) | The scan reads a file that W14 creates; the landed scan fails on a missing file |
 | GR-46 | X02, S19, U17, M26, T07, Y01 | Each test measures code of its own chain |
-| GR-50 | C29, S03, R85 | The tests exercise the code they guard |
+| GR-50 | C29, S03, R85, C34 | The tests exercise the code they guard |
 | GR-16 (list edit) | X02 (chain `skeleton-model`), then S03 (chain `skeleton-sources`) | The asserted list changes in the commit that adds the builder; `skeleton-sources` is ordered after `skeleton-model` through `skeleton-store-pit`, so the two edits do not meet in a merge |
 | GR-52 | W16 (chain `error-enums`) | The scan reads four files that W14 creates; the `guardrails` chain has landed and gains no step |
 | GR-53 | E43 (chain `skeleton-model`) | The test reads the file that E43 changes; the `guardrails` chain has landed and gains no step |
 
-No change to `.devteam/config` or `.github/workflows/`: the scheduled workflow already runs every `#[ignore]` test, and the `audit` and `mutants` jobs already read `deny.toml` and `.cargo/mutants.toml`.
+No change to `.devteam/config`. One change to `.github/workflows/`: the `timing` job of `t3.yml` gains `--release` (Z21, GR-54). The scheduled workflow already runs every `#[ignore]` test, and the `audit` and `mutants` jobs already read `deny.toml` and `.cargo/mutants.toml`.
