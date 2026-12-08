@@ -165,6 +165,13 @@ pub(crate) fn validate(cfg: &Config) -> Result<(), ConfigError> {
         } else if !src.host.is_empty() {
             return invalid("host", "must be empty unless transport is \"http\"");
         }
+        if src.transport == Transport::File {
+            if src.request.is_empty() {
+                return invalid("request", "must not be empty when transport is \"file\"");
+            }
+        } else if !src.request.starts_with('/') {
+            return invalid("request", "must start with / unless transport is \"file\"");
+        }
         let mut rest = src.request.as_str();
         while let Some((_, after)) = rest.split_once('{') {
             let Some((placeholder, tail)) = after.split_once('}') else {
@@ -181,11 +188,14 @@ pub(crate) fn validate(cfg: &Config) -> Result<(), ConfigError> {
         if src.for_each == ForEach::Series && src.series.is_empty() {
             return invalid("series", "must not be empty when for_each is \"series\"");
         }
-        if src.for_each == ForEach::Record && !names.contains(src.of.as_str()) {
+        if src.for_each == ForEach::Record && (src.of == name || !names.contains(src.of.as_str())) {
             return invalid(
                 "of",
-                "must name a source of the file when for_each is \"record\"",
+                "must name another source of the file when for_each is \"record\"",
             );
+        }
+        if !src.rows.is_empty() && !src.rows.starts_with('/') {
+            return invalid("rows", "must be empty or start with /");
         }
         if src.format != Format::Document {
             if let Some(field) = REQUIRED_FIELDS
@@ -204,8 +214,14 @@ pub(crate) fn validate(cfg: &Config) -> Result<(), ConfigError> {
         if src.min_interval_minutes < 15 {
             return invalid("min_interval_minutes", "must be at least 15");
         }
+        if src.max_requests_per_minute < 1 {
+            return invalid("max_requests_per_minute", "must be at least 1");
+        }
         if !src.auth_header.is_empty() && src.secret.is_empty() {
             return invalid("secret", "is required when auth_header is set");
+        }
+        if src.auth_header.is_empty() && !src.secret.is_empty() {
+            return invalid("auth_header", "is required when secret is set");
         }
     }
     Ok(())
