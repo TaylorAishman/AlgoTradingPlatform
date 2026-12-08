@@ -1,8 +1,13 @@
 //! The agent sections: `[model]`, `[agent]` and `[tools]`.
 
+use std::collections::BTreeSet;
+
 use chrono::NaiveDate;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Deserializer};
+
+use crate::config::Config;
+use crate::error::ConfigError;
 
 /// The local model the agent calls.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -108,4 +113,51 @@ impl Default for ToolsCfg {
             doc_max_chars: 2_000_000,
         }
     }
+}
+
+/// Check the rules of `[model]`: its ranges always, its required keys only
+/// when `agent.enabled` (R-704, R-892).
+pub(crate) fn validate(cfg: &Config) -> Result<(), ConfigError> {
+    let model = &cfg.model;
+    let invalid = |key: &str, rule: &str| Err(ConfigError::Invalid(format!("model.{key} {rule}")));
+    if !model.path.starts_with('/') {
+        return invalid("path", "must start with /");
+    }
+    if model.temperature < Decimal::ZERO || model.temperature > Decimal::TWO {
+        return invalid("temperature", "must be 0 to 2");
+    }
+    let distinct: BTreeSet<u64> = model.seeds.iter().copied().collect();
+    let seeds_fit_i64 = model.seeds.iter().all(|s| i64::try_from(*s).is_ok());
+    if !(1..=8).contains(&model.seeds.len())
+        || distinct.len() != model.seeds.len()
+        || !seeds_fit_i64
+    {
+        return invalid(
+            "seeds",
+            "must be 1 to 8 distinct values, each from 0 to 9223372036854775807",
+        );
+    }
+    if !(1..=8192).contains(&model.max_tokens) {
+        return invalid("max_tokens", "must be 1 to 8192");
+    }
+    if !(1..=600).contains(&model.timeout_secs) {
+        return invalid("timeout_secs", "must be 1 to 600");
+    }
+    if cfg.agent.enabled {
+        if model.endpoint.is_empty() {
+            return invalid("endpoint", "is required when agent.enabled is true");
+        }
+        if model.name.is_empty() {
+            return invalid("name", "is required when agent.enabled is true");
+        }
+        let hash_ok = model.weights_sha256.len() == 64
+            && model.weights_sha256.chars().all(|c| c.is_ascii_hexdigit());
+        if !hash_ok {
+            return invalid("weights_sha256", "must be 64 hex characters");
+        }
+        if model.training_cutoff.is_none() {
+            return invalid("training_cutoff", "is required when agent.enabled is true");
+        }
+    }
+    Ok(())
 }
