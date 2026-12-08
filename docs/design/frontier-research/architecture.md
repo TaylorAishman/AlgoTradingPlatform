@@ -6,6 +6,8 @@ Revision 1 (2026-12-06, `decisions.md` "Revision 1"): closes the 44 logged requi
 
 Revision 2 (2026-12-06, `decisions.md` "Revision 2", with the M23 defect of R-831 against R-832 added by the coordinator during the revision): resolves the defects that stopped steps X02, C22, C25 and M23. Changed: 5 (rows A, E; the dependency table), 6.1 (`loopback`), 6.2 (`tools.bocpd_lambda`; the validation functions), 6.5 (derives of the changepoint types), 6.8 (`regime`), 6.11, 6.15 (new), D-152, D-159, D-177 to D-180 (new), 11 (Q-R3, answered by the owner: option A), 5, 6.6, 6.9, 6.10 (the view loader, D-185). It also closes the 23 lines of `.devteam/state/gaps/frontier-research.md` logged after revision 1 (steps D50, C22, C25, M23, X02, H21): 6.2 (source key rules, error text, `model.endpoint`, `model.path`), 6.3 (`bundles.body`), 6.5 (`quintile`, `demean_unit_gross`), D-181 to D-184 (new). Code state: `chain/frontier-research/skeleton-model` at `94b7427`, `chain/frontier-research/config-sources` at `11c357d`.
 
+Revision 3 (2026-12-07, `decisions.md` "Revision 3"): closes the 29 lines of `.devteam/state/gaps/frontier-research.md` logged after revision 2 (steps T02, C22, C24, C26, C28, D53, M25, M26, X02). Three behaviours change (6.16): the closing tag of `strip_markup` (Q-R6), the host rule of `[[sources]]` (Q-R7), the build profile of the scheduled timing job (Q-R4). Every other statement added describes the code as built and reviewed. Changed: 6.2 (host, request, fields, stocks, agent rows; the validation table; `config_hash`), 6.3 (the bundle types, the field rule, stored instants, order of `bundles`), 6.4 (`expand`), 6.7 (`ModelClient`), 6.8 (filing sanitiser, `regime`), 6.16 (new), D-137, D-186 to D-193 (new), 8.3, 11. Code state: `chain/frontier-research/text-markup` at `5b0b500`, `config-sources` at `2e61a02`, `config-agent` at `9f7b6a3`, `config-hash` at `6142d7a`, `skeleton-store-agent` at `bd28427`, `skeleton-model` at `542019c`, `stats-changepoint` at `9a8db18`.
+
 ## 1. Scope
 
 A scheduled ingest phase stores filings, fundamentals, macro series, events and headlines with their receive time, and derives sanitised documents and point-in-time features from them. Sixteen strategy tools (two landed, fourteen new) and eight read-only query tools are offered to a local model, whose only output is one validated allocation over owner-allowlisted strategy IDs plus cash, recorded once per session and traded only through the landed decision path. A forward-only evaluation scores the recorded allocations against deterministic baselines.
@@ -113,7 +115,7 @@ Letters of landed components stay. New letters: S, T, U, X, Y. `Z` is guardrails
 | U | `pt-agent` (`crates/agent`), new | pure files of `standards.md` section 3; `context.rs` pure; `run.rs`, `tools.rs`, `store_view.rs`, `stored.rs` effectful | Agent ID, bundle, prompt, tool specifications and handlers, proposal parser, blend strategy, the propose loop, bundle verification | `crates/agent/` |
 | X | `pt-model` (`crates/model`), new | effectful | Wire types, the loopback client | `crates/model/` |
 | Y | `pt-mock-model` (`crates/mock-model`), new | effectful (test double) | Scripted model server | `crates/mock-model/` |
-| Z | Guardrails | effectful | Archtests of ST-33 to ST-35, ST-38 to ST-40, ST-44 to ST-46; `deny.toml` bans; mutation file list | `crates/archtest/tests/`, `deny.toml`, `.cargo/mutants.toml` |
+| Z | Guardrails | effectful | Archtests of ST-33 to ST-35, ST-38 to ST-40, ST-44 to ST-46; `deny.toml` bans; mutation file list; the release profile of the scheduled timing job (revision 3, Z21) | `crates/archtest/tests/`, `deny.toml`, `.cargo/mutants.toml`, `.github/workflows/t3.yml` |
 | F, I, J, K, L, N, O, P, Q | `pt-mock-alpaca`, `pt-portfolio`, `pt-risk`, `pt-engine`, `pt-vector`, `pt-gate`, `pt-live`, `pt-shadow`, `pt-ops` | as landed | None | none |
 
 Dependencies of the new crates (normal edges):
@@ -198,20 +200,20 @@ New keys. Every section is optional; `deny_unknown_fields` stays on every table.
 | `ingest.time_zone_default` | string | `"America/New_York"` | Only this value is accepted (S65-X03) |
 | `sources[].name` | string | none | 1 to 32 characters of a-z, 0-9, `_`; unique |
 | `sources[].transport` | `"http"`, `"alpaca"`, `"file"` | none | |
-| `sources[].host` | string | `""` | Required for `http`: scheme `https`, a host, no path; forbidden otherwise |
-| `sources[].request` | string | none | Path and query for `http` and `alpaca`: starts with `/`. A file path for `file`: not empty. Placeholders: `{symbol}`, `{cik}`, `{series}`, `{from}`, `{to}`; any of the five may occur in any source, more than once; a `{` that does not open one of the five names closed by `}` is refused (D-182) |
+| `sources[].host` | string | `""` | Required for `http`: the text `https://` (as written; `HTTPS://` is refused) followed by a non-empty host text that holds none of `/`, `?`, `#`, so a trailing slash is refused (as built by C22). From step C34 the host text also holds no `@`, no `\` and no white-space character (`char::is_whitespace`), so userinfo is refused (D-187). A port is unchecked text (`https://h.example:8443` parses). Forbidden for `alpaca` and `file` |
+| `sources[].request` | string | none | Path and query for `http` and `alpaca`: starts with `/`. A file path for `file`: not empty. Placeholders: `{symbol}`, `{cik}`, `{series}`, `{from}`, `{to}`; any of the five may occur in any source, more than once; a `{` that does not open one of the five names closed by `}` is refused (D-182); a `}` with no open `{` before it is literal text (`/x?a}b` and `/x?{series}}` parse; D-192) |
 | `sources[].for_each` | `"once"`, `"symbol"`, `"stock"`, `"series"`, `"record"` | `"once"` | `record` fetches one body per stored record of `sources[].of` that has none |
 | `sources[].of` | string | `""` | Required for `for_each = "record"`: the name of another source of the file, earlier or later, not the source itself; its field `document_url` gives the request |
 | `sources[].series` | list of strings | `[]` | Required non-empty for `for_each = "series"` |
 | `sources[].format` | `"json_rows"`, `"json_columns"`, `"csv"`, `"document"` | none | |
 | `sources[].record_kind` | `"observation"`, `"filing"`, `"fundamental"`, `"headline"`, `"event"`, `"document"` | none | `document` only with `format = "document"` |
 | `sources[].rows` | string | `""` | JSON pointer (RFC 6901) to the row array (`json_rows`) or to the object of parallel arrays (`json_columns`): empty (the whole body) or starting with `/`, for every format |
-| `sources[].fields` | table of string to string | `{}` | Normalised field name to JSON pointer relative to a row, or to a CSV column name. `external_id` and `published_at` are required for every format except `document` |
+| `sources[].fields` | table of string to string | `{}` | Normalised field name to JSON pointer relative to a row, or to a CSV column name. `external_id` and `published_at` are both required for every format except `document`; the error names `sources[<name>].fields.<field>`, `external_id` when both are missing |
 | `sources[].min_interval_minutes` | integer | `60` | At least 15 |
 | `sources[].max_requests_per_minute` | integer | `60` | At least 1 |
 | `sources[].auth_header`, `sources[].secret` | string | `""` | Both or neither: the error names the missing one; `secret` names a key of `[sources]` in the secrets file |
 | `sources[].lookback_days` | integer | `7` | Fills `{from}`; `{to}` is the tick's New York date |
-| `stocks[].symbol`, `stocks[].cik`, `stocks[].sic` | string, string, integer | none | `symbol` must be in `[[universe]]`; `cik` 1 to 10 digits; unique symbols |
+| `stocks[].symbol`, `stocks[].cik`, `stocks[].sic` | string, string, integer | none | `symbol` must be in `[[universe]]`; unique symbols; `cik` 1 to 10 ASCII digits; `sic` 0 to 9999 |
 | `model.endpoint` | string | `""` | Required (not empty) when `agent.enabled`. `parse` does not check the host: `ModelClient::new` refuses an endpoint that is not loopback (R-836, D-181) |
 | `model.path` | string | `"/v1/chat/completions"` | Starts with `/`, so the empty text is refused |
 | `model.name`, `model.weights_sha256` | string | `""` | Required when `agent.enabled`; the hash is 64 hex characters |
@@ -221,8 +223,8 @@ New keys. Every section is optional; `deny_unknown_fields` stays on every table.
 | `model.max_tokens` | integer | `1024` | 1 to 8192 |
 | `model.timeout_secs` | integer | `120` | 1 to 600 |
 | `agent.enabled` | bool | `false` | |
-| `agent.tools` | list of strings | `[]` | Each a registry ID (6.5); non-empty when enabled |
-| `agent.max_tool_calls` | integer | `8` | 0 to 32 |
+| `agent.tools` | list of strings | `[]` | Each a registry ID (6.5). Checked only when `agent.enabled`: non-empty; no repeated ID; each ID 1 to 40 characters (`chars().count()`, so the empty ID is refused). No character-set rule and no registry lookup in `parse` (`["not-registered"]` and `["a b"]` parse) |
+| `agent.max_tool_calls` | integer | `8` | 0 to 32; 0 is accepted |
 | `agent.max_bundle_bytes` | integer | `60000` | 1000 to 1000000 |
 | `agent.max_text_chars` | integer | `400` | 50 to 4000; cap of one headline in the bundle |
 | `agent.price_sessions` | integer | `21` | 1 to 252 |
@@ -276,16 +278,28 @@ pub(crate) fn validate(cfg: &Config) -> Result<(), ConfigError>;
 | --- | --- |
 | Order of checks | The landed checks; then `[[sources]]` entries in file order, `[ingest]`, `[[stocks]]`; then `[model]`, `[agent]`, `[tools]`. The first failure is returned (R-890) |
 | Error kind | A rule of the key table is checked by these two functions, never by a serde hook: a broken rule is `Invalid`. A wrong TOML type, an unknown key, a negative integer and the two `model.training_cutoff` cases of D-169 stay `Parse` |
-| Error text (D-182) | An `Invalid` of a `[[sources]]` rule holds `sources[<name>].<key>` with the name as written in the file (`sources[a].host`, `sources[A b].name`, `sources[].name`, `sources[a].of`, `sources[a].secret`, `sources[a].request`); a required field holds `sources[<name>].fields.<field>`. The other sections hold `ingest.<key>`, `stocks`, `model.<key>`, `agent.<key>`, `tools.<key>` |
-| Order inside one entry | Not specified: when one `[[sources]]` entry breaks two rules, either key may be named. Between entries and between sections the order above holds |
-| Edits of `config.rs` | C22 adds one line, C25 adds one line; C23, C24, C26, C27, C32 change no line of `config.rs` |
+| Error text (D-182, D-192) | An `Invalid` of a `[[sources]]` rule holds `sources[<name>].<key>` with the name as written in the file (`sources[a].host`, `sources[A b].name`, `sources[].name`, `sources[a].of`, `sources[a].secret`, `sources[a].request`); a required field holds `sources[<name>].fields.<field>`. An `Invalid` of a `[[stocks]]` rule holds `stocks[<symbol>].<key>` with the symbol as written and the key `symbol` (not in the universe, or repeated), `cik` or `sic`. The other sections hold `ingest.<key>`, `model.<key>`, `agent.<key>`, `tools.<key>`. The words after the key are not an interface. No `Invalid` text of a `host` rule holds the host value |
+| Order inside one entry | Not specified: when one `[[sources]]` entry or one `[[stocks]]` entry breaks two rules, either key may be named. Entries are checked in file order; between entries and between sections the order above holds |
+| Order inside `[model]` | The ranges (`path`, `temperature`, `seeds`, `max_tokens`, `timeout_secs`) are checked in every config; the required keys (`endpoint`, `name`, `weights_sha256`, `training_cutoff`) only when `agent.enabled`, after the ranges (as built by C25) |
+| Order inside `[agent]` | The six ranges are checked in every config, enabled or not, in the order of the key table: `max_tool_calls`, `max_bundle_bytes`, `max_text_chars`, `price_sessions`, `signoff_min_sessions`, `signoff_max_invalid_fraction`. Then, only when `agent.enabled`, the three `tools` rules. A disabled config with a repeated, empty or 41-character tool ID parses (as built by C26; D-192) |
+| Negative integers | Every integer key is unsigned: a negative value is `Parse`, not `Invalid` (`max_tool_calls = -1`, `sic = -1`) |
+| Edits of `config.rs` | C22 adds one line, C25 adds one line; C23, C24, C26, C27, C32, C34 change no line of `config.rs` |
 | Chain order | `config-agent` is after `config-sources`: the two call lines are adjacent lines of one function |
 
-`config_hash`: the canonical text gains one line per new key whose value differs from its default, after the landed lines, in the order of the table above; `sources[]` and `stocks[]` contribute lines in file order only when the list is non-empty (D-137).
+`config_hash`: the canonical text gains one line per new key whose value differs from its default, after the landed lines, in the order of the table above; `sources[]` and `stocks[]` contribute lines in file order only when the list is non-empty (D-137). As built by C28:
+
+| Item | Rule |
+| --- | --- |
+| Tables with defaults | `[ingest]`, `[model]`, `[agent]`, `[tools]`: one line per key off its default. A key written out with its default value adds no line. Decimals compare by value (`temperature = 0.0`, `sestm_kappa_quantile = 0.9`, `bocpd_b = 0.00010` add no line) |
+| Lists without a default entry | `[[sources]]` and `[[stocks]]` have no table form and no default entry: an empty list writes nothing; a non-empty list writes its length and every field of every entry in file order, a field at its default included (`lookback_days = 7` written or omitted gives one hash) |
+| `sources[].fields` | Its length, then its entries in key order: two files that list the same fields in another order give one hash |
+| `model.training_cutoff` | No default value: a line only when set |
+| `model.seeds`, `agent.tools` | One line each when the list differs from its default; element order counts (`seeds = [3, 2, 1]` differs from `[1, 2, 3]`) |
+| Observable | The hash only. The canonical text is private to `hash.rs`; its line format is not an interface |
 
 ### 6.3 `pt-store`
 
-Migration `0007_pit.sql`: tables `payloads`, `fetches`, `records`, `documents`, `features`, `universe_snapshots`, `text_models`. Migration `0008_agent.sql`: tables `bundles`, `model_calls`, `proposals`. All `STRICT`, each with a no-update and a no-delete trigger (ST-33). Instants are RFC 3339 UTC with `Z` (ST-03).
+Migration `0007_pit.sql`: tables `payloads`, `fetches`, `records`, `documents`, `features`, `universe_snapshots`, `text_models`. Migration `0008_agent.sql`: tables `bundles`, `model_calls`, `proposals`. All `STRICT`, each with a no-update and a no-delete trigger (ST-33). Instants are RFC 3339 UTC with `Z` (ST-03), written as stated under "Stored instants" below.
 
 | Table | Columns | Key |
 | --- | --- | --- |
@@ -327,9 +341,13 @@ impl Store {
     pub fn text_model_before(&self, name: &str, session: NaiveDate, known_by: Option<DateTime<Utc>>) -> Result<Option<TextModelRow>>;   // greatest fitted_through < session
 }
 // crates/store/src/agent.rs
+#[derive(Debug, Clone, PartialEq, Eq)]                                          // as built by D53
+pub struct NewBundle<'a> { pub sha256: &'a str, pub agent_id: &'a str, pub session: NaiveDate, pub cut_at: DateTime<Utc>, pub created_at: DateTime<Utc>, pub version: u32, pub body: &'a [u8] }
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BundleRow { pub sha256: String, pub agent_id: String, pub session: NaiveDate, pub cut_at: DateTime<Utc>, pub created_at: DateTime<Utc>, pub version: u32, pub body: Vec<u8> }
 impl Store {
-    pub fn put_bundle(&self, b: &NewBundle) -> Result<bool>;
-    pub fn bundles(&self, agent_id: Option<&str>) -> Result<Vec<BundleRow>>;
+    pub fn put_bundle(&self, b: &NewBundle) -> Result<bool>;                   // false, and nothing changed, when the hash is stored already
+    pub fn bundles(&self, agent_id: Option<&str>) -> Result<Vec<BundleRow>>;   // None: every agent; ordered by session, then sha256, in both cases
     pub fn log_model_call(&self, c: &NewModelCall) -> Result<i64>;
     pub fn model_calls(&self, agent_id: &str) -> Result<Vec<ModelCallRow>>;
     pub fn put_proposal(&self, p: &NewProposal) -> Result<bool>;               // false when (agent_id, session, seed) is stored
@@ -352,6 +370,19 @@ Constraints (D-171). Migration 0007 is as built by D61 and D62; migration 0008 f
 
 `Store::execute_raw` runs one statement that returns no row and gives the count of changed rows; a statement that returns a row is an error. A test reads a row with its own `rusqlite` connection or through a repository function.
 
+Repository types of `agent.rs` (D-191). `NewBundle` and `BundleRow` are as built by D53. `NewModelCall<'a>`, `ModelCallRow`, `NewProposal<'a>` and `ProposalRow` follow the same rule:
+
+| Item | Rule |
+| --- | --- |
+| Fields | One `pub` field per column of the table above, named as the column, in column order. A `New*` struct has no `id`; a row struct has `id: i64` first |
+| Text columns | `&'a str` in a `New*<'a>` struct, `String` in a row struct; a column marked NULL is `Option<&'a str>` and `Option<String>`. `status` is text holding one of the listed values; any other value is refused by the `CHECK` of the table and returned as a `StoreError` |
+| Other columns | `session`: `NaiveDate` (stored `YYYY-MM-DD`). `cut_at`, `created_at`: `DateTime<Utc>`. `seed`: `i64`. `version`, `turn`, `prompt_tokens`, `completion_tokens`: `u32`. `latency_ms`: `u64`. `body`: `&'a [u8]` and `Vec<u8>` |
+| Narrowing | An integer is stored as `INTEGER` (`i64`). A value to store that exceeds `i64::MAX` (`latency_ms`) is `StoreError::Invalid`. A stored value outside the field's type is `StoreError::Codec`: a `bundles.version` of -1 or 4294967296, written by another connection, makes `bundles` return `Codec` for a query that reads the row |
+| Derives | `Debug, Clone, PartialEq, Eq` on the six types |
+| Order of `bundles` | `session`, then `sha256`, for `None` and for `Some(agent)` |
+
+Stored instants (D-191). Every instant written by `crates/store/src/agent.rs` and by `crates/store/src/pit.rs` is the text of `to_rfc3339_opts(SecondsFormat::Nanos, true)`: `Z` suffix and exactly nine fractional digits (`2024-03-01T21:00:00.000000000Z`), through the one private helper of its module (ST-03), as `market.rs` writes them. Every instant bound to a comparison in those two modules (`cut`, `available_from`, `known_by`, a `started_at`) is written by the same helper, so text order equals time order to the nanosecond (ST-36). A read gives back the instant written, sub-second part included. `ops.rs` (whole seconds) and `trading.rs` are unchanged.
+
 ```rust
 // crates/store/src/pit.rs, declared by the step that adds NewRecord (D-170)
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -370,7 +401,7 @@ impl RecordKind { pub fn as_str(self) -> &'static str;   pub fn parse(text: &str
 // SourcesError { Template(String), Shape(String), TooLarge, Secret(String), Host(String), Path(String), UnknownSource(String), Status(u16), Transport(String), Store(String) }
 // crates/text/src/error.rs, written whole by step W14: TextError { TooFewArticles, Singular, NonFinite }
 // crates/sources/src/template.rs (pure)
-pub fn expand(template: &str, vars: &BTreeMap<String, String>) -> Result<String>;     // percent-encodes each value; an unknown or unclosed placeholder is an error
+pub fn expand(template: &str, vars: &BTreeMap<String, String>) -> Result<String>;     // percent-encodes each value; an unknown or unclosed placeholder is an error; a `}` with no open `{` before it is copied as written, as `parse` accepts it (6.2)
 // crates/sources/src/extract.rs (pure)
 pub struct Extracted { pub rows: Vec<NewRecord>, pub rejected: Vec<Rejected> }           // Rejected { index: usize, reason: String }
 pub fn extract(spec: &SourceCfg, entity: &str, body: &[u8], payload_sha256: &str, received_at: DateTime<Utc>) -> Result<Extracted>;
@@ -398,7 +429,7 @@ pub fn probe(cfg: &Config, transports: &Transports, source: &str, clock: &dyn Cl
 pub const SANITIZER_VERSION: u32 = 1;                                     // normalize.rs (step T11); stays 1 in revision 1 (D-167)
 #[derive(Debug, Clone, PartialEq, Eq)] pub struct Cleaned { pub text: String, pub truncated: bool }   // normalize.rs
 pub fn clean(raw: &[u8], max_chars: usize) -> Cleaned;                    // normalize.rs; Cleaned { text: String, truncated: bool }
-pub fn strip_markup(html: &str) -> String;                                // markup.rs
+pub fn strip_markup(html: &str) -> String;                                // markup.rs; total, no error; rules: 6.8 "Filing sanitiser"
 pub fn words(text: &str) -> Vec<String>;                                  // tokens.rs
 pub fn content_words(text: &str) -> Vec<String>;                          // tokens.rs: `words` without STOP_WORDS
 pub type TermCounts = BTreeMap<String, u32>;
@@ -593,7 +624,9 @@ Fixed by revision 1 (D-168, D-172):
 | `parse_reply`, tool calls | `tool_calls` absent or `null` gives no tool call; an array gives its calls in order; any other type is `Malformed`. A call needs string `id`, string `function.name` and string `function.arguments`; a missing or non-string one is `Malformed`. `type` is not read |
 | `parse_reply`, token counts | `usage` absent or `null` gives 0 and 0. Inside `usage` a count that is absent or `null` gives 0; a count that is not a non-negative integer (a string, a fraction, a negative number) or exceeds `u32::MAX` is `Malformed` |
 | `ModelClient` URL | `endpoint` followed by `path`, joined as text; nothing is added or removed |
+| `ModelClient::new` refusals (as built by X02, D-189) | In this order: an `endpoint` that `is_loopback` refuses returns `EndpointNotAllowed(<endpoint>)`; a `path` that is not empty and does not start with `/` returns `EndpointNotAllowed(<joined URL>)`; a joined URL that `is_loopback` refuses returns `EndpointNotAllowed(<joined URL>)` (`path = "@evil.example/x"`). The empty `path` and `/` are accepted. Swapped arguments are therefore refused. The signature stays, with two adjacent `&str` parameters: `standards.md` 5.2 lists the ST-13 exception (`decisions.md` Q-R5) |
 | `ModelClient::chat` outcomes | Status 200 with a body `parse_reply` accepts: `Ok`. Any other status: `Http { status }`. Status 200 with a refused body: `Malformed`. A timeout reported by the HTTP agent: `Timeout`. Every other failure of the HTTP agent: `Transport(<text>)` |
+| Redirects | The client follows none (`max_redirects(0)`): a 3xx reply is `Http { status }`, one request is sent, and the `location` host receives nothing |
 | `ChatReply.latency_ms` | Wall time of the whole request, from before it is sent until the body is read, in whole milliseconds, measured with `std::time::Instant` |
 | `MockModel` | Answers a `POST` on any path. Answers any other method with 405 and an empty body. Records the body of every request, a refused one included. The default reply is `{"choices":[{"message":{"role":"assistant","content":"{\"allocation\":{},\"cash\":\"1\"}"}}],"usage":{"prompt_tokens":0,"completion_tokens":0}}`. Every reply has `content-type: application/json` |
 
@@ -619,7 +652,7 @@ Symbols: `c(d)` adjusted close on session `d`; `a` the signal date `asof`; `e_k 
 | `lazy-prices-v1` | `f_i = feature(i, "sim_cosine", a)`; `T` = the month of the session after `a`; eligible when the New York month of `f_i.available_at` is `T-1`, `T-2` or `T-3`; `q` = quintile over eligible stocks; signal 1 for `q = 5`, -1 for `q = 1`; fewer than 5 gives 0; reasons `no_feature`, `not_in_window` | S165-X03, S165-X04, S165-X05, S165-D11, S165-R40 |
 | `sestm-v1` | `p_i = feature(i, "sestm_score", a)` with `period == a`; scored = stocks with `p_i != 0.5`; `N = min(sestm_long_short, floor(scored / 2))`; the N greatest get 1, the N least get -1, ties by symbol order; reason `no_feature` | S167-X15, S167-X16 |
 | Feature `gpa` | Per stock and `period_end`: the `fundamental` records with `fiscal_period = "FY"` and concept `revenue`, `cost_of_revenue`, `assets`, each the row with the greatest `available_at`; `value = (revenue - cost_of_revenue) / assets`; `assets <= 0` or a missing concept gives no row; `available_at` = the maximum of the three; `period = period_end` | S163-D11, S163-F11, S163-X09, S163-X10 |
-| Filing sanitiser | `strip_markup`: remove every `<table>` element whose share of digits among non-space characters exceeds 0.15, then every tag, `<script>` and `<style>` content, then decode `&amp; &lt; &gt; &quot; &#39; &nbsp;`; then `clean` with `tools.doc_max_chars` | S165-R34, S165-C013, S165-I03 |
+| Filing sanitiser | `strip_markup`: remove every `<table>` element whose share of digits among non-space characters exceeds 0.15, then `<script>` and `<style>` elements with their content, then every tag, then decode `&amp; &lt; &gt; &quot; &#39; &nbsp;`; then `clean` with `tools.doc_max_chars`. Exact rules: the table "`strip_markup`, exact" below this one | S165-R34, S165-C013, S165-I03 |
 | Feature `sim_cosine` | Per `document` record of a filing with `form` `10-K` or `10-Q`: `D_1` = `term_counts(words(text))`; `D_2` = the same for the same stock's filing of the same form whose `period_end` lies 350 to 380 days earlier, the one with the greatest `available_at` before this filing's; `value = cosine(D_1, D_2)`; no `D_2` gives no row; `period` = the filing's `external_id` | S165-F01, S165-F02, S165-X03 |
 | Headline sanitiser | `clean` with `agent.max_text_chars * 10`; exact duplicate: the same `text_sha256` and entity as an earlier document, stored with `duplicate_of`; `stale = 1` when `novelty < 0.75`, where `prior` = the entity's non-duplicate headline documents whose counting session is one of the five sessions before this one's | S167-F13, S167-C033 |
 | `novelty` | `1 - max_j cosine(doc, prior_j)` on `term_counts(content_words(text))`; 1 when `prior` is empty; a `prior_j` with no cosine (either side empty) is skipped, so an empty `doc` gives 1 and a `prior` of empty documents gives 1 | S167-F13 |
@@ -630,8 +663,25 @@ Symbols: `c(d)` adjusted close on session `d`; `a` the signal date `asof`; `e_k 
 | `sestm_score` | `p = argmax over [0.001, 0.999] of s^-1 sum_j d_j log(p O+_j + (1 - p) O-_j) + lambda log(p (1 - p))` by golden-section search to `1e-6`; words with `O+_j = O-_j = 0` skipped | S167-F25, S167-R054 |
 | Feature `sestm_score` | Per stock and session t: the non-duplicate headline documents tagged with exactly one configured stock whose counting session is t; model = `text_model_before("sestm", t)`; `value` = the mean of `sestm_score` over those with a score; none gives no row; `available_at` = the maximum over the documents and the model's `created_at`; `period = t` | S167-X01, S167-X06, S167-X15 |
 | SESTM training set | Documents as above with counting session t and a close on `t-2` and `t+1`, where `t+1` is before the fit session; `y = c(t+1) / c(t-2) - 1`. A fit is due when no model exists or the latest model's `fitted_through` is in an earlier month than the session, and the set holds at least `tools.sestm_min_articles` | S167-X04, S167-X06 |
-| `regime` | `R_t = c(t)/c(t-1) - 1` for the last 504 sessions through the bundle session; zero-mean Gaussian, precision with a Gamma(shape `a`, rate `b`) prior; run `r` holds `nu_r = a + r/2`, `chi_r = b + sum x^2 / 2`; predictive `pi_r(x)` = Student-t with `2 nu_r` degrees of freedom and scale `sqrt(chi_r / nu_r)`; hazard `H = 1/lambda`; `P(r_0 = 0) = 1`; growth `P(r+1, x_1:t) = P(r, x_1:t-1) pi_r (1 - H)`; changepoint `P(0, x_1:t) = sum_r P(r, x_1:t-1) pi_r H`; normalise each step; drop the largest run lengths whose total mass is under `tail_mass = 1e-4`, then renormalise. Tail drop, exact (D-179): after normalising, run lengths are removed from the largest downward while the mass already removed plus the mass of the next candidate is strictly under `tail_mass`; run length 0 is never removed; `tail_mass = 0` removes nothing. Domain (D-179): at least one return (else `StatsError::TooFewObservations`); every return finite; `lambda` finite and at least 1, so `H` is in (0, 1]; `a` and `b` finite and greater than 0; `tail_mass` in [0, 1); each other case is `StatsError::OutOfDomain`. Output, the fields of `RunLengthSummary` after the last return: `n` = the number of returns; `map_run_length` = the run length of greatest probability, the smallest on a tie; `p_run_under_5 = sum_{r < 5} P(r)`; `expected_run_length = sum_r r P(r)`; `predictive_vol = sqrt(252 * sum_r P(r) chi_r / (nu_r - 1))` over runs with `nu_r > 1`, with `P(r)` not renormalised over those runs (no such run gives 0) | S143-D03, S143-X01, S143-F03, S143-F04, S143-F06, S143-F13 to S143-F23, S143-C01, S143-C05, S143-R25 |
+| `regime` | `R_t = c(t)/c(t-1) - 1` for the last 504 sessions through the bundle session; zero-mean Gaussian, precision with a Gamma(shape `a`, rate `b`) prior; run `r` holds `nu_r = a + r/2`, `chi_r = b + sum x^2 / 2`; predictive `pi_r(x)` = Student-t with `2 nu_r` degrees of freedom and scale `sqrt(chi_r / nu_r)`; hazard `H = 1/lambda`; `P(r_0 = 0) = 1`; growth `P(r+1, x_1:t) = P(r, x_1:t-1) pi_r (1 - H)`; changepoint `P(0, x_1:t) = sum_r P(r, x_1:t-1) pi_r H`; normalise each step; drop the largest run lengths whose total mass is under `tail_mass = 1e-4`, then renormalise. Tail drop, exact (D-179): after normalising, run lengths are removed from the largest downward while the mass already removed plus the mass of the next candidate is strictly under `tail_mass`; run length 0 is never removed; `tail_mass = 0` removes nothing. Domain (D-179): at least one return (else `StatsError::TooFewObservations`); every return finite; `lambda` finite and at least 1, so `H` is in (0, 1]; `a` and `b` finite and greater than 0; `tail_mass` in [0, 1); each other case is `StatsError::OutOfDomain`. Order of the checks (D-193, as built by M25): an empty slice returns `TooFewObservations` whatever the parameters; the `OutOfDomain` rules follow, and when several are broken the variant is fixed and its message text is not an interface. A finite input inside the domain whose `p_run_under_5`, `expected_run_length` or `predictive_vol` is not finite (the square of a return overflows, as for the returns `[0.01, 1e155]`; a subnormal `b`, as for `1e-320`) returns `OutOfDomain`. Output, the fields of `RunLengthSummary` after the last return: `n` = the number of returns; `map_run_length` = the run length of greatest probability, the smallest on a tie; `p_run_under_5 = sum_{r < 5} P(r)`; `expected_run_length = sum_r r P(r)`; `predictive_vol = sqrt(252 * sum_r P(r) chi_r / (nu_r - 1))` over runs with `nu_r > 1`, with `P(r)` not renormalised over those runs (no such run gives 0) | S143-D03, S143-X01, S143-F03, S143-F04, S143-F06, S143-F13 to S143-F23, S143-C01, S143-C05, S143-R25 |
 | `vol_state` | `ewma` = the landed `estimate_risk` volatility; `rv_month = sqrt(12 * (22 / J) * sum_{j=1..J} r_j^2)` over the J daily returns of the last complete calendar month; `scale_target = sizing.target_vol / ewma`; `scale_inverse_variance = 1 / (rv_month^2)`. Information only | S122-F02, S122-C19, S139-F02, S82-F24, S82-F05 |
+
+`strip_markup`, exact (D-190: as built by T02 and fixed in its review; the closing tag from step T15, D-186). S165 states the 15% rule and no parsing rule.
+
+| Item | Rule |
+| --- | --- |
+| Order of work | (1) numeric tables, (2) `script` elements, (3) `style` elements, (4) every remaining tag, (5) entities. Each pass reads the output of the pass before it. So the digit share of a table counts the text of a script inside it; `&lt;b&gt;` gives the text `<b>`; `&amp;lt;` gives `&lt;` (one decoding pass) |
+| Names | `table`, `script`, `style` are matched in any ASCII case |
+| Opening tag | `<name` followed by `>`, `/`, a white-space character or the end of the text. `<tablet>` is not a table. `<table/>` is an opening tag |
+| Closing tag | As built by T02: exactly `</name>`. From T15: `</name`, zero or more white-space characters (`char::is_whitespace`), then `>`. `</name x>`, `</ name>` and `</namex>` are not closing tags |
+| Element end | A `table` ends at its own closing tag: each `<table` opening nested in it needs its own closing tag first. A `script` or `style` ends at the first closing tag of its name |
+| Unclosed element | A `table`, `script` or `style` opening with no closing tag drops the rest of the text, whatever the digit share: `<table` at the very end, `<table border=1` with no `>`, `<table>` never closed, `<script`, `<style>p{}` |
+| Digit share | Over the table's text after its tags are removed and the six entities decoded. `digits` = ASCII digits; `non_space` = characters that are not `char::is_whitespace` (a decoded `&nbsp;` is white space). The table is dropped when `digits * 100 > non_space * 15`, in integers: exactly 15% (3 of 20) is kept, 3 of 19 is dropped, a table with no text is kept |
+| Kept and dropped tables | A kept table loses its tags in pass (4) and keeps its text; each table nested in a kept table is judged on its own. A dropped table is dropped whole, with the tables nested in it |
+| What a removal leaves | One space for each dropped table, each `script` element, each `style` element and each removed tag (`a<br>b` gives `a b`). `clean` collapses the spaces; a test compares after `clean` unless it states the raw text |
+| Tag | From `<` to the next `>`. A `<` with no later `>` drops the rest of the text: `a < b` gives `a`, `a < b > c` gives `a c` (both after `clean`). Valid HTML writes `&lt;` (`decisions.md` Q-R6) |
+| Entities | Exactly six: `&amp;` to `&`, `&lt;` to `<`, `&gt;` to `>`, `&quot;` to `"`, `&#39;` to `'`, `&nbsp;` to U+00A0, which `clean` then reads as white space. Names are case-sensitive: `&AMP;` is kept as written. Any other `&` text is kept as written (`&unknown;`, `&#x27;`, `&#160;`, `&rsquo;`) |
+| `SANITIZER_VERSION` | Stays 1 through T15: no document row is stored before chain `data-derive`, which is after `text-markup-close` |
 
 ### 6.9 Bundle, prompt, proposal, blend
 
@@ -704,6 +754,7 @@ Strategy selection: `strategy.id` may be any registry ID or the current agent ID
 | Workspace dependencies of `pt-alpaca` | `pt-gate` | `pt-gate`, `pt-core` (R-889) |
 | `trader --help` | Lists the landed commands | Also `ingest`, `agent`, `tools` (R-768) |
 | Workspace members | Twenty | Twenty-five (R-680) |
+| `.github/workflows/t3.yml`, job `timing` | Runs every `#[ignore]` test of the workspace in the debug profile; reports, gates nothing | Runs them in the release profile (R-904, D-188); still reports only |
 
 No other observable behaviour changes.
 
@@ -772,6 +823,18 @@ Every other statement added by revision 1 describes the code as built.
 
 `ModelClient`, `sources::validate`, `agent::validate` and `bocpd` are in no commit: their statements in 6.2, 6.5, 6.7 and 6.8 specify code to be written and change no built behaviour.
 
+### 6.16 Revision 3: behaviour that changes against the built chains
+
+Every other statement added by revision 3 describes the code as built.
+
+| Interface | As built | After revision 3 | Requirement |
+| --- | --- | --- | --- |
+| `pt_text::markup::strip_markup` | A closing tag of `table`, `script` or `style` with white space before `>` (`</table >`) is not found: the element counts as unclosed and the rest of the text is dropped | It closes the element | R-896 |
+| `pt_config::config::parse` | A `sources[].host` whose host text holds `@`, `\` or white space parses (`https://user:key@data.example`) | `Invalid` holding `sources[<name>].host`; the text does not hold the host value | R-898 |
+| `.github/workflows/t3.yml`, job `timing` | `cargo test --workspace --locked -- --ignored` (debug profile) | `cargo test --workspace --locked --release -- --ignored`; every bound of 8.3 and of landed GR-24 is a release-profile bound | R-904 |
+
+Statements of revision 3 that specify code not yet written and change no built behaviour: the field rule of `NewModelCall`, `ModelCallRow`, `NewProposal`, `ProposalRow` and the stored instants of `pit.rs` (6.3; steps D51, D52, D54, D55); the `}` rule of `pt_sources::template::expand` (6.4).
+
 ## 7. Decisions
 
 | ID | Decision | Alternative rejected | Reason |
@@ -791,7 +854,7 @@ Every other statement added by revision 1 describes the code as built.
 | D-134 | `backfilled` = published before the source's first fetch started | A flag set by the owner | Computable at insert; `decisions.md` Q4 |
 | D-135 | Text and fundamentals reach strategies only as rows of `features`, read through `HistoryView::feature` | Strategies reading the store | S1-X08; strategies stay pure; replay reads the same rows |
 | D-136 | Sanitising: lossy UTF-8 decoding, control characters and the invisible format characters of D-167 removed, white space collapsed, markup removed, length cap. No Unicode normal form, no stemming, no lemmatising, no proper-noun removal | A stemmer crate and word lists | S167-X09 to S167-X11 name tools outside the digest and the workspace; Q8 rule 6: recorded divergence, one trial |
-| D-137 | A new config key enters the canonical hash text only when off its default | Always | Section 3: a landed config keeps its hash |
+| D-137 | A new config key enters the canonical hash text only when off its default. Revision 3 (as built by C28): `[[sources]]` and `[[stocks]]` have no default entry, so a non-empty list writes its length and every field of every entry in file order, with `fields` in key order; `model.training_cutoff` has no default value and writes a line only when set | Always | Section 3: a landed config keeps its hash |
 | D-138 | Stock metadata is the table `[[stocks]]` | New fields on `[[universe]]` entries | `Instrument` is a landed boundary type (standards precedence row 1) |
 | D-139 | `universe_snapshots` is written once per session from the first ingest day; a backtest of a `Stock` tool is recorded under the family `<id>+survivorship-biased` and prints `survivorship_biased` | A historical constituent list | `decisions.md` Q4a; S1-R30, S154-X12, S155-X09, S144-X06 |
 | D-140 | One registry in `pt-strategy` maps IDs to strategies for `run`, `backtest`, replay, the tools and the blend | A list per caller | Five callers |
@@ -840,6 +903,14 @@ Every other statement added by revision 1 describes the code as built.
 | D-183 | `bundles.body` is `BLOB NOT NULL`; the body crosses `pt-store` as bytes | A `TEXT` column with `String` bodies | As built by D50, like `payloads.body`; R-712, R-721 and R-757 compare byte for byte |
 | D-184 | `quintile` and `demean_unit_gross` stay as built by H21: total, no guard; the results for a NaN rank, `n = 0` and non-finite values are those of 6.5 and are pinned by a test-only step | A `Result` or an `Option` return | No caller passes such input (ranks come from `average_ranks`, values are filtered finite); a committed step is not edited (D-173) |
 | D-185 | The caller supplies the market view: `propose` takes a `ViewLoader`, `ToolEnv` holds the loaded view, `pt-cli` builds the loader on `StoreView::load`; `pt-data` is a dev-dependency of `pt-agent` only | `pt-agent` to `pt-data` (reaches `pt-gate` through `pt-alpaca`: R-681 fails at U21); moving `StoreView` to `pt-store`; removing the `pt-alpaca` to `pt-gate` edge; a weaker R-681 | `decisions.md` Q-R3 (owner, option A): no landed file moves and R-681 stays strict |
+| D-186 | A closing tag of `table`, `script` or `style` is `</name`, zero or more white-space characters, then `>`; one new step (T15) in chain `text-markup-close`; `SANITIZER_VERSION` stays 1 | The exact text `</name>` only (as built: `</table >` drops the rest of a filing); a full HTML parser crate | `decisions.md` Q-R6 (owner); HTML allows white space after the name of an end tag; no document row is stored yet |
+| D-187 | `parse` refuses a `sources[].host` whose host text holds `@`, `\` or a white-space character, naming `sources[<name>].host` without the host value; a port stays unchecked text; one new step (C34) in chain `config-sources-host` | Leaving userinfo to the transport; parsing the host with a URL crate | `decisions.md` Q-R7 (owner): a credential in a host would reach error texts and the append-only `fetches.error`; no dependency is added |
+| D-188 | The scheduled timing job runs `cargo test --workspace --locked --release -- --ignored`; every bound of 8.3 and of landed GR-24 is a release-profile bound; the Proof of each uncommitted `#[ignore]` step gains `--release`; one step (Z21) of chain `guardrails` edits `t3.yml` | The debug profile (the `bocpd` test took 0.97 to 1.32 s of its 1 s bound in debug before the log-gamma cache, 0.25 to 0.30 s after it, 0.06 to 0.07 s in release); a looser bound | `decisions.md` Q-R4 (owner); T3 reports and gates nothing |
+| D-189 | `ModelClient::new(endpoint: &str, path: &str, timeout: Duration)` keeps its signature under an ST-13 exception; the path rule, the joined-URL check and `max_redirects(0)` of X02 are ratified | A `ModelPath` newtype (edits a built step and its locked tests) | `decisions.md` Q-R5 (owner); swapped arguments return `EndpointNotAllowed`; precedent codebase-audit Q8, Q10 |
+| D-190 | `strip_markup` is ratified as built by T02 and its review: the rules of the table "`strip_markup`, exact" in 6.8 other than the closing tag | A digit share over raw markup; nested tables ending at the first closing tag; dropped items leaving nothing | `decisions.md` "Revision 3"; S165 states the 15% rule only; a share over raw markup counts attribute digits |
+| D-191 | `bundles` is ordered by `session`, then `sha256`, for one agent and for all; `NewBundle.version` is `u32`; the repository types of `agent.rs` have one field per column; every instant written or compared by `agent.rs` and `pit.rs` has nine fractional digits | Whole-second text as in `ops.rs` (two texts of unequal length do not order as their instants: `.` sorts before `Z`); an unspecified order for `None` | `decisions.md` "Revision 3", as built by D53; ST-36 compares `available_at` as text |
+| D-192 | Config validation is ratified as built by C22, C24, C26: a `}` with no open `{` is literal; `fields.external_id` and `fields.published_at` are both required except for `document`; a stock error reads `stocks[<symbol>].<key>`; the order inside one stock entry is not an interface; `[agent]` ranges are checked always in key order and the `tools` rules only when enabled; a tool ID is 1 to 40 characters with no character-set rule | Refusing a stray `}`; checking the tool list of a disabled agent | `decisions.md` "Revision 3"; R-705 states the list rule "when enabled", and R-704 already checks `[model]` ranges always |
+| D-193 | `bocpd`: the empty slice is checked first; which `OutOfDomain` message is returned for several broken rules is not an interface; a non-finite summary is `OutOfDomain`; the speed test reads 2,520 seeded returns uniform in about +-2% with `lambda = 250`, `a = 1`, `b = 0.0001`, `tail_mass = 1e-4` | Pinning the message order; returning a summary with NaN fields | `decisions.md` "Revision 3", as built by M25 and M26 and fixed in review |
 
 ## 8. Testing
 
@@ -863,11 +934,13 @@ Every other statement added by revision 1 describes the code as built.
 
 ### 8.3 Performance (T3, `#[ignore]`)
 
+Every bound is a release-profile bound: the scheduled job runs `cargo test --workspace --locked --release -- --ignored` (D-188, `decisions.md` Q-R4). A test of this table states its inputs in its file and reads no clock other than `std::time::Instant` around the measured call.
+
 | Measure | Bound |
 | --- | --- |
 | `tick` with every request not due, 20 sources | Under 1 s |
 | `bundle::build` from 500 records, 40 symbols | Under 1 s |
-| `bocpd` on 2,520 returns | Under 1 s |
+| `bocpd` on 2,520 seeded returns uniform in about +-2%, with `lambda = 250`, `a = 1`, `b = 0.0001`, `tail_mass = 1e-4` (the defaults of 6.2; as built by M26) | Under 1 s |
 | `term_counts` on 1,000,000 tokens (1,000 distinct words, each 1,000 times) | Under 2 s |
 | `ModelClient::chat` against a stalled server with a 2 s timeout | Returns `Timeout` in under 4 s |
 
@@ -896,6 +969,8 @@ No agent performs these.
 none
 
 Q-R3 (how `pt-agent` reads adjusted bars with features without reaching `pt-gate`) was answered by the owner: option A, the caller supplies the view (`decisions.md` Q-R3; D-185; sections 5, 6.6, 6.9, 6.10).
+
+Q-R4 to Q-R7 were answered by the owner (`decisions.md` "Revision 3"): release profile for the T3 timing job (D-188); an ST-13 exception row for `ModelClient::new` (D-189); white space accepted in a closing tag (D-186); userinfo refused in a source host (D-187).
 
 ## 12. Later phase: intraday tools (specified, not built)
 
