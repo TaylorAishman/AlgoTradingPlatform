@@ -4,6 +4,8 @@ Stage 2 of the design. Built from the reference digest (S1 to S169), the standar
 
 Revision 2 (2026-12-06, `decisions.md` "Revision 2"): ST-44 names `pt_core::loopback::is_loopback` as the one definition (Q-R2); its enforcement is unchanged. Section 5.1 names `bocpd` as built; section 5.2 gains the ST-35 row of `crates/core/src/loopback.rs`. No other rule changes.
 
+Revision 3 (2026-12-07, `decisions.md` "Revision 3"): section 4 gains row 20 and section 5.2 gains the ST-13 row of `ModelClient::new` (Q-R5). Section 5.1 names the inputs and the build profile of the two measurements that exist (Q-R4). No rule and no enforcement changes.
+
 ## 1. Languages and domain
 
 | Item | Value |
@@ -71,18 +73,19 @@ Order: digest and `decisions.md`, then domain standard, then language standard, 
 | 17 | ST-10 (no panicking call) against `pt-mock-model`, a test double | Row 3 applies: the crate root carries `#![allow(clippy::expect_used)]`; the scan of GR-17 lists `crates/mock-model/src/lib.rs` as the second exempt file |
 | 18 | S1-R57 "async only for I/O" against `decisions.md` Q2 "no async runtime" | `decisions.md`: blocking `ureq` with a total timeout (ST-29) |
 | 19 | ST-14 (iterator chains) against the changepoint recursion and the equal-risk iteration | Section 5.1 exceptions |
+| 20 | ST-13 against `pt_model::client::ModelClient::new(endpoint: &str, path: &str, timeout: Duration)`, built and reviewed in chain `skeleton-model` with two adjacent `&str` parameters | `decisions.md` Q-R5: the signature stays; section 5.2 lists the exception |
 
 ## 5. Exceptions
 
 ### 5.1 Local mutation
 
-Added to the carried-over list. Each is behind a pure function.
+Added to the carried-over list. Each is behind a pure function. A measurement is a bound in the release profile (`cargo test --release -- --ignored`; `decisions.md` Q-R4).
 
 | Item | File | Measurement |
 | --- | --- | --- |
-| `bocpd`: the recursion loop with its run-length vectors | `crates/stats/src/changepoint.rs` | `crates/stats/tests/changepoint_speed.rs` (`#[ignore]`): 2,520 observations in under 1 s |
+| `bocpd`: the recursion loop with its run-length vectors and the per-run-length cache of the log-gamma terms | `crates/stats/src/changepoint.rs` | `crates/stats/tests/changepoint_speed.rs` (`#[ignore]`): 2,520 seeded returns uniform in about +-2%, `lambda = 250`, `a = 1`, `b = 0.0001`, `tail_mass = 1e-4`, in under 1 s. Measured at `9a8db18` on the development machine: 0.06 to 0.07 s in release, 0.25 to 0.30 s in debug; 0.97 to 1.32 s in debug before the cache |
 | `erc_weights` | `crates/strategy/src/erc.rs` | None: at most 500 iterations over at most 64 symbols, not optimised |
-| `term_counts` | `crates/text/src/tf.rs` | `crates/text/tests/tf_speed.rs` (`#[ignore]`): 1,000,000 tokens in under 2 s |
+| `term_counts` | `crates/text/src/tf.rs` | `crates/text/tests/tf_speed.rs` (`#[ignore]`): 1,000,000 tokens (1,000 distinct words, each 1,000 times) in under 2 s |
 | `pair_position` | `crates/strategy/src/pairs.rs` | None: one pass per pair over at most 126 sessions |
 
 ### 5.2 Rule exceptions
@@ -93,5 +96,6 @@ Added to the carried-over list.
 | --- | --- | --- | --- |
 | ST-13 | `pt_mock_model::MockModel::reply_next(status: u16, body: &str)` and `script(bodies: &[&str])` | `crates/mock-model/src/server.rs` | Test helper, same shape as `MockAlpaca::reply_next` |
 | ST-13 | `HistoryView::feature(&self, symbol: &Symbol, name: &FeatureName, before: DateTime<Utc>)` | `crates/core/src/view.rs` | Three parameters of three distinct types; listed because the instant is a bare `DateTime<Utc>`, as in `StoreView::load` |
+| ST-13 | `pt_model::client::ModelClient::new(endpoint: &str, path: &str, timeout: Duration)` | `crates/model/src/client.rs` | `decisions.md` Q-R5: the signature stays as built and reviewed (architecture 6.7, R-836). Swapped arguments are refused: `new` returns `EndpointNotAllowed` for a `path` that is not empty and does not start with `/`, and for a joined URL that `is_loopback` refuses |
 | ST-35 | `crates/alpaca/src/endpoints.rs` | `crates/alpaca/src/endpoints.rs` | Outside the scanned crates; ST-23 already governs it |
 | ST-35 | `pt_core::loopback::is_loopback` | `crates/core/src/loopback.rs` | Outside the scanned crates; holds the two scheme prefixes with the two loopback host names it compares against, no remote host |
