@@ -133,8 +133,9 @@ const PLACEHOLDERS: [&str; 5] = ["symbol", "cik", "series", "from", "to"];
 /// The fields every format except `document` must map.
 const REQUIRED_FIELDS: [&str; 2] = ["external_id", "published_at"];
 
-/// Checks the `[[sources]]` entries in file order; the first broken rule is
-/// returned as `Invalid` naming `sources[<name>].<key>` (D-182).
+/// Checks the `[[sources]]` entries in file order, then the `[ingest]` table;
+/// the first broken rule is returned as `Invalid` naming
+/// `sources[<name>].<key>` (D-182) or `ingest.<key>`.
 pub(crate) fn validate(cfg: &Config) -> Result<(), ConfigError> {
     let names: BTreeSet<&str> = cfg.sources.iter().map(|s| s.name.as_str()).collect();
     let mut seen = BTreeSet::new();
@@ -223,6 +224,24 @@ pub(crate) fn validate(cfg: &Config) -> Result<(), ConfigError> {
         if src.auth_header.is_empty() && !src.secret.is_empty() {
             return invalid("auth_header", "is required when secret is set");
         }
+    }
+    let ingest = &cfg.ingest;
+    let invalid = |key: &str, rule: &str| Err(ConfigError::Invalid(format!("ingest.{key} {rule}")));
+    let has_http = cfg.sources.iter().any(|s| s.transport == Transport::Http);
+    if has_http && ingest.user_agent.is_empty() {
+        return invalid(
+            "user_agent",
+            "must not be empty when a source has transport \"http\"",
+        );
+    }
+    if !(1..=300).contains(&ingest.timeout_secs) {
+        return invalid("timeout_secs", "must be 1 to 300");
+    }
+    if ingest.max_body_bytes < 1 {
+        return invalid("max_body_bytes", "must be at least 1");
+    }
+    if ingest.time_zone_default != "America/New_York" {
+        return invalid("time_zone_default", "must be \"America/New_York\"");
     }
     Ok(())
 }
