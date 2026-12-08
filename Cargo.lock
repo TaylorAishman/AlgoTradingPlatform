@@ -882,9 +882,12 @@ dependencies = [
 name = "pt-model"
 version = "0.1.0"
 dependencies = [
+ "pt-core",
+ "pt-mock-model",
  "rust_decimal",
  "serde_json",
  "thiserror",
+ "ureq",
 ]
 
 [[package]]
