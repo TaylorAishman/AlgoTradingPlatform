@@ -115,8 +115,9 @@ impl Default for ToolsCfg {
     }
 }
 
-/// Check the rules of `[model]`: its ranges always, its required keys only
-/// when `agent.enabled` (R-704, R-892).
+/// Check the rules of `[model]`, then of `[agent]`: their ranges always,
+/// their required keys and the tool list only when `agent.enabled`
+/// (R-704, R-705, R-892).
 pub(crate) fn validate(cfg: &Config) -> Result<(), ConfigError> {
     let model = &cfg.model;
     let invalid = |key: &str, rule: &str| Err(ConfigError::Invalid(format!("model.{key} {rule}")));
@@ -157,6 +158,44 @@ pub(crate) fn validate(cfg: &Config) -> Result<(), ConfigError> {
         }
         if model.training_cutoff.is_none() {
             return invalid("training_cutoff", "is required when agent.enabled is true");
+        }
+    }
+    let agent = &cfg.agent;
+    let agent_invalid =
+        |key: &str, rule: &str| Err(ConfigError::Invalid(format!("agent.{key} {rule}")));
+    if agent.max_tool_calls > 32 {
+        return agent_invalid("max_tool_calls", "must be 0 to 32");
+    }
+    if !(1000..=1_000_000).contains(&agent.max_bundle_bytes) {
+        return agent_invalid("max_bundle_bytes", "must be 1000 to 1000000");
+    }
+    if !(50..=4000).contains(&agent.max_text_chars) {
+        return agent_invalid("max_text_chars", "must be 50 to 4000");
+    }
+    if !(1..=252).contains(&agent.price_sessions) {
+        return agent_invalid("price_sessions", "must be 1 to 252");
+    }
+    if agent.signoff_min_sessions < 1 {
+        return agent_invalid("signoff_min_sessions", "must be at least 1");
+    }
+    let fraction = agent.signoff_max_invalid_fraction;
+    if fraction < Decimal::ZERO || fraction > Decimal::ONE {
+        return agent_invalid("signoff_max_invalid_fraction", "must be 0 to 1");
+    }
+    if agent.enabled {
+        if agent.tools.is_empty() {
+            return agent_invalid("tools", "must not be empty when agent.enabled is true");
+        }
+        let distinct: BTreeSet<&String> = agent.tools.iter().collect();
+        if distinct.len() != agent.tools.len() {
+            return agent_invalid("tools", "must not contain duplicates");
+        }
+        let lengths_ok = agent
+            .tools
+            .iter()
+            .all(|t| (1..=40).contains(&t.chars().count()));
+        if !lengths_ok {
+            return agent_invalid("tools", "must hold IDs of 1 to 40 characters");
         }
     }
     Ok(())
