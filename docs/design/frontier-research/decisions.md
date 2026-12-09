@@ -331,3 +331,49 @@ strategy-trend-a H22, H23 and the unbuilt H24, H25
 - One test-only step H41 pins the unasserted cases (combo: negative close, bad close with a missing close; sma10: zero close gives a signal, missing close with a NaN close).
 - In sma10, dropping P_0 from the mean and dividing the nine priors by 9 gives the same signal for every input (P_0 > (P_0 + S)/10 iff P_0 > S/9); that mutant is equivalent and no test can catch it.
 - Landed `tsmom-v1` is not changed (decisions Q8 rule 2): a NaN close gives sign 0 and a zero or infinite close gives +1 or -1. Its closes come from `StoreView` (`Price`, strictly positive, checked on read), so the input cannot occur outside tests. Arch 6.8 records "closes finite and positive, guaranteed by `StoreView`" as a precondition of `tsmom-v1`. (Owner may overturn.)
+
+## Revision 6: close the requirement gaps (2026-12-09)
+
+Source: the 14 lines of `.devteam/state/gaps/frontier-research.md` from chains strategy-trend-b (H24, H25), strategy-erc (H26, H27) and strategy-pairs (H28, H29, H30), plus their round-1 review findings.
+
+### Q-R11: which iteration does `erc_weights` use?
+
+The printed update of S147-F106 / Arch 6.8 / D-146 (`x_i = beta_i(x)^-1 / sum_j beta_j(x)^-1` from `1/n`) has period 2 on every diagonal covariance and cannot give R-810's diagonal case (4/7, 2/7, 1/7, `converged == true`). K1561: S147 defers the algorithm to a source not in the digest.
+
+Answer: **A, ratify the damped update as built.** `x_i <- sqrt(x_i / beta_i(x))`, normalised to sum 1; same fixed points (`x_i beta_i(x)` equal, S147-F105, S147-D13). D-146 and the Arch 6.8 `erc-v1` row are rewritten to it, citing S147-F106 for the fixed point and K1561 for the deviation. R-810 and R-811 stay. No code step. Standards section 4 gains the precedence row. Measured: 2,000 random one-factor covariances, n 2 to 12: damped converges 1,595, printed 373.
+
+### Assumptions (ratified)
+
+Revision mechanics
+- New IDs continue at R-926, D-214, H42; question Q-R11.
+- No committed step is edited; each ratified choice goes into Arch 6.5 / 6.8 and the acceptance column of the named requirement. A choice no committed test asserts gets a test-only step with no red phase in a new chain After the built one (`strategy-trend-b-pins`, `strategy-erc-pins`, `strategy-pairs-pins`).
+- Exception, replan: chain `strategy-pairs` gains step H42 after H30 (see below), because the review fixes do not fit in H30.
+
+strategy-trend-b H24 (R-808)
+- Floating-point order as built: `r_1 = alpha`, `r_k = r_(k-1) * (1 - alpha)`; `sum r_k`, `sum r_k p_k`, `sum r_k abs(p_(k-1) - p_k)` each summed left to right from k = 1; `ref` and `sigma` are each sum divided once by `sum r_k`. This reproduces `96.42857142857143` and `9.285714285714286`. The `p_0 = ref` case keeps the literal.
+- `TrendEma::new(ctx: &ToolContext)` reads `ctx.calendar`, `ctx.params.trend_ema_alpha`, `ctx.params.trend_ema_months`; reasons are the text values of `SignalSet.ineligible`.
+- `trend_ema_months = 0` returns `StrategyError::Invalid` before the session check (variant pinned, message not an interface). `trend_ema_alpha` outside (0, 1) has no guard; config enforces the range (R-706).
+
+strategy-trend-b H25 (R-809)
+- A zero denominator (all ranks equal) gives signal 0 for every eligible ETF (as built through `demean_unit_gross`).
+- `params_canonical` stays `from_month=12;to_month=2` (`FROM_MONTHS_BACK = 12`, `TO_MONTHS_BACK = 1`); labels are the month numbers of S134-D009 "MOM2-12".
+
+strategy-erc H26, H27 (R-810, R-811)
+- Empty matrix: empty weights, `converged == true`. Precondition: square, finite, diagonal > 0. Non-square or non-finite entry: inverse-volatility fallback from the diagonal, `converged == false`, `weights.len() == cov.len()`. A bad diagonal entry in the fallback is computed by the formula as is, not an interface; `erc-v1` cannot reach it.
+- R-811's two-ETF case names `VolParams { com_days: 1e12, annualization: 261, min_obs: 20, max_obs: 300 }`.
+- A covariance pair missing from `estimate_risk` is read as NaN, so `erc_weights` falls back.
+
+strategy-pairs H28, H29 (R-812, R-813)
+- `select_pairs` precondition: index vectors of one length, finite values; unequal lengths give SSD over the shorter length. The place of a non-finite SSD is not an interface.
+- `pair_position`: the closing element may open the opposite position (`[2.5, -2.6]` gives -1); a NaN spread keeps the position; a NaN `mu` never opens; `sd` not finite or `<= 0` gives 0.
+- Standards 5.2 gains `ST-13 | pt_strategy::pairs::pair_position(spreads: &[f64], mu: f64, sd: f64, entry: f64) | crates/strategy/src/pairs.rs` (signature fixed by Arch 6.5 and R-813). (Owner may overturn.)
+
+strategy-pairs H30 (R-814) and replan
+- Coverage rule: the formation window `F` is covered when its first session lies in the first calendar month of the window. Otherwise, or when `F` is empty, or when the half-year holds no session through `asof`, every universe ETF is `insufficient_history` and there is no signal. (Owner may overturn; alternative "within 7 calendar days of the window start".)
+- A symbol without a close on a session of `F` or on `d0` is `insufficient_history`. A trading-period session where a leg has no close is skipped for that pair. R-814's "returns to B's level" fixture starts B with +0.1%, so `mu > 0`.
+- `pairs-ggr-v1` has no `non_finite` reason; precondition closes finite and > 0 (`StoreView`), precedent D-211. `pairs_count = 0` divides by `max(pairs_count, 1)`.
+- Replan: H30 keeps the coverage fix, the tolerance helpers and the main tests (about 386 lines). New test-only step H42 after H30 on chain `strategy-pairs`: "Pin the bars-after-asof result with the July half-year boundary", no red phase, Reqs R-814, Files `crates/strategy/tests/pairs_strategy.rs`, Proof `cargo test -p pt-strategy --test pairs_strategy`, about 55 lines.
+
+Shared rules
+- The private `close_on` copies (`tsmom.rs`, `combo.rs`, `trend_ema.rs`, `xsmom.rs`, `pairs.rs`) stay; standards section 4 gains the precedence row (ST-15 permits, does not require, a helper). (Owner may overturn.)
+- `Erc` and `PairsGgr` keep no session check. The wrapper of `registry::build` (H38, unbuilt) returns `StrategyError::NotASession(asof)` for a non-session `asof` for all sixteen IDs before it calls the wrapped strategy; R-822 gains the acceptance case. (Owner may overturn.)
