@@ -8,6 +8,8 @@ Revision 2 (2026-12-06): GR-53 is new (R-889). GR-41 and GR-48 keep their mechan
 
 Revision 3 (2026-12-07, `decisions.md` "Revision 3"): the T3 command gains `--release` (Q-R4, D-188); GR-54 is new (R-904) and is built by step Z21, so chain `guardrails` gains one step; GR-46 names the profile and the changepoint inputs; GR-50 gains the test of R-898. The ST-13 exception of `ModelClient::new` (`standards.md` 5.2, Q-R5) has `review` enforcement and no row. No other tier and no other row changes.
 
+Revision 4 (2026-12-08, `decisions.md` "Revision 4"): GR-55 is new (ST-47, R-909) and is built by step Z22, so chain `guardrails` gains one step; GR-56 (R-905, R-906, R-907, R-910) and GR-57 (R-908) are new and are built with the code they guard (section 5). GR-16 keeps its mechanism: Z22 adds a test to `crates/archtest/tests/http_timeouts.rs` and edits no existing test of the file. The ST-13 exceptions of `Store::last_fetch_ok` and `Store::features_known` (`standards.md` 5.2) have `review` enforcement and no row. No tier and no other row changes. Code state: `main` at `f7f499a`.
+
 ## 1. Tiers
 
 | Tier | Trigger | Command | Budget |
@@ -57,6 +59,9 @@ GR-01 to GR-33 of `docs/design/codebase-audit/guardrails.md` stay as written. Ea
 | GR-52 | ST-18, R-682 (revision 1): the error enums of the four new crates hold exactly the variants and message texts of architecture 6.13, and the two aliases of `AgentError` exist | T1 | `crates/archtest/tests/error_enums.rs` | no |
 | GR-53 | ST-44, R-889 (revision 2): `crates/alpaca/src/endpoints.rs` re-exports `pt_core::loopback::is_loopback` and holds no definition of it | T0 | `crates/alpaca/tests/is_loopback_source.rs` | no |
 | GR-54 | R-904, D-188 (revision 3): the scheduled timing job runs the `#[ignore]` tests in the release profile | T3 | Job `timing` of `.github/workflows/t3.yml` with `--release`; the command line is asserted at T1 by `crates/archtest/tests/repo_content.rs` | no |
+| GR-55 | ST-47, R-909 (revision 4): every HTTP agent builder under `crates/*/src` sets `.proxy(None)` and `.max_redirects(0)`; the (file, call) pairs still lacking are an exact asserted list, three pairs from Z22 and none from Q23 | T1 | `crates/archtest/tests/http_timeouts.rs`, test `every_agent_builder_is_direct` | no |
+| GR-56 | ST-47 in behaviour, `CLAUDE.md` "real API keys" (revision 4; R-905, R-906, R-907, R-910, R-777): a redirect target and a proxy named in the environment receive no request, so neither the Alpaca key headers, a source key nor the alert text reaches them | T0 | Tests of `crates/alpaca/tests/` (R-905; `http_direct.rs`), `crates/ops/tests/alert_direct.rs`, `crates/sources/tests/http_transport.rs` and `http_transport_direct.rs`, each on loopback with fake keys | no |
+| GR-57 | R-908 (revision 4): every agent builder of `crates/mock-alpaca/tests` sets `.proxy(None)`, so loopback test traffic never goes to a proxy of the host | T0 | `crates/mock-alpaca/tests/direct_agents.rs` | no |
 
 ## 4. Chain `guardrails`
 
@@ -74,8 +79,11 @@ The chain builds the rows whose mechanism does not depend on new code. Each test
 | GR-44 | Z19 |
 | GR-48 | Z20 |
 | GR-54 | Z21 (revision 3) |
+| GR-55 | Z22 (revision 4) |
 
 Z12 to Z20 have landed. Z21 reopens the chain: `chains.sh` orders every other chain after `guardrails`, so each unfinished chain waits until Z21 has landed (or, with `STACK=1`, starts on the reviewed `guardrails` branch). Z21 is built by the integrator: it changes one line of `.github/workflows/t3.yml` and adds the assertion to `crates/archtest/tests/repo_content.rs`.
+
+Z21 has landed. Z22 reopens the chain again, with the same effect on every unfinished chain. Z22 is built by the integrator: it adds the test `every_agent_builder_is_direct` with its self-tests to `crates/archtest/tests/http_timeouts.rs` and changes no source file. The test passes on the tree at `f7f499a` because it asserts the three pairs that hold there (architecture D-196): the two landed builders are fixed after it, by E44, E45 and Q23, each of which removes its pair from the asserted list in the commit of the fix.
 
 ## 5. Rows that are not built first
 
@@ -90,5 +98,8 @@ Their mechanism needs code of this design.
 | GR-16 (list edit) | X02 (chain `skeleton-model`), then S03 (chain `skeleton-sources`) | The asserted list changes in the commit that adds the builder; `skeleton-sources` is ordered after `skeleton-model` through `skeleton-store-pit`, so the two edits do not meet in a merge |
 | GR-52 | W16 (chain `error-enums`) | The scan reads four files that W14 creates; the `guardrails` chain has landed and gains no step |
 | GR-53 | E43 (chain `skeleton-model`) | The test reads the file that E43 changes; the `guardrails` chain has landed and gains no step |
+| GR-55 (list edit) | E44, E45 (chain `alpaca-direct`), then Q23 (chain `ops-direct`) | The asserted list changes in the commit that fixes the builder. S03 (chain `skeleton-sources`) adds a builder that holds both calls and edits only the holder list of GR-16. The four chains that edit the file are ordered: `guardrails`, `alpaca-direct`, `ops-direct`, `skeleton-sources` |
+| GR-56 | E44, E45, Q23, S03, S20 | The tests exercise the code they guard |
+| GR-57 | F25 (chain `mock-alpaca-direct`) | The scan fails until the 25 builders hold the call; the scan and the edits are one commit |
 
-No change to `.devteam/config`. One change to `.github/workflows/`: the `timing` job of `t3.yml` gains `--release` (Z21, GR-54). The scheduled workflow already runs every `#[ignore]` test, and the `audit` and `mutants` jobs already read `deny.toml` and `.cargo/mutants.toml`.
+No change to `.devteam/config`. One change to `.github/workflows/`: the `timing` job of `t3.yml` gains `--release` (Z21, GR-54). The scheduled workflow already runs every `#[ignore]` test, and the `audit` and `mutants` jobs already read `deny.toml` and `.cargo/mutants.toml`. Revision 4 changes no workflow file and no `CHECK` value.

@@ -8,6 +8,8 @@ Revision 2 (2026-12-06, `decisions.md` "Revision 2", with the M23 defect of R-83
 
 Revision 3 (2026-12-07, `decisions.md` "Revision 3"): closes the 29 lines of `.devteam/state/gaps/frontier-research.md` logged after revision 2 (steps T02, C22, C24, C26, C28, D53, M25, M26, X02). Three behaviours change (6.16): the closing tag of `strip_markup` (Q-R6), the host rule of `[[sources]]` (Q-R7), the build profile of the scheduled timing job (Q-R4). Every other statement added describes the code as built and reviewed. Changed: 6.2 (host, request, fields, stocks, agent rows; the validation table; `config_hash`), 6.3 (the bundle types, the field rule, stored instants, order of `bundles`), 6.4 (`expand`), 6.7 (`ModelClient`), 6.8 (filing sanitiser, `regime`), 6.16 (new), D-137, D-186 to D-193 (new), 8.3, 11. Code state: `chain/frontier-research/text-markup` at `5b0b500`, `config-sources` at `2e61a02`, `config-agent` at `9f7b6a3`, `config-hash` at `6142d7a`, `skeleton-store-agent` at `bd28427`, `skeleton-model` at `542019c`, `stats-changepoint` at `9a8db18`.
 
+Revision 4 (2026-12-08, `decisions.md` "Revision 4"): closes the 26 lines of `.devteam/state/gaps/frontier-research.md` logged after revision 3 (steps X02, X04, C27, C29, C30, C31, D51, D52 with its replacements D65 to D68, D54). Six behaviours change (6.17): redirects and proxy variables in `pt_alpaca::http::HttpClient` and proxy variables in the webhook client of `pt-ops` (Q-R8), the fetch that starts the clock of `records.backfilled` (Q-R10), the direct-connection scan of `http_timeouts.rs`, the test agents of `pt-mock-alpaca`. Q-R9 keeps the secrets file strict as built by C29, which changes the landed `load_api_keys` (6.11). Every other statement added describes the code as built. Changed: 3, 5 (rows E, F, Q, Z), 6.2 (the secrets file; `[tools]`), 6.3 (the record types, the record rules, `put_proposal`), 6.4 (`HttpTransport`), 6.7 (token counts), 6.11, 6.17 (new), D-134, D-194 to D-203 (new), 8.1, 9, 10, 11. Code state: `main` at `f7f499a`; `chain/frontier-research/skeleton-store-pit` at `56bf3da` (D51, D65 to D68 committed), `config-hash` at `88902cd`, `config-agent` at `0a9e14f`, `skeleton-store-agent` at `bd74d9b`; `ureq` 3.5.2, `ureq-proto` 0.7.1.
+
 ## 1. Scope
 
 A scheduled ingest phase stores filings, fundamentals, macro series, events and headlines with their receive time, and derives sanitised documents and point-in-time features from them. Sixteen strategy tools (two landed, fourteen new) and eight read-only query tools are offered to a local model, whose only output is one validated allocation over owner-allowlisted strategy IDs plus cash, recorded once per session and traded only through the landed decision path. A forward-only evaluation scores the recorded allocations against deterministic baselines.
@@ -79,11 +81,12 @@ Every `conflicts.md` entry whose Items column names an item of 2.1, with the `de
 | --- | --- |
 | Rust only; no Python; no ML runtime; no async runtime; SQLite only; no Parquet | S2-R02, S2-R05, S1-R57; `decisions.md` Q2, Q5; ST-37 |
 | Alpaca paper only; whole shares; gross at most 1.0; the five stages and the first-order flow unchanged | S2-X03; `decisions.md` "Assumptions" |
-| No source file of `pt-live`, `pt-gate`, `pt-risk`, `pt-portfolio`, `pt-engine`, `pt-vector`, `pt-shadow`, `pt-ops` or `pt-mock-alpaca` changes | D-126 |
+| No source file of `pt-live`, `pt-gate`, `pt-risk`, `pt-portfolio`, `pt-engine`, `pt-vector`, `pt-shadow` or `pt-mock-alpaca` changes. Of `pt-ops` only `crates/ops/src/alert.rs` changes, by the one call `.proxy(None)` (revision 4) | D-126, D-194 |
 | The run tick stays `trader run --if-due` every fifteen minutes; no daemon | `decisions.md` Q2 |
 | With `[ingest] enabled = false` and `[agent] enabled = false` (the defaults) every landed command sends the same requests, writes the same rows and prints the same text as at `bb699fa` | `decisions.md` "Assumptions" |
 | A config file without the new sections keeps its `config_hash` | D-137 |
 | Model endpoint on loopback only; every HTTP client has a total timeout; every outbound host is in config | `decisions.md` Q5; ST-29, ST-35, ST-44 |
+| Every HTTP client connects directly and follows no redirect: the proxy environment variables (`ALL_PROXY`, `HTTPS_PROXY`, `HTTP_PROXY`, their lower-case forms, `NO_PROXY`) are ignored by the Alpaca client, the webhook client, the model client and `HttpTransport`. A host that reaches the internet only through a proxy cannot run `trader` (revision 4) | `decisions.md` Q-R8; ST-47; D-194, D-195 |
 | No licensed text, no model weights and no real key in the repository; fixtures synthetic | `decisions.md` Q3, Q5; ST-45, ST-46 |
 | New dependencies: none outside the workspace. `pt-calendar` gains `chrono-tz`, already in the lock file | `Cargo.toml` |
 | Budgets: `T0_BUDGET=180` s, `T1_BUDGET=600` s; step target 150 lines, maximum 400 | `.devteam/config` |
@@ -104,7 +107,7 @@ Letters of landed components stay. New letters: S, T, U, X, Y. `Z` is guardrails
 | B | `pt-calendar` | pure | `session_cut`, `counting_session`, `decision_session` | `crates/calendar/src/{cut,lib}.rs`, `crates/calendar/Cargo.toml`, `crates/calendar/tests/` |
 | C | `pt-config` | pure, except `load` and `secrets` | Sections `[ingest]`, `[[sources]]`, `[model]`, `[agent]`, `[tools]`, `[[stocks]]`; hash rule; source secrets | `crates/config/src/{config,hash,secrets,sources,agent}.rs`, `crates/config/src/lib.rs`, `crates/config/tests/`, `config/` |
 | D | `pt-store` | effectful | Migrations 0007 and 0008; modules `pit` and `agent` | `crates/store/migrations/`, `crates/store/src/{db,pit,agent,lib}.rs`, `crates/store/tests/` |
-| E | `pt-alpaca` | effectful | `is_loopback` made public (E42); from revision 2 it is a re-export of `pt_core::loopback::is_loopback` (E43) | `crates/alpaca/src/endpoints.rs`, `crates/alpaca/Cargo.toml`, `crates/alpaca/tests/` |
+| E | `pt-alpaca` | effectful | `is_loopback` made public (E42); from revision 2 it is a re-export of `pt_core::loopback::is_loopback` (E43); from revision 4 the agent of `HttpClient` follows no redirect (E44) and ignores the proxy variables (E45) | `crates/alpaca/src/{endpoints,http}.rs`, `crates/alpaca/Cargo.toml`, `crates/alpaca/tests/` |
 | G | `pt-data` | effectful | `derive`, `sestm_fit`, `universe_snapshot`; `StoreView` serves adjusted bars and features | `crates/data/src/{derive,sestm_fit,snapshot,view,lib}.rs`, `crates/data/Cargo.toml`, `crates/data/tests/` |
 | H | `pt-strategy` | pure | Fourteen strategies, shared rank and alpha operators, the registry | `crates/strategy/src/` (new files and `lib.rs`), `crates/strategy/tests/` |
 | M | `pt-stats` | pure | `changepoint` | `crates/stats/src/{changepoint,lib}.rs`, `crates/stats/tests/` |
@@ -115,8 +118,10 @@ Letters of landed components stay. New letters: S, T, U, X, Y. `Z` is guardrails
 | U | `pt-agent` (`crates/agent`), new | pure files of `standards.md` section 3; `context.rs` pure; `run.rs`, `tools.rs`, `store_view.rs`, `stored.rs` effectful | Agent ID, bundle, prompt, tool specifications and handlers, proposal parser, blend strategy, the propose loop, bundle verification | `crates/agent/` |
 | X | `pt-model` (`crates/model`), new | effectful | Wire types, the loopback client | `crates/model/` |
 | Y | `pt-mock-model` (`crates/mock-model`), new | effectful (test double) | Scripted model server | `crates/mock-model/` |
-| Z | Guardrails | effectful | Archtests of ST-33 to ST-35, ST-38 to ST-40, ST-44 to ST-46; `deny.toml` bans; mutation file list; the release profile of the scheduled timing job (revision 3, Z21) | `crates/archtest/tests/`, `deny.toml`, `.cargo/mutants.toml`, `.github/workflows/t3.yml` |
-| F, I, J, K, L, N, O, P, Q | `pt-mock-alpaca`, `pt-portfolio`, `pt-risk`, `pt-engine`, `pt-vector`, `pt-gate`, `pt-live`, `pt-shadow`, `pt-ops` | as landed | None | none |
+| Z | Guardrails | effectful | Archtests of ST-33 to ST-35, ST-38 to ST-40, ST-44 to ST-46; `deny.toml` bans; mutation file list; the release profile of the scheduled timing job (revision 3, Z21); the direct-connection scan of ST-47 (revision 4, Z22) | `crates/archtest/tests/`, `deny.toml`, `.cargo/mutants.toml`, `.github/workflows/t3.yml` |
+| F | `pt-mock-alpaca` | effectful (test double) | Revision 4: the 25 agent builders of its 24 test files gain `.proxy(None)`; a scan test pins it (F25). No file under `src` changes | `crates/mock-alpaca/tests/` |
+| Q | `pt-ops` | effectful | Revision 4: the webhook agent ignores the proxy variables (Q23) | `crates/ops/src/alert.rs`, `crates/ops/tests/` |
+| I, J, K, L, N, O, P | `pt-portfolio`, `pt-risk`, `pt-engine`, `pt-vector`, `pt-gate`, `pt-live`, `pt-shadow` | as landed | None | none |
 
 Dependencies of the new crates (normal edges):
 
@@ -247,9 +252,21 @@ New keys. Every section is optional; `deny_unknown_fields` stays on every table.
 // crates/config/src/sources.rs: IngestCfg, SourceCfg, StockCfg and their enums; crates/config/src/agent.rs: ModelCfg, AgentCfg, ToolsCfg
 // crates/config/src/config.rs: Config gains pub ingest, sources, stocks, model, agent, tools
 // crates/config/src/secrets.rs
-pub fn load_source_secrets(env: &BTreeMap<String, String>) -> Result<BTreeMap<String, Secret>, ConfigError>;   // table [sources] of PT_SECRETS_FILE; absent file or table gives an empty map
+pub fn load_source_secrets(env: &BTreeMap<String, String>) -> Result<BTreeMap<String, Secret>, ConfigError>;   // table [sources] of PT_SECRETS_FILE; no variable or no table gives an empty map (table "The secrets file" below)
 ```
 
+The secrets file (D-197; as built by C29 at `88902cd`). `load_api_keys` is the landed function; `load_source_secrets` is new. Both read the file named by `PT_SECRETS_FILE` into one private struct with `#[serde(deny_unknown_fields)]`.
+
+| Item | Rule |
+| --- | --- |
+| Top-level keys | `key_id` (string), `secret_key` (string), `sources` (table of string to string). Any other top-level key is refused by both loaders (`decisions.md` Q-R9); at `bb699fa` `load_api_keys` ignored it |
+| Parse failure | A text that is not TOML, an unknown top-level key, a wrong type (`fred = 3` inside `[sources]`, `sources = 3`, `key_id = 3`) each return `ConfigError::Parse("secrets file is not valid")`, the text of the landed loader. The text never quotes the file |
+| `PT_SECRETS_FILE` unset or empty | `load_source_secrets` returns an empty map and reads no file. `load_api_keys` without both environment keys returns `MissingCredentials` (landed) |
+| File missing or unreadable | `ConfigError::Io`, from both loaders |
+| File mode | A file that group or others can read or write (`mode & 0o077 != 0`) returns `InsecureSecretsFile`, from both loaders, before the file is read (landed rule of `load_api_keys`) |
+| Keys a loader needs | `load_source_secrets` needs neither `key_id` nor `secret_key`: a file holding only `[sources]` loads. `load_api_keys` reads the file only when `APCA_API_KEY_ID` and `APCA_API_SECRET_KEY` are not both set and non-empty; it then needs both file keys: a missing one is `Parse("secrets file is not valid")`, an empty one `MissingCredentials` |
+| No `[sources]` table | An empty map |
+| `config/secrets.example.toml` | As built by C30: `key_id` and `secret_key` with placeholder values that start `YOUR_`; the `[sources]` table as the two comment lines `# [sources]` and `# example_source = "YOUR_SOURCE_API_KEY"` |
 Rust form of the new keys (D-169):
 
 | Item | Rust |
@@ -282,6 +299,7 @@ pub(crate) fn validate(cfg: &Config) -> Result<(), ConfigError>;
 | Order inside one entry | Not specified: when one `[[sources]]` entry or one `[[stocks]]` entry breaks two rules, either key may be named. Entries are checked in file order; between entries and between sections the order above holds |
 | Order inside `[model]` | The ranges (`path`, `temperature`, `seeds`, `max_tokens`, `timeout_secs`) are checked in every config; the required keys (`endpoint`, `name`, `weights_sha256`, `training_cutoff`) only when `agent.enabled`, after the ranges (as built by C25) |
 | Order inside `[agent]` | The six ranges are checked in every config, enabled or not, in the order of the key table: `max_tool_calls`, `max_bundle_bytes`, `max_text_chars`, `price_sessions`, `signoff_min_sessions`, `signoff_max_invalid_fraction`. Then, only when `agent.enabled`, the three `tools` rules. A disabled config with a repeated, empty or 41-character tool ID parses (as built by C26; D-192) |
+| `[tools]` | The thirteen ranges of the key table are checked in every config, `agent.enabled` or not, as the ranges of `[model]` and `[agent]` are (as built and tested by C27: every case of `crates/config/tests/validate_tools.rs` is a config with the agent disabled; D-202) |
 | Negative integers | Every integer key is unsigned: a negative value is `Parse`, not `Invalid` (`max_tool_calls = -1`, `sic = -1`) |
 | Edits of `config.rs` | C22 adds one line, C25 adds one line; C23, C24, C26, C27, C32, C34 change no line of `config.rs` |
 | Chain order | `config-agent` is after `config-sources`: the two call lines are adjacent lines of one function |
@@ -316,16 +334,17 @@ Migration `0007_pit.sql`: tables `payloads`, `fetches`, `records`, `documents`, 
 
 ```rust
 // crates/store/src/pit.rs
+// `Result<T>` in this block is `Result<T, StoreError>`. Derives as built by D51 and D65 (D-199): NewPayload, FetchLog, NewRecord, RecordRow, RecordQuery: Debug, Clone, PartialEq, Eq; PutStats: Debug, Clone, Copy, PartialEq, Eq
 pub struct NewPayload<'a> { pub sha256: &'a str, pub source: &'a str, pub request_key: &'a str, pub received_at: DateTime<Utc>, pub body: &'a [u8] }
 pub struct FetchLog<'a> { pub source: &'a str, pub request_key: &'a str, pub started_at: DateTime<Utc>, pub status: u16, pub sha256: Option<&'a str>, pub error: Option<&'a str> }
 pub struct NewRecord { pub source: String, pub kind: RecordKind, pub external_id: String, pub entity: String, pub published_at: Option<DateTime<Utc>>, pub received_at: DateTime<Utc>, pub payload_sha256: String, pub fields: BTreeMap<String, String> }
-pub struct RecordRow { pub id: i64, /* the columns of `records` */ }
+pub struct RecordRow { pub id: i64, pub source: String, pub kind: RecordKind, pub external_id: String, pub entity: String, pub published_at: Option<DateTime<Utc>>, pub received_at: DateTime<Utc>, pub available_at: DateTime<Utc>, pub backfilled: bool, pub payload_sha256: String, pub content_sha256: String, pub fields_json: String }   // as built by D65
 pub struct PutStats { pub inserted: usize, pub duplicates: usize }
 pub struct RecordQuery<'a> { pub kind: RecordKind, pub entity: Option<&'a str>, pub cut: DateTime<Utc>, pub available_from: Option<DateTime<Utc>>, pub limit: u32 }
 impl Store {
     pub fn put_payload(&self, p: &NewPayload) -> Result<bool>;                 // false when the hash is stored already
     pub fn log_fetch(&self, f: &FetchLog) -> Result<i64>;
-    pub fn last_fetch_ok(&self, source: &str, request_key: &str) -> Result<Option<DateTime<Utc>>>;   // latest status 200
+    pub fn last_fetch_ok(&self, source: &str, request_key: &str) -> Result<Option<DateTime<Utc>>>;   // latest status 200; ST-13 exception of standards.md 5.2, as is features_known below
     pub fn payload(&self, sha256: &str) -> Result<Option<Vec<u8>>>;
     pub fn put_records(&self, rows: &[NewRecord]) -> Result<PutStats>;         // one transaction
     pub fn records_before(&self, q: &RecordQuery) -> Result<Vec<RecordRow>>;   // available_at < cut; ordered by available_at, id
@@ -375,7 +394,8 @@ Repository types of `agent.rs` (D-191). `NewBundle` and `BundleRow` are as built
 | Item | Rule |
 | --- | --- |
 | Fields | One `pub` field per column of the table above, named as the column, in column order. A `New*` struct has no `id`; a row struct has `id: i64` first |
-| Text columns | `&'a str` in a `New*<'a>` struct, `String` in a row struct; a column marked NULL is `Option<&'a str>` and `Option<String>`. `status` is text holding one of the listed values; any other value is refused by the `CHECK` of the table and returned as a `StoreError` |
+| Text columns | `&'a str` in a `New*<'a>` struct, `String` in a row struct; a column marked NULL is `Option<&'a str>` and `Option<String>`. `status` is text holding one of the listed values; any other value is refused by the `CHECK` of the table and returned as a `StoreError`. For `put_proposal` that error is `StoreError::Sql` and no row is stored; the message text is not an interface (as built by D54; D-200) |
+| Signatures (as built by D54; D-200) | `put_proposal(&self, p: &NewProposal) -> Result<bool, StoreError>`; `proposals(&self, agent_id: &str) -> Result<Vec<ProposalRow>, StoreError>`. `NewProposal<'a>`: `agent_id: &'a str`, `session: NaiveDate`, `seed: i64`, `bundle_sha256: &'a str`, `status: &'a str`, `reason: Option<&'a str>`, `allocation_json: Option<&'a str>`, `allocatable_json: &'a str`, `created_at: DateTime<Utc>`. `ProposalRow`: `id: i64` first, then the same fields as owned values |
 | Other columns | `session`: `NaiveDate` (stored `YYYY-MM-DD`). `cut_at`, `created_at`: `DateTime<Utc>`. `seed`: `i64`. `version`, `turn`, `prompt_tokens`, `completion_tokens`: `u32`. `latency_ms`: `u64`. `body`: `&'a [u8]` and `Vec<u8>` |
 | Narrowing | An integer is stored as `INTEGER` (`i64`). A value to store that exceeds `i64::MAX` (`latency_ms`) is `StoreError::Invalid`. A stored value outside the field's type is `StoreError::Codec`: a `bundles.version` of -1 or 4294967296, written by another connection, makes `bundles` return `Codec` for a query that reads the row |
 | Derives | `Debug, Clone, PartialEq, Eq` on the six types |
@@ -392,7 +412,18 @@ impl RecordKind { pub fn as_str(self) -> &'static str;   pub fn parse(text: &str
 
 `RecordKind` in `NewRecord`, `RecordRow`, `RecordQuery` and in `pt_agent::toolspec::ToolCall::Records` is `pt_store::pit::RecordKind`. `pt-store` does not depend on `pt-config`; `pt_sources::extract` maps `pt_config::sources::RecordKind` to it, variant by variant, in a private function.
 
-`available_at = max(published_at, received_at)`; a NULL `published_at` gives `received_at`. `backfilled = 1` when `published_at` is before the `started_at` of the source's first row in `fetches` (D-134). `content_sha256` is the SHA-256 of the canonical JSON of `fields`. `records.kind` text is the lower-case `RecordKind` name.
+`records.kind` text is the lower-case `RecordKind` name. Records, exact (D-198, D-199). Every row but "`backfilled`" is as built by D65 to D68 at `56bf3da`; step D69 adds the status rule of that row.
+
+| Item | Rule |
+| --- | --- |
+| `available_at` | The later of `published_at` and `received_at`; a NULL `published_at` gives `received_at` |
+| `backfilled` (`decisions.md` Q-R10) | 1 when `published_at` is strictly before the smallest `started_at` among the rows of `fetches` with the record's `source` and `status = 200`, compared to the nanosecond. 0 when `published_at` is NULL, when it equals or follows that instant, and when the source has no status-200 row. "First" is the smallest `started_at`, not the lowest `id`. The rows are read inside the transaction of the put. As built by D66 the rows of every status count (`SELECT MIN(started_at) FROM fetches WHERE source = ?1`) |
+| Canonical JSON of `fields` | `fields_json` is `serde_json::to_string` of the `BTreeMap<String, String>`: keys in byte order, no white space, JSON escapes; no field gives `{}`. `content_sha256` is the lower-case hex SHA-256 of that text (`{}` gives `44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a`). The key order and white space rule of the bundle text (6.9) |
+| Refused batch | A row whose `external_id` is the empty text (`is_empty`, no trim) makes `put_records` return `StoreError::Invalid` and store no row of the batch. The message text is not an interface |
+| Accepted | A white-space-only `external_id`; an empty `source`; an empty `entity` |
+| Duplicate | A row equal to a stored row, or to an earlier row of the same batch, in `source`, `kind`, `external_id` and `content_sha256` is not stored and counts in `duplicates`: the batch `[1a, 1a, 2b]` gives `inserted 2, duplicates 1` |
+| Order of `records_before` | `available_at`, then `id`: rows of one `available_at` are in `id` order, and `limit` keeps the latest rows in that order |
+| Decoding | A stored `kind` text outside the six, or a stored instant that is not RFC 3339, makes the read return `StoreError::Codec` |
 
 ### 6.4 `pt-sources`, `pt-text`, `pt-data`
 
@@ -449,6 +480,7 @@ pub fn snapshot_universe(store: &Store, cfg: &Config, date: NaiveDate) -> Result
 // crates/data/src/view.rs: StoreView::load keeps its signature; it also loads adjusted OHLCV and, for each symbol, every feature row with computed_at <= asof (all rows when asof is None)
 ```
 
+The agent of `HttpTransport` (ST-29, ST-47; D-194, D-195): `timeout_global(Some(<ingest.timeout_secs>))`, `.proxy(None)`, `.max_redirects(0)`, `http_status_as_error(false)`. A 3xx reply is returned as `Fetched { status, body }` like any other status; one request is sent and the `location` host receives nothing, so a source key in `auth_header` never follows a redirect. `tick` logs it as a fetch with that status and counts it in `errors`, as it does a 500 (R-784). `AlpacaTransport` sends through `HttpClient` and inherits its rules (6.11).
 Feature names and versions: `gpa` 1, `sim_cosine` 1, `sestm_score` 1. Section 6.8 defines them.
 
 ### 6.5 `pt-strategy`, `pt-stats`
@@ -622,7 +654,7 @@ Fixed by revision 1 (D-168, D-172):
 | `request_json` text | One line, no insignificant white space; the keys of every object in byte order (`serde_json` default map); `temperature` is a JSON number written from `temperature.normalize()` (`0` gives `0`, `0.70` gives `0.7`); `content` is always written, `null` when `None`; `tool_calls` is written only when non-empty; `tool_call_id` only when `Some`. No hash is taken over this text |
 | `parse_reply`, message | `role` must be the string `assistant`; a missing `role`, a non-string `role` or any other role (`system`, `user`, `tool`, unknown) is `Malformed`. `content` absent or `null` gives `None`; a string gives `Some`; any other type is `Malformed`. `tool_call_id` of the returned message is `None` |
 | `parse_reply`, tool calls | `tool_calls` absent or `null` gives no tool call; an array gives its calls in order; any other type is `Malformed`. A call needs string `id`, string `function.name` and string `function.arguments`; a missing or non-string one is `Malformed`. `type` is not read |
-| `parse_reply`, token counts | `usage` absent or `null` gives 0 and 0. Inside `usage` a count that is absent or `null` gives 0; a count that is not a non-negative integer (a string, a fraction, a negative number) or exceeds `u32::MAX` is `Malformed` |
+| `parse_reply`, token counts | `usage` absent or `null` gives 0 and 0. Inside `usage` a count that is absent or `null` gives 0; a count that is not a non-negative integer (a string, a fraction, a negative number) or exceeds `u32::MAX` is `Malformed`. A number written with a fraction part or an exponent is not an integer even when its value is integral: `2.0`, `0.0` and `1e2` are `Malformed` (as built by X04: the count is read with `serde_json::Value::as_u64`; D-201) |
 | `ModelClient` URL | `endpoint` followed by `path`, joined as text; nothing is added or removed |
 | `ModelClient::new` refusals (as built by X02, D-189) | In this order: an `endpoint` that `is_loopback` refuses returns `EndpointNotAllowed(<endpoint>)`; a `path` that is not empty and does not start with `/` returns `EndpointNotAllowed(<joined URL>)`; a joined URL that `is_loopback` refuses returns `EndpointNotAllowed(<joined URL>)` (`path = "@evil.example/x"`). The empty `path` and `/` are accepted. Swapped arguments are therefore refused. The signature stays, with two adjacent `&str` parameters: `standards.md` 5.2 lists the ST-13 exception (`decisions.md` Q-R5) |
 | `ModelClient::chat` outcomes | Status 200 with a body `parse_reply` accepts: `Ok`. Any other status: `Http { status }`. Status 200 with a refused body: `Malformed`. A timeout reported by the HTTP agent: `Timeout`. Every other failure of the HTTP agent: `Transport(<text>)` |
@@ -746,7 +778,10 @@ Strategy selection: `strategy.id` may be any registry ID or the current agent ID
 | `trader backtest run --strategy` | `tsmom`, `benchmark`; else `unknown strategy "<x>"` | Also registry IDs (R-766); the error text is unchanged |
 | `pt_config::config::parse` | Unknown tables and keys rejected | The six new sections accepted (R-699, R-700); every other unknown key still rejected. The checks of the new sections run after every landed check, so a config that breaks a landed rule returns the landed error text as before (R-890) |
 | `config_hash` | A function of the landed keys | Unchanged for a config with no new key set off its default (R-707) |
-| `PT_SECRETS_FILE` | Keys `key_id`, `secret_key`; unknown keys rejected | Optional table `[sources]` accepted (R-708) |
+| `PT_SECRETS_FILE`, `load_api_keys` | Keys `key_id`, `secret_key`; any other top-level key is ignored (revision 4 corrects this cell: the struct read at `bb699fa` carries no `deny_unknown_fields`). Not TOML or a missing key: `Parse("secrets file is not valid")`; an empty key: `MissingCredentials`; a missing file: `Io`; group or other access: `InsecureSecretsFile`; environment keys win over the file | Optional table `[sources]` accepted (R-708). Any other top-level key is refused with `Parse("secrets file is not valid")` (R-915, `decisions.md` Q-R9). Every other result is unchanged (R-916) |
+| `pt_alpaca::http::HttpClient`: `get_trading`, `get_data`, the order `POST`, the cancel `DELETE` | A 3xx reply is followed by the HTTP agent, up to 10 hops, to the host of its `location` header, with the headers `APCA-API-KEY-ID` and `APCA-API-SECRET-KEY`; the result is that of the last reply. The agent reads the proxy environment variables: with one set, every request goes through that proxy | A 3xx reply is `AlpacaError::Rejected { status, message }` with the reply body as `message`, after one request, never retried; the `location` host receives nothing (R-905). The proxy variables are ignored (R-906). The results for 2xx, 429, 5xx and every other 4xx, the retry waits, the 30 s total timeout and the error texts are unchanged |
+| `pt_ops::alert::Alerter`, webhook `POST` | 5 s total timeout; no redirect followed; a reply that is not 2xx counts as not delivered. The agent reads the proxy environment variables | The same, and the proxy variables are ignored (R-907) |
+| `crates/archtest/tests/http_timeouts.rs` | Test `every_agent_builder_sets_a_total_timeout` with the exact holder list (R-887) and three self-tests | Unchanged, and the test of R-909 with its self-tests (ST-47) |
 | `HistoryView` | One required method | Two more methods with default bodies; existing implementors compile unchanged (R-670) |
 | `StoreView::load`, `adj_closes`, `exec_bar`, `adv_shares` | As documented in `crates/data/src/view.rs` | Same results; the view also answers `adj_bars` and `feature` (R-725) |
 | `Store::schema_version` | 6 | 8 (R-710, R-712) |
@@ -835,6 +870,22 @@ Every other statement added by revision 3 describes the code as built.
 
 Statements of revision 3 that specify code not yet written and change no built behaviour: the field rule of `NewModelCall`, `ModelCallRow`, `NewProposal`, `ProposalRow` and the stored instants of `pit.rs` (6.3; steps D51, D52, D54, D55); the `}` rule of `pt_sources::template::expand` (6.4).
 
+### 6.17 Revision 4: behaviour that changes against the built chains and the landed code
+
+Every other statement added by revision 4 describes the code as built.
+
+| Interface | As built | After revision 4 | Requirement |
+| --- | --- | --- | --- |
+| `pt_alpaca::http::HttpClient`, a 3xx reply (landed) | Followed, with both key headers, to the `location` host | `Rejected { status, message }` after one request; not retried | R-905 |
+| `pt_alpaca::http::HttpClient`, proxy variables (landed) | Honoured | Ignored | R-906 |
+| `pt_ops::alert::Alerter`, proxy variables (landed) | Honoured | Ignored | R-907 |
+| `Store::put_records`, `backfilled` (D66, chain `skeleton-store-pit`) | Compared with the smallest `started_at` of the source's `fetches` rows of every status | Compared with the smallest `started_at` of its status-200 rows; no such row gives 0 | R-911 |
+| `crates/archtest/tests/http_timeouts.rs` (landed) | No check of `.proxy(None)` or `.max_redirects(0)` | The exact list of (file, call) pairs a builder lacks is asserted: three pairs from Z22, none from Q23 | R-909 |
+| The agents of `crates/mock-alpaca/tests/*.rs` (landed) | 25 builders in 24 files without `.proxy(None)`: with a proxy variable set, loopback test traffic goes to the proxy | Each builder holds `.proxy(None)`; a scan test of the directory asserts it | R-908 |
+
+Changed against `bb699fa` by a built step and ratified, with no further code change: `load_api_keys` refuses an unknown top-level key of the secrets file (C29; `decisions.md` Q-R9; R-915).
+
+Statements of revision 4 that specify code not yet written and change no built behaviour: the agent of `HttpTransport` and the 3xx rule of `tick` (6.4; steps S03, S15).
 ## 7. Decisions
 
 | ID | Decision | Alternative rejected | Reason |
@@ -851,7 +902,7 @@ Statements of revision 3 that specify code not yet written and change no built b
 | D-131 | The model wire format is section 6.7; a server is used only after `agent doctor` passes | A named server product | The digest names none; `decisions.md` Q5 leaves the product to the owner |
 | D-132 | `parse_instant`: an RFC 3339 value with an offset is converted; a date-time without a zone is New York time; a date alone is 23:59:59 New York time; anything else is no instant and the row is rejected when the field is `published_at` | UTC for zone-less values | S65-X03: err late, never early |
 | D-133 | Bars keep the landed rule (date on or before the signal date, version fetched at or before the read instant); records, documents and features use the strict cut | The strict cut for bars | S155-X08 and the landed decision path; a bar of session t is fetched after 16:00 |
-| D-134 | `backfilled` = published before the source's first fetch started | A flag set by the owner | Computable at insert; `decisions.md` Q4 |
+| D-134 | `backfilled` = published before the source's first fetch started. Revision 4 (D-198): the first fetch with status 200 | A flag set by the owner | Computable at insert; `decisions.md` Q4, Q-R10 |
 | D-135 | Text and fundamentals reach strategies only as rows of `features`, read through `HistoryView::feature` | Strategies reading the store | S1-X08; strategies stay pure; replay reads the same rows |
 | D-136 | Sanitising: lossy UTF-8 decoding, control characters and the invisible format characters of D-167 removed, white space collapsed, markup removed, length cap. No Unicode normal form, no stemming, no lemmatising, no proper-noun removal | A stemmer crate and word lists | S167-X09 to S167-X11 name tools outside the digest and the workspace; Q8 rule 6: recorded divergence, one trial |
 | D-137 | A new config key enters the canonical hash text only when off its default. Revision 3 (as built by C28): `[[sources]]` and `[[stocks]]` have no default entry, so a non-empty list writes its length and every field of every entry in file order, with `fields` in key order; `model.training_cutoff` has no default value and writes a line only when set | Always | Section 3: a landed config keeps its hash |
@@ -911,6 +962,16 @@ Statements of revision 3 that specify code not yet written and change no built b
 | D-191 | `bundles` is ordered by `session`, then `sha256`, for one agent and for all; `NewBundle.version` is `u32`; the repository types of `agent.rs` have one field per column; every instant written or compared by `agent.rs` and `pit.rs` has nine fractional digits | Whole-second text as in `ops.rs` (two texts of unequal length do not order as their instants: `.` sorts before `Z`); an unspecified order for `None` | `decisions.md` "Revision 3", as built by D53; ST-36 compares `available_at` as text |
 | D-192 | Config validation is ratified as built by C22, C24, C26: a `}` with no open `{` is literal; `fields.external_id` and `fields.published_at` are both required except for `document`; a stock error reads `stocks[<symbol>].<key>`; the order inside one stock entry is not an interface; `[agent]` ranges are checked always in key order and the `tools` rules only when enabled; a tool ID is 1 to 40 characters with no character-set rule | Refusing a stray `}`; checking the tool list of a disabled agent | `decisions.md` "Revision 3"; R-705 states the list rule "when enabled", and R-704 already checks `[model]` ranges always |
 | D-193 | `bocpd`: the empty slice is checked first; which `OutOfDomain` message is returned for several broken rules is not an interface; a non-finite summary is `OutOfDomain`; the speed test reads 2,520 seeded returns uniform in about +-2% with `lambda = 250`, `a = 1`, `b = 0.0001`, `tail_mass = 1e-4` | Pinning the message order; returning a summary with NaN fields | `decisions.md` "Revision 3", as built by M25 and M26 and fixed in review |
+| D-194 | Every HTTP agent sets `.proxy(None)`: `HttpClient::with_timeout` (E45), the webhook agent of `alert.rs` (Q23), `HttpTransport` (S03), and `ModelClient` as built. The constraint "no source file of `pt-ops` changes" yields for the one call in `alert.rs` | Honouring a proxy for the live Alpaca endpoints or the webhook | `decisions.md` Q-R8 (owner): direct only, everywhere. `ureq` 3.5.2 reads `ALL_PROXY`, `HTTPS_PROXY`, `HTTP_PROXY` and their lower-case forms into every agent; the proxy would receive the key headers, a source key or the alert text |
+| D-195 | `HttpClient::with_timeout` (E44) and `HttpTransport` (S03) set `.max_redirects(0)`. A 3xx Alpaca reply reaches the landed `read_reply` and is `Rejected { status, message }`: one request, not retried, no status added to `is_order_reject`. A 3xx source reply is `Fetched { status, body }`, logged with its status and counted in `errors` | `redirect_auth_headers(SameHost)`; following a redirect to the same host only | `decisions.md` "Revision 4": `ureq-proto` 0.7.1 strips only `authorization`, `cookie` and `content-length` on a redirect, so the two `APCA-API-*` headers and a source key in `auth_header` follow up to 10 hops to any host. Precedent: `alert.rs`, `ModelClient` (R-838, D-189) |
+| D-196 | The direct-connection scan lives in `http_timeouts.rs` and asserts the exact sorted list of (file, call) pairs for which an agent builder lacks `.proxy(None)` or `.max_redirects(0)`. Z22 writes the list with the three pairs that hold at `f7f499a`; E44, E45 and Q23 each remove the pair they fix in the commit that fixes it; S03 adds a compliant builder and no pair. The chains that edit the file are ordered: `guardrails`, `alpaca-direct`, `ops-direct`, `skeleton-sources` | Fixing the two source files inside the guardrails step; a scan step outside chain `guardrails` after the fixes (as GR-52) | `decisions.md` "Revision 4" names one guardrails step, and `chains.sh` orders `guardrails` before every chain, so the scan must pass on the tree before the fixes; an exact list cannot go stale, as the holder list of D-176 |
+| D-197 | The secrets file is strict for both loaders: top-level keys `key_id`, `secret_key`, `sources` only; every parse failure is `ConfigError::Parse("secrets file is not valid")`; the results for no variable, a missing file, an open mode and a missing or empty key are the table of 6.2, as built by C29 | Ignoring unknown keys in `load_api_keys` as at `bb699fa` (two structs for one file) | `decisions.md` Q-R9 (owner): a misspelt key is reported instead of ignored; the owner confirms the real file holds only those keys (section 9) |
+| D-198 | `records.backfilled` compares `published_at` with the smallest `started_at` of the source's status-200 rows of `fetches`, strictly; no such row gives 0 | The first row of any status (as built by D66); the lowest `id` | `decisions.md` Q-R10 (owner): a failed first request received nothing, so it starts no clock; `last_fetch_ok` (R-714) already reads status 200 only |
+| D-199 | The record repository is ratified as built by D51 and D65 to D68: the derives, the fields of `RecordRow`, the canonical JSON of `fields`, `StoreError::Invalid` for an empty `external_id` with no trim, an accepted empty `source` or `entity`, a repeat inside one batch counted as a duplicate, ties of `records_before` in `id` order; `last_fetch_ok` and `features_known` keep two adjacent `&str` parameters under an ST-13 exception | Trimming `external_id`; refusing an empty `source` or `entity`; an error for a repeat inside a batch; a key newtype pair for the two texts | `decisions.md` "Revision 4"; two extracted rows with one ID and equal fields collapse in the store (edge-case row of R-772 to R-775) |
+| D-200 | The proposal repository is ratified as built by D54: the two signatures and field types of 6.3; a `status` outside `valid`, `invalid`, `error` returns `StoreError::Sql` from the `CHECK` and stores no row | A `StoreError::Invalid` check in Rust before the insert | `decisions.md` "Revision 4"; one definition of the list, in the migration (D-171); the caller writes one of three literals |
+| D-201 | `parse_reply` returns `Malformed` for a token count written as a float with an integral value (`2.0`) | Accepting an integral float | `decisions.md` "Revision 4", as built by X04; fail closed (D-168) |
+| D-202 | Ratified as built: the `[tools]` ranges are checked in every config (C27); the order tests of R-890 have no red phase (C31), because C25 to C27 and C33 already run the validators in that order; the example config is compared with the constant `EXAMPLE_AT_BB699FA` of `crates/config/tests/example_sections.rs`, and a later intended change of an example value edits that constant in the same step (C30) | Checking `[tools]` only when the agent is enabled; reading git history from a test | `decisions.md` "Revision 4"; D-192 for `[model]` and `[agent]`; a test cannot read a commit |
+| D-203 | Each agent builder of `crates/mock-alpaca/tests/*.rs` gains `.proxy(None)` in its own file; `crates/mock-alpaca/tests/direct_agents.rs` scans the directory | A shared builder under `crates/mock-alpaca/src`; a scan of every `tests` directory in `pt-archtest` | `decisions.md` "Revision 4": no shared helper in `src`; the other crates' tests build no agent of their own |
 
 ## 8. Testing
 
@@ -922,6 +983,8 @@ Statements of revision 3 that specify code not yet written and change no built b
 | C | Integration tests on TOML text | |
 | D | Integration tests on an in-memory store | Append-only triggers, idempotent puts, strict cut |
 | S | `HttpTransport` against a `tiny_http` server on loopback; `AlpacaTransport` against `pt-mock-alpaca` with `reply_next`; `FileTransport` on a temporary directory | Fixtures under `crates/sources/tests/fixtures/sources/`, synthetic (ST-46) |
+| E, Q (revision 4) | `HttpClient` and `Alerter` against `tiny_http` servers on loopback: a redirecting server with a second server that must receive nothing; a non-blocking `TcpListener` as the proxy that must receive nothing | Section 10, proxy tests |
+| F (revision 4) | A scan of the crate's own `tests` directory | No server |
 | G | Integration tests on a store seeded with records | |
 | X, Y | `ModelClient` against `MockModel` | |
 | U | `propose` against `MockModel` and a seeded store; the replay check of R-750 | |
@@ -955,6 +1018,8 @@ No agent performs these.
 | Install an inference server and weights; check its licence; set `[model]`; run `trader agent doctor` | Before `agent.enabled = true` (S2-R24, S2-R33) |
 | Write `[[stocks]]` (symbol, CIK, SIC) and add the stocks to `[[universe]]` | Before a `Stock` tool is listed in `agent.tools` |
 | Add tool IDs and, later, the agent ID to `strategy_allowlist`; set `strategy.id` | S2-R27 |
+| Confirm that the real secrets file holds no top-level key other than `key_id`, `secret_key` and `sources` | Before chain `config-hash` lands (`decisions.md` Q-R9) |
+| Run `trader` on a host with a direct route to the Alpaca hosts, the webhook host and every source host | Before chain `alpaca-direct` lands (`decisions.md` Q-R8) |
 
 ## 10. Conventions for implementers
 
@@ -963,6 +1028,8 @@ No agent performs these.
 - A test of a source uses a synthetic body; no test contacts a host other than loopback.
 - No test and no fixture holds a key; the fake source secret is `FAKE-SOURCE-KEY`.
 - Floats compare within a named tolerance (ST-28): `1e-9` for the tools, `1e-6` for `sestm_score`.
+- A proxy test (R-906, R-907, R-910) is the only test function of its file, so no other thread of its process reads the environment. It sets `ALL_PROXY`, `all_proxy`, `HTTPS_PROXY`, `https_proxy`, `HTTP_PROXY`, `http_proxy` to the URL of a non-blocking loopback `TcpListener` and removes `NO_PROXY`, `no_proxy` before it builds the client, and restores all eight after the call.
+- No test sleeps (ST-26): a listener that must receive nothing is polled once with `accept` after the call returned, and `WouldBlock` is the pass.
 
 ## 11. Open questions
 
@@ -971,6 +1038,8 @@ none
 Q-R3 (how `pt-agent` reads adjusted bars with features without reaching `pt-gate`) was answered by the owner: option A, the caller supplies the view (`decisions.md` Q-R3; D-185; sections 5, 6.6, 6.9, 6.10).
 
 Q-R4 to Q-R7 were answered by the owner (`decisions.md` "Revision 3"): release profile for the T3 timing job (D-188); an ST-13 exception row for `ModelClient::new` (D-189); white space accepted in a closing tag (D-186); userinfo refused in a source host (D-187).
+
+Q-R8 to Q-R10 were answered by the owner (`decisions.md` "Revision 4"): direct connections only, everywhere (D-194, D-195); the secrets file stays strict for both loaders (D-197); the first status-200 fetch starts the clock of `backfilled` (D-198).
 
 ## 12. Later phase: intraday tools (specified, not built)
 

@@ -240,3 +240,61 @@ stats-changepoint M25, M26 (R-833, R-870)
 
 Outside the gaps file, not changed by this revision
 - Named entities other than the six of Arch 6.8 (for example `&rsquo;`, `&mdash;`, `&#160;`) are kept as written by `strip_markup`; S165 states no entity rule.
+
+## Revision 4: close the requirement gaps (2026-12-08)
+
+Source: the 26 lines of `.devteam/state/gaps/frontier-research.md` logged after revision 3.
+
+### Q-R8: Which outbound HTTP clients honour the proxy environment variables?
+
+`ureq` 3.5.2 reads `ALL_PROXY`, `HTTPS_PROXY`, `HTTP_PROXY` (and lower-case forms) and `NO_PROXY` into every agent unless `.proxy(None)` is set. `crates/alpaca/src/http.rs:77` and `crates/ops/src/alert.rs:132` do not set it; `crates/model/src/client.rs` does.
+
+Answer: direct only, everywhere. The Alpaca client, the webhook client and `pt_sources::transport::HttpTransport` set `.proxy(None)`. The archtest `crates/archtest/tests/http_timeouts.rs` is extended to require `.proxy(None)` (and `.max_redirects(0)`) on every `src` agent builder. A host that reaches the internet only through a proxy cannot run `trader`.
+
+### Q-R9: Must `load_api_keys` refuse a secrets file that holds an unknown top-level key?
+
+Answer: strict for both loaders, as built by C29 (`#[serde(deny_unknown_fields)]`). Any top-level key other than `key_id`, `secret_key` and `sources` gives `ConfigError::Parse("secrets file is not valid")`. This is an observable change of the landed `load_api_keys`; R-708 gains the row. The owner confirms the real secrets file holds only those keys before config-hash lands.
+
+### Q-R10: Which fetch starts the clock for `records.backfilled`?
+
+Answer: the first successful fetch (status 200). `backfilled = 1` when `published_at` is strictly before the smallest `started_at` of the source's status-200 rows in `fetches`; a source with no such row gives 0. D66 (any status) is changed by a new step in `skeleton-store-pit`; R-715 gains the row.
+
+### Assumptions (from the questions-mode architect; ratified as built unless stated)
+
+Revision mechanics
+- Committed steps and reviewed chains are not edited; each change is a new step with a new ID in a new chain After the built one, or a new step among the uncommitted steps of `skeleton-store-pit`. New IDs continue at R-905, D-194, GR-55, C38, D69, X08, Z22.
+- Every ratified choice is written into architecture section 6 and the acceptance column of the named requirement; a choice no built test asserts gets a test-only step with no red phase.
+
+skeleton-model X02 (Alpaca, webhook, mock-alpaca clients)
+- `HttpClient::with_timeout` gains `.max_redirects(0)`: `ureq-proto` 0.7.1 strips only `authorization`, `cookie` and `content-length` on a redirect, so the `APCA-API-KEY-ID` and `APCA-API-SECRET-KEY` headers follow up to 10 redirects to any host. A 3xx reply becomes `AlpacaError::Rejected { status, message }`, one request sent, never retried; own requirement row. Precedent: `alert.rs` and `ModelClient` (R-838, D-189).
+- `HttpTransport` (S03, unbuilt) also sets `max_redirects(0)`; a 3xx is logged as a fetch with that status and counted in `errors` (a source key in `auth_header` would follow a redirect).
+- The 26 agent builders in `crates/mock-alpaca/tests/*.rs` gain `.proxy(None)`: test-only steps, split under STEP_MAX, no shared helper in `src`.
+- One guardrails step extends `http_timeouts.rs` to assert `.proxy(None)` and `.max_redirects(0)` on every `src` builder.
+
+skeleton-model X04
+- A usage count written `2.0` is `Malformed`, as built (fail closed, D-168). R-883 gains the row; one test-only step.
+
+config-hash C29, C30
+- `fred = 3` and every other parse failure of the secrets file is `ConfigError::Parse("secrets file is not valid")`.
+- `PT_SECRETS_FILE` unset or empty gives an empty map; set and naming a missing or unreadable file gives `ConfigError::Io`; group- or world-accessible gives `InsecureSecretsFile`. Arch 6.2 "absent file" becomes "no variable".
+- `load_source_secrets` does not need `key_id` or `secret_key` in the file; `load_api_keys` from the file needs both (missing: `Parse`, empty: `MissingCredentials`).
+- R-709 "equal to the file at `bb699fa`" is tested against the constant `EXAMPLE_AT_BB699FA` in `crates/config/tests/example_sections.rs`; a later intended change of an example value edits that constant in the same step.
+- R-709 gains a row for `config/secrets.example.toml`: a mode-600 copy loads through `load_api_keys`; `load_source_secrets` gives an empty map, and one entry with the `# [sources]` block uncommented; only placeholder values. One test-only step.
+
+skeleton-store-agent D54
+- `put_proposal(&self, p: &NewProposal) -> Result<bool, StoreError>` and `proposals(&self, agent_id: &str) -> Result<Vec<ProposalRow>, StoreError>`, field types and derives as built (`ProposalRow` has `id: i64` first; `Debug, Clone, PartialEq, Eq`).
+- A `status` outside `valid`, `invalid`, `error` returns `StoreError::Sql` (CHECK failure) and stores no row; the message text is not an interface.
+
+skeleton-store-pit D51, D65-D68
+- `Store::last_fetch_ok(source: &str, request_key: &str)` gets an ST-13 exception row in standards 5.2, as does the unbuilt `features_known(entity: &str, name: &str, ..)`.
+- Derives as built: `NewPayload`, `FetchLog`, `NewRecord`, `RecordRow`, `RecordQuery`: `Debug, Clone, PartialEq, Eq`; `PutStats`, `RecordKind`: also `Copy`.
+- `RecordRow` as built: `id: i64`, `source`, `kind: RecordKind`, `external_id`, `entity`, `published_at: Option<DateTime<Utc>>`, `received_at`, `available_at: DateTime<Utc>`, `backfilled: bool`, `payload_sha256`, `content_sha256`, `fields_json: String`.
+- Canonical JSON of `fields` is `serde_json::to_string` of the `BTreeMap<String, String>` (keys in byte order, no white space, JSON escapes); `content_sha256` is the lower-case hex SHA-256 of that text; `fields_json` holds the same text. Same rule as the bundle (Arch 6.9).
+- An empty `external_id` returns `StoreError::Invalid` and the batch stores nothing; a white-space-only id is accepted (`is_empty`, no trim). An empty `source` or `entity` is accepted.
+- A repeat inside one batch counts as a duplicate (`[1a, 1a, 2b]` gives inserted 2, duplicates 1).
+- `records_before` ties at one `available_at` are ordered by `id`; R-716 gains the row.
+- "First" fetch is the smallest `started_at`, not the lowest `id`; `published_at` equal to it gives 0 (strict `<`). Status per Q-R10.
+
+config-agent C27, C31
+- `[tools]` ranges are checked in every config, `agent.enabled` or not (as D-192 for `[model]` and `[agent]`). R-706 gains the row.
+- R-890 / C31 is test-only with no red phase: C25-C27 and C33 already run the validators in the R-890 order.
