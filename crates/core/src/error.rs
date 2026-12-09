@@ -15,4 +15,6 @@ pub enum CoreError {
     InvalidOrder(String),
     #[error("invalid cost specification: {0}")]
     InvalidCost(String),
+    #[error("invalid feature name: {0}")]
+    InvalidFeatureName(String),
 }
