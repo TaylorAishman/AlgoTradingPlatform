@@ -170,8 +170,15 @@ fn insert_record(
 impl Store {
     /// Stores a batch of records in one transaction, all or none. `available_at` is the
     /// later of `published_at` and `received_at`; `backfilled` is set when `published_at`
-    /// is before the first fetch of the source. A repeated record is an error.
+    /// is before the first fetch of the source. A record equal to a stored one in source,
+    /// kind, `external_id` and `content_sha256` is not stored and is counted in `duplicates`.
+    /// A batch with an empty `external_id` is refused whole with `StoreError::Invalid`.
     pub fn put_records(&self, rows: &[NewRecord]) -> Result<PutStats, StoreError> {
+        if let Some(i) = rows.iter().position(|r| r.external_id.is_empty()) {
+            return Err(StoreError::Invalid(format!(
+                "record {i} of the batch has an empty external_id"
+            )));
+        }
         let tx = self.conn.unchecked_transaction()?;
         let inserted = {
             let mut first_fetch =
@@ -180,7 +187,8 @@ impl Store {
                 "INSERT INTO records
                  (source, kind, external_id, entity, published_at, received_at, available_at,
                   backfilled, payload_sha256, content_sha256, fields_json)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+                 ON CONFLICT (source, kind, external_id, content_sha256) DO NOTHING",
             )?;
             rows.iter()
                 .map(|r| insert_record(&mut first_fetch, &mut insert, r))
@@ -189,7 +197,7 @@ impl Store {
         tx.commit()?;
         Ok(PutStats {
             inserted,
-            duplicates: 0,
+            duplicates: rows.len() - inserted,
         })
     }
 
