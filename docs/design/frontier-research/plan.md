@@ -1,6 +1,6 @@
 # frontier-research: plan
 
-Stage 6 of the design. Builds `requirements.md` (R-670 to R-904) on `main` at `bb699fa`.
+Stage 6 of the design. Builds `requirements.md` (R-670 to R-917) on `main` at `bb699fa`.
 
 Revision 1 (2026-12-06, `decisions.md` "Revision 1"): six new chains (`error-enums`, `text-clean-format`, `text-novelty-skip`, `model-reply-strict`, `mock-model-pins`, `store-schema-constraints`) with ten new steps (W16, T11 to T14, X05 to X07, Y02, D63). No row of a committed step is changed and no landed, integrated, reviewed or finished chain gains a step. Rows of uncommitted steps changed: X02, S03 (Files, Reqs, Uses, Proof), G44 (Uses). Chain row changed: `data-derive` (After).
 
@@ -10,10 +10,12 @@ Revision 3 (2026-12-07, `decisions.md` "Revision 3", and the 29 lines of `.devte
 
 Replan 1 (2026-12-08, chain `skeleton-store-pit`, step D52, reason `too-big`: 659 changed lines against `STEP_MAX` 400): D52 is retired; D65, D66, D67, D68 replace it. D51 is committed and unchanged. No other step row and no chain row is changed. Convention rows changed: Retired IDs, Amended requirements, revision 3 (R-716 names D68). Convention rows added: Record repository steps, Record repository tests. Open questions: none.
 
+Revision 4 (2026-12-08, `decisions.md` "Revision 4", and the 26 lines of `.devteam/state/gaps/frontier-research.md` logged after revision 3): seven new chains (`alpaca-direct`, `ops-direct`, `mock-alpaca-direct`, `model-usage-pins`, `config-secrets-pins`, `store-record-pins`, `store-proposal-pins`) with nine new steps (E44, E45, Q23, F25, X08, C38, C39, D70, D71); one new step of chain `guardrails` (Z22); one new step of chain `skeleton-store-pit` after D68 (D69, `decisions.md` Q-R10); one new step of the unbuilt chain `skeleton-sources` (S20). No row of a committed step is changed. No landed, integrated or reviewed chain other than `guardrails` gains a step: `guardrails` had landed with Z12 to Z21 and reopens for Z22; `skeleton-store-pit` holds D51 and D65 to D68 at `56bf3da` (D68 was committed while this revision was written; its row is unchanged) and carries no review note. Rows of uncommitted steps changed: S03 (Reqs). Chain rows changed: `guardrails` (Scope), `skeleton-store-pit` (Scope), `skeleton-sources` (After). Open questions: none.
+
 | Item | Value |
 | --- | --- |
-| Step IDs | Continue each component's numbering after the landed plans: A14, B08, C20, D49, E42, G44, H20, M23, R79, V28, W14, Z12; the new components S, T, U, X, Y start at 01 |
-| Components without a step | F, I, J, K, L, N, O, P, Q |
+| Step IDs | Continue each component's numbering after the landed plans: A14, B08, C20, D49, E42, G44, H20, M23, R79, V28, W14, Z12; the new components S, T, U, X, Y start at 01; revision 4 continues the landed numbering of three more components at E44, F25, Q23 |
+| Components without a step | I, J, K, L, N, O, P |
 | Limits | `STEP_TARGET` 150 changed lines, `STEP_MAX` 400, `MAX_PARALLEL` 3 (`.devteam/config`) |
 | Later phase | The intraday tools of `architecture.md` section 12 have no step |
 
@@ -60,20 +62,30 @@ Replan 1 (2026-12-08, chain `skeleton-store-pit`, step D52, reason `too-big`: 65
 | Source host | C34 adds the `@`, backslash, white-space rule to the host check of the source entry loop in `crates/config/src/sources.rs` (D-187); the error text does not hold the host value; it edits no line of `config.rs`. C35 is test-only and comes after C34: its cases hold before and after C34 |
 | Amended requirements, revision 3 | Stating behaviour as built by a committed step, committed tests unedited: R-701 (C22), R-703 (C24), R-705 (C26), R-707 (C28), R-721 (D53), R-791 (T02), R-833 (M25), R-836, R-838 (X02), R-870 (M26). Amended for an uncommitted step, which proves the new clause: R-713 (D51), R-716 (D68), R-723 (D54), R-722 (D55), R-770 (S12); for the Arch 6.3 field rule D54 and D55 read `architecture.md` 6.3 "Repository types" and "Stored instants" |
 | Gap lines closed by revision 3 | T02 digit share, spaces, `&nbsp;`, unclosed elements, bare `<`, entity case: Arch 6.8 "`strip_markup`, exact", D-190, R-791, R-897 (T16); `</table >`: D-186, R-896 (T15). C28 tables with defaults, list fields, `training_cutoff`: Arch 6.2 "`config_hash`", D-137, R-707, R-901 (C37). D53 fields, order, `version`, instants: Arch 6.3, D-191, R-721, R-902 (D64). C22 host, both fields, stray `}`: Arch 6.2, D-192, R-701, R-899 (C35); userinfo: D-187, R-898 (C34). C24 stock text, order: Arch 6.2, D-192, R-703, R-899 (C35). C26 bounds, disabled configs, tool IDs, order: Arch 6.2, D-192, R-705, R-900 (C36). M25 error order, non-finite summary: Arch 6.8 `regime`, D-193, R-833, R-903 (M27). M26 inputs, profile: Arch 8.3, D-188, R-870, R-904 (Z21). X02 ST-13: `standards.md` 5.2, D-189, R-836 |
+| Direct-connection list (D-196) | Z22 adds the test `every_agent_builder_is_direct` to `crates/archtest/tests/http_timeouts.rs`, beside the timeout test, which it does not edit. The test asserts the exact sorted list of (file, call) pairs a builder lacks: at Z22 (`crates/alpaca/src/http.rs`, `.max_redirects(0)`), (`crates/alpaca/src/http.rs`, `.proxy(None)`), (`crates/ops/src/alert.rs`, `.proxy(None)`). E44 removes the first pair, E45 the second, Q23 the third, each in the commit that adds the call: the tester removes the pair (the scan then fails), the implementer adds the call. S03 adds `crates/sources/src/transport.rs` to the holder list only; its builder holds both calls from its first commit. Chains that edit the file, in order: `guardrails`, `skeleton-model` (landed), `alpaca-direct`, `ops-direct`, `skeleton-sources` |
+| Revision 4 chains | A new step goes in a new chain After the built one: `alpaca-direct` after `skeleton-model` (landed; both edit `http_timeouts.rs`), `ops-direct` after `alpaca-direct` (the same file), `mock-alpaca-direct` after `skeleton`, `model-usage-pins` after `skeleton-model` (landed), `config-secrets-pins` after `config-hash` (reviewed), `store-record-pins` after `skeleton-store-pit`, `store-proposal-pins` after `skeleton-store-agent` (integrated). Exceptions named by `decisions.md`: D69 joins `skeleton-store-pit` after D68, and Z22 joins `guardrails`. S20 joins `skeleton-sources`, which has no branch. `skeleton-sources` is After `ops-direct`, so the edits of `http_timeouts.rs` by E44, E45, Q23 and S03 are ordered |
+| Proxy tests | E45, Q23 and S20 each add one test file holding one test function (`http_direct.rs`, `alert_direct.rs`, `http_transport_direct.rs`): it sets the six proxy variables of its own process to a non-blocking loopback listener, removes the two no-proxy variables, builds the client, makes one request and restores the variables (Arch section 10). No such test sleeps and none carries `#[ignore]` |
+| Redirect test | E44 adds `crates/alpaca/tests/http_redirect.rs` with its own two `tiny_http` servers; it edits no file of `crates/alpaca/tests/common/`. `HttpClient::with_timeout` gains `.max_redirects(0)` and nothing else: the landed `read_reply` already maps a 3xx to `Rejected` |
+| Mock test agents | F25 adds `.proxy(None)` to the 25 builders of 24 files under `crates/mock-alpaca/tests/` (counted at `f7f499a`; `decisions.md` writes 26) and adds `direct_agents.rs`; the tester writes the scan, the implementer edits the builders. One step: about 25 changed lines beside the scan. Files is the directory |
+| Backfill step | D69 changes the one statement of `put_records` that reads the first fetch (`AND status = 200`) and adds `pit_records_backfill.rs`; every committed test of `skeleton-store-pit` logs its fetches with status 200 and passes unedited. `store-features` (D56 edits `pit.rs`) stays After `skeleton-store-pit` |
+| Test-only steps of revision 4 | S20, X08, C38, C39, D70, D71 have no red phase (as the list of row "Red phase"): each adds one new test file and edits no file of a committed step. No step is added for R-706 or R-890: the committed tests of C27 run with the agent disabled, and C31 is committed |
+| Sizes, revision 4 | Estimated changed lines, tests included: Z22 110, E44 160, E45 80, Q23 80, F25 100, S20 70, X08 40, C38 140, C39 60, D69 120, D70 70, D71 50 |
+| Amended requirements, revision 4 | Stating behaviour as built by a committed step, committed tests unedited: R-706 (C27), R-708 (C29), R-709 (C30), R-890 (C31), R-714 (D51), R-715 (D66, D67), R-716 (D68), R-723 (D54), R-883 (X04), R-887 (X02). Amended for an uncommitted step, which proves the new clause: R-777 (S03), R-784 (S15) |
+| Gap lines closed by revision 4 | X02 Alpaca agent, redirect and proxy: D-194, D-195, R-905 (E44), R-906 (E45); webhook agent: R-907 (Q23); mock test agents: D-203, R-908 (F25); the scan: ST-47, D-196, R-909 (Z22). X04 integral float count: D-201, R-883, R-914 (X08). C29 unknown key, `fred = 3`, missing file, keys needed: Arch 6.2 "The secrets file", D-197, R-708, R-915, R-916 (C38). C30 constant, secrets example: D-202, R-709, R-917 (C39). D54 signatures, field types, refused status: Arch 6.3, D-200, R-723, R-913 (D71). D51 ST-13: `standards.md` 5.2, R-714. D52, D67 derives, `RecordRow`, canonical JSON, `Invalid`, tie order, in-batch repeat, white-space ID, empty `source` and `entity`: Arch 6.3 "Records, exact", D-199, R-715, R-716, R-912 (D70); no fetch row, first fetch, status: D-198, R-911 (D69). C27 disabled agent: Arch 6.2, D-202, R-706. C31 no red phase: D-202, R-890 |
 
 ## Chains
 
 | Chain | Scope | After |
 | --- | --- | --- |
-| guardrails | Every policy test, ban list entry, mutation list entry of guardrails.md section 4 exists; the scheduled timing job runs in the release profile | - |
+| guardrails | Every policy test, ban list entry, mutation list entry of guardrails.md section 4 exists; the scheduled timing job runs in the release profile; the direct-connection scan asserts the agent builders still to fix | - |
 | skeleton | The five new crates are scaffolded; `is_loopback` is public; the session cut functions exist; the money-file scan lists the proposal parser | - |
 | skeleton-config | The ingestion sections with the agent sections parse into config types | skeleton |
 | skeleton-store-schema | Migrations 0007, 0008 create the point-in-time tables with the agent tables | skeleton |
 | skeleton-text | Text is cleaned | skeleton |
 | skeleton-model | `is_loopback` is defined in `pt-core`; the loopback model client completes a chat against the scripted mock model server | skeleton |
-| skeleton-store-pit | The store holds payloads, the fetch log, records | skeleton-store-schema, skeleton-model |
+| skeleton-store-pit | The store holds payloads, the fetch log, records; backfilled counts from the first status-200 fetch | skeleton-store-schema, skeleton-model |
 | skeleton-store-agent | The store holds bundles, proposals, the model-call log | skeleton-store-schema |
-| skeleton-sources | One tick fetches a json_rows source over HTTP into stored records | skeleton-config, skeleton-store-pit |
+| skeleton-sources | One tick fetches a json_rows source over HTTP into stored records | skeleton-config, skeleton-store-pit, ops-direct |
 | skeleton-agent | The propose loop records one proposal from a reply without tool calls | skeleton-sources, skeleton-store-agent, skeleton-text |
 | skeleton-cli | One source tick, then one recorded dry-run proposal over stored records, runs end to end through the CLI against a mock source with a mock model | skeleton-agent |
 | core-view | HistoryView offers adjusted bars with features; MemoryView serves them | skeleton |
@@ -127,6 +139,13 @@ Replan 1 (2026-12-08, chain `skeleton-store-pit`, step D52, reason `too-big`: 65
 | config-hash-pins | The config hash of every source field, stock field, the cutoff, the seed list, the tool list is pinned | config-hash |
 | store-bundle-pins | The order of bundles, their stored instants, the version codec are pinned | skeleton-store-agent |
 | stats-changepoint-pins | The empty-slice precedence of the changepoint inputs is pinned | stats-changepoint |
+| alpaca-direct | The Alpaca client follows no redirect; it ignores the proxy variables | skeleton-model |
+| ops-direct | The webhook client ignores the proxy variables | alpaca-direct |
+| mock-alpaca-direct | Every test agent of the mock ignores the proxy variables | skeleton |
+| model-usage-pins | The refusal of a token count written as a float is pinned | skeleton-model |
+| config-secrets-pins | The failure kinds of the secrets loaders are pinned; the secrets example loads | config-hash |
+| store-record-pins | The accepted inputs of the record put are pinned with the derives of the record types | skeleton-store-pit |
+| store-proposal-pins | The refused status of the proposal repository is pinned | skeleton-store-agent |
 
 ## Steps
 
@@ -142,6 +161,7 @@ Replan 1 (2026-12-08, chain `skeleton-store-pit`, step D52, reason `too-big`: 65
 | Z19 | guardrails | Accept the mock-model crate root in the lint-exemption scan | R-683 | `crates/archtest/tests/lint_exemptions.rs` | - | - | `cargo test -p pt-archtest --test lint_exemptions` |
 | Z20 | guardrails | Add the boundary rules of the new crates | R-681 | `crates/archtest/tests/boundaries.rs` | - | - | `cargo test -p pt-archtest --test boundaries` |
 | Z21 | guardrails | Run the scheduled ignored tests in the release profile | R-904 | `.github/workflows/t3.yml` `crates/archtest/tests/repo_content.rs` | - | - | `cargo test -p pt-archtest --test repo_content` |
+| Z22 | guardrails | Add the direct-connection policy test of the agent builders | R-909 | `crates/archtest/tests/http_timeouts.rs` | `crates/alpaca/src/http.rs` `crates/ops/src/alert.rs` `crates/model/src/client.rs` | - | `cargo test -p pt-archtest --test http_timeouts` |
 | W14 | skeleton | Scaffold the five new crates with their error enums | R-680, R-682 | `Cargo.toml` `Cargo.lock` `crates/sources/` `crates/text/` `crates/agent/` `crates/model/` `crates/mock-model/` `crates/archtest/tests/members.rs` | `crates/mock-alpaca/Cargo.toml` `crates/archtest/tests/lints.rs` `crates/archtest/tests/unused_deps.rs` | - | `cargo test -p pt-archtest --test members --test lints --test purity --test lint_exemptions --test unused_deps --test boundaries` |
 | E42 | skeleton | Make is_loopback public | R-690 | `crates/alpaca/src/endpoints.rs` `crates/alpaca/tests/is_loopback.rs` | - | - | `cargo test -p pt-alpaca --test is_loopback` |
 | B08 | skeleton | Add the session cut functions | R-677, R-678, R-679 | `crates/calendar/src/cut.rs` `crates/calendar/src/lib.rs` `crates/calendar/Cargo.toml` `Cargo.lock` `crates/calendar/tests/cut.rs` | `crates/calendar/src/calendar.rs#TradingCalendar` | `docs/reference/digest/cards/research-llm.md` `docs/reference/digest/cards/research-text-signals.md` | `cargo test -p pt-calendar --test cut` |
@@ -156,12 +176,14 @@ Replan 1 (2026-12-08, chain `skeleton-store-pit`, step D52, reason `too-big`: 65
 | D66 | skeleton-store-pit | Add the record put with its availability columns | R-715 | `crates/store/src/pit.rs` `crates/store/Cargo.toml` `Cargo.lock` `crates/store/tests/pit_records_put.rs` | `crates/store/src/db.rs#open` `crates/store/src/error.rs#Codec` `Cargo.toml` | `docs/reference/digest/cards/data-storage.md` `docs/reference/digest/cards/research-llm.md` | `cargo test -p pt-store --test pit_records_put` |
 | D67 | skeleton-store-pit | Add the duplicate count with the empty external_id refusal to the record put | R-715 | `crates/store/src/pit.rs` `crates/store/tests/pit_records_repeat.rs` | `crates/store/src/db.rs#open` `crates/store/src/error.rs#Invalid` | `docs/reference/digest/cards/data-storage.md` | `cargo test -p pt-store --test pit_records_repeat --test pit_records_put` |
 | D68 | skeleton-store-pit | Add the record read before a cut | R-716 | `crates/store/src/pit.rs` `crates/store/tests/pit_records_before.rs` | `crates/store/src/db.rs#open_in_memory` `crates/store/src/error.rs#Codec` | `docs/reference/digest/cards/data-storage.md` `docs/reference/digest/cards/research-llm.md` | `cargo test -p pt-store --test pit_records_before` |
+| D69 | skeleton-store-pit | Set backfilled from the first status-200 fetch of the source | R-911 | `crates/store/src/pit.rs` `crates/store/tests/pit_records_backfill.rs` | `crates/store/src/db.rs#open_in_memory` | `docs/reference/digest/cards/data-storage.md` | `cargo test -p pt-store --test pit_records_backfill --test pit_records_put --test pit_records_repeat` |
 | D53 | skeleton-store-agent | Add the bundle repository | R-721 | `crates/store/src/agent.rs` `crates/store/tests/agent_bundles.rs` | `crates/store/src/codec.rs` | - | `cargo test -p pt-store --test agent_bundles` |
 | D54 | skeleton-store-agent | Add the proposal repository | R-723 | `crates/store/src/agent.rs` `crates/store/tests/agent_proposals.rs` | `crates/store/src/codec.rs` | - | `cargo test -p pt-store --test agent_proposals` |
 | D55 | skeleton-store-agent | Add the model-call log | R-722 | `crates/store/src/agent.rs` `crates/store/tests/agent_model_calls.rs` | `crates/store/src/codec.rs` | `docs/reference/digest/cards/research-llm-agents-eval.md` | `cargo test -p pt-store --test agent_model_calls` |
 | S01 | skeleton-sources | Add parse_instant | R-771 | `crates/sources/Cargo.toml` `Cargo.lock` `crates/sources/src/extract.rs` `crates/sources/tests/parse_instant.rs` | - | `docs/reference/digest/cards/research-llm.md` | `cargo test -p pt-sources --test parse_instant` |
 | S02 | skeleton-sources | Add extraction of json_rows bodies | R-772 | `crates/sources/Cargo.toml` `Cargo.lock` `crates/sources/src/extract.rs` `crates/sources/tests/extract_rows.rs` `crates/sources/tests/fixtures/sources/observations.json` | `crates/config/src/sources.rs#SourceCfg` `crates/store/src/pit.rs#NewRecord` | `docs/reference/digest/cards/data-storage.md` | `cargo test -p pt-sources --test extract_rows` |
-| S03 | skeleton-sources | Add the HTTP transport | R-777, R-887 | `crates/sources/Cargo.toml` `Cargo.lock` `crates/sources/src/transport.rs` `crates/sources/tests/http_transport.rs` `crates/archtest/tests/http_timeouts.rs` | `crates/core/src/loopback.rs#is_loopback` `crates/alpaca/src/limiter.rs#Sleeper` `crates/config/src/secrets.rs#Secret` | - | `cargo test -p pt-sources --test http_transport && cargo test -p pt-archtest --test http_timeouts` |
+| S03 | skeleton-sources | Add the HTTP transport | R-777, R-887, R-909 | `crates/sources/Cargo.toml` `Cargo.lock` `crates/sources/src/transport.rs` `crates/sources/tests/http_transport.rs` `crates/archtest/tests/http_timeouts.rs` | `crates/core/src/loopback.rs#is_loopback` `crates/alpaca/src/limiter.rs#Sleeper` `crates/config/src/secrets.rs#Secret` | - | `cargo test -p pt-sources --test http_transport && cargo test -p pt-archtest --test http_timeouts` |
+| S20 | skeleton-sources | Add the proxy test of the HTTP transport | R-910 | `crates/sources/tests/http_transport_direct.rs` | `crates/sources/src/transport.rs#HttpTransport` `crates/sources/src/transport.rs#with_base_urls` `crates/config/src/secrets.rs#Secret` | - | `cargo test -p pt-sources --test http_transport_direct` |
 | S04 | skeleton-sources | Add the ingest tick | R-782, R-787 | `crates/sources/Cargo.toml` `Cargo.lock` `crates/sources/src/tick.rs` `crates/sources/tests/tick_basic.rs` | `crates/store/src/pit.rs#put_payload` `crates/store/src/pit.rs#log_fetch` `crates/store/src/pit.rs#put_records` `crates/core/src/clock.rs#FixedClock` `crates/sources/tests/fixtures/sources/observations.json` | `docs/reference/digest/cards/data-storage.md` | `cargo test -p pt-sources --test tick_basic` |
 | T01 | skeleton-text | Add the text cleaner | R-790 | `crates/text/src/normalize.rs` `crates/text/tests/clean.rs` | - | - | `cargo test -p pt-text --test clean` |
 | Y01 | skeleton-model | Add the scripted mock model server | R-843, R-844, R-845 | `crates/mock-model/src/server.rs` `crates/mock-model/Cargo.toml` `Cargo.lock` `crates/mock-model/tests/server.rs` `crates/mock-model/tests/stall.rs` | `crates/mock-alpaca/src/server.rs#reply_next` | - | `cargo test -p pt-mock-model --test server && cargo test -p pt-mock-model --test stall -- --ignored` |
@@ -330,30 +352,40 @@ Replan 1 (2026-12-08, chain `skeleton-store-pit`, step D52, reason `too-big`: 65
 | C37 | config-hash-pins | Add the hash tests of the source fields, stock fields, cutoff, seed list, tool list | R-901 | `crates/config/tests/hash_new_fields.rs` | `crates/config/src/hash.rs#config_hash` `config/paper-trader.example.toml` `crates/config/tests/hash_new_sections.rs` | - | `cargo test -p pt-config --test hash_new_fields --test hash_new_sections` |
 | D64 | store-bundle-pins | Add the order, instant, version tests of the bundle repository | R-902 | `crates/store/tests/agent_bundles_order.rs` | `crates/store/src/agent.rs#bundles` `crates/store/src/db.rs#open` | - | `cargo test -p pt-store --test agent_bundles_order` |
 | M27 | stats-changepoint-pins | Add the empty-slice precedence test of the changepoint inputs | R-903 | `crates/stats/tests/changepoint_empty.rs` | `crates/stats/src/changepoint.rs#bocpd` `crates/stats/src/error.rs#StatsError` | - | `cargo test -p pt-stats --test changepoint_empty` |
+| E44 | alpaca-direct | Refuse to follow a redirect in the Alpaca client | R-905, R-909 | `crates/alpaca/src/http.rs` `crates/alpaca/tests/http_redirect.rs` `crates/archtest/tests/http_timeouts.rs` | `crates/alpaca/tests/common/mod.rs#Fake` `crates/alpaca/src/orders_write.rs#submit_order` `crates/alpaca/src/orders_write.rs#cancel_order` `crates/alpaca/tests/submit_rejected.rs` | - | `cargo test -p pt-alpaca --test http_redirect && cargo test -p pt-archtest --test http_timeouts` |
+| E45 | alpaca-direct | Ignore the proxy variables in the Alpaca client | R-906, R-909 | `crates/alpaca/src/http.rs` `crates/alpaca/tests/http_direct.rs` `crates/archtest/tests/http_timeouts.rs` | `crates/alpaca/src/endpoints.rs#with_overrides` `crates/alpaca/src/limiter.rs#RateLimiter` `crates/alpaca/tests/http_timeout.rs` | - | `cargo test -p pt-alpaca --test http_direct && cargo test -p pt-archtest --test http_timeouts` |
+| Q23 | ops-direct | Ignore the proxy variables in the webhook client | R-907, R-909 | `crates/ops/src/alert.rs` `crates/ops/tests/alert_direct.rs` `crates/archtest/tests/http_timeouts.rs` | `crates/store/src/db.rs#open_in_memory` `crates/ops/tests/alert_redirect.rs` | - | `cargo test -p pt-ops --test alert_direct --test alert_redirect && cargo test -p pt-archtest --test http_timeouts` |
+| F25 | mock-alpaca-direct | Set the direct-connection call on every test agent of the mock | R-908 | `crates/mock-alpaca/tests/` | `crates/mock-alpaca/src/server.rs#MockAlpaca` | - | `cargo test -p pt-mock-alpaca` |
+| X08 | model-usage-pins | Add the float-count tests of the reply parser | R-914 | `crates/model/tests/wire_reply_counts.rs` | `crates/model/src/wire.rs#parse_reply` | - | `cargo test -p pt-model --test wire_reply_counts` |
+| C38 | config-secrets-pins | Add the failure-kind tests of the secrets loaders | R-915, R-916 | `crates/config/tests/secrets_failures.rs` | `crates/config/src/secrets.rs#load_source_secrets` `crates/config/src/secrets.rs#load_api_keys` `crates/config/tests/source_secrets.rs` | - | `cargo test -p pt-config --test secrets_failures` |
+| C39 | config-secrets-pins | Add the load tests of the secrets example file | R-917 | `crates/config/tests/secrets_example.rs` | `config/secrets.example.toml` `crates/config/src/secrets.rs#load_source_secrets` `crates/config/src/secrets.rs#load_api_keys` | - | `cargo test -p pt-config --test secrets_example` |
+| D70 | store-record-pins | Add the accepted-input tests of the record put | R-912 | `crates/store/tests/pit_records_inputs.rs` | `crates/store/src/pit.rs#put_records` `crates/store/src/pit.rs#records_before` `crates/store/src/db.rs#open_in_memory` | - | `cargo test -p pt-store --test pit_records_inputs` |
+| D71 | store-proposal-pins | Add the refused-status tests of the proposal repository | R-913 | `crates/store/tests/agent_proposals_status.rs` | `crates/store/src/agent.rs#put_proposal` `crates/store/src/agent.rs#proposals` `crates/store/src/db.rs#open_in_memory` | - | `cargo test -p pt-store --test agent_proposals_status` |
 
 ## Waves
 
 Wave | Chains that can run together
 --- | ---
-1 | guardrails (10)
+1 | guardrails (11)
 2 | skeleton (4)
-3 | skeleton-config (2), skeleton-store-schema (3), skeleton-text (1), skeleton-model (6), core-view (2), text-terms (5), stats-changepoint (4), strategy-base (2), error-enums (1)
-4 | skeleton-store-pit (5), skeleton-store-agent (3), config-sources (4), config-hash (3), text-markup (1), text-sestm (3), strategy-trend-a (2), strategy-trend-b (2), strategy-erc (2), strategy-pairs (3), strategy-alphas (3), strategy-features (3), text-clean-format (3), text-novelty-skip (1), model-reply-strict (3), mock-model-pins (1), store-schema-constraints (1), strategy-rank-pins (1), stats-changepoint-pins (1)
-5 | skeleton-sources (4), config-agent (5), store-features (4), store-allocation (1), strategy-registry (3), text-markup-close (2), config-sources-host (2), config-hash-pins (1), store-bundle-pins (1)
-6 | skeleton-agent (6), data-view (1), validate-leak (1), config-agent-pins (1)
-7 | skeleton-cli (3), agent-toolbox (3), agent-proposal (1), agent-bundle (7)
-8 | sources-io (7)
-9 | sources-tick (8), data-derive (7)
-10 | data-sestm (2), data-snapshot (1), agent-blend (3), cli-ingest (5)
-11 | validate-registry (2)
-12 | agent-tools (4), cli-strategy (3)
-13 | agent-loop (4)
-14 | validate-agent-eval (7)
-15 | cli-agent (5)
-16 | cli-run (4)
-17 | cli-final (5)
+3 | skeleton-config (2), skeleton-store-schema (3), skeleton-text (1), skeleton-model (6), core-view (2), text-terms (5), stats-changepoint (4), strategy-base (2), error-enums (1), mock-alpaca-direct (1)
+4 | skeleton-store-pit (6), skeleton-store-agent (3), config-sources (4), config-hash (3), text-markup (1), text-sestm (3), strategy-trend-a (2), strategy-trend-b (2), strategy-erc (2), strategy-pairs (3), strategy-alphas (3), strategy-features (3), text-clean-format (3), text-novelty-skip (1), model-reply-strict (3), mock-model-pins (1), store-schema-constraints (1), strategy-rank-pins (1), stats-changepoint-pins (1), alpaca-direct (2), model-usage-pins (1)
+5 | config-agent (5), store-features (4), store-allocation (1), strategy-registry (3), text-markup-close (2), config-sources-host (2), config-hash-pins (1), store-bundle-pins (1), ops-direct (1), config-secrets-pins (2), store-record-pins (1), store-proposal-pins (1)
+6 | skeleton-sources (5), data-view (1), validate-leak (1), config-agent-pins (1)
+7 | skeleton-agent (6)
+8 | skeleton-cli (3), agent-toolbox (3), agent-proposal (1), agent-bundle (7)
+9 | sources-io (7)
+10 | sources-tick (8), data-derive (7)
+11 | data-sestm (2), data-snapshot (1), agent-blend (3), cli-ingest (5)
+12 | validate-registry (2)
+13 | agent-tools (4), cli-strategy (3)
+14 | agent-loop (4)
+15 | validate-agent-eval (7)
+16 | cli-agent (5)
+17 | cli-run (4)
+18 | cli-final (5)
 
-62 chains, 198 steps. Widest wave: 19 chains. Longest chain: 10 steps.
+69 chains, 210 steps. Widest wave: 21 chains. Longest chain: 11 steps.
 
 ## Open questions
 
