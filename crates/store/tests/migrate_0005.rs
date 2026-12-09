@@ -55,7 +55,7 @@ fn version_4_database_opens_at_version_5_and_keeps_its_order() {
     write_v4(&path);
 
     let store = Store::open(&path).expect("open version-4 database");
-    assert_eq!(store.schema_version().unwrap(), 6);
+    assert_eq!(store.schema_version().unwrap(), 8);
     let expected = OrderRow {
         client_order_id: "c1".to_string(),
         decision_id: None,
@@ -99,16 +99,16 @@ fn reopening_a_migrated_database_stays_at_the_latest_version() {
     write_v4(&path);
     drop(Store::open(&path).unwrap());
     let store = Store::open(&path).expect("second open");
-    assert_eq!(store.schema_version().unwrap(), 6);
+    assert_eq!(store.schema_version().unwrap(), 8);
     drop(store);
-    assert_eq!(user_version(&path), 6);
+    assert_eq!(user_version(&path), 8);
 }
 
-// R-415, R-416: a new database also lands on the latest version (6).
+// R-415, R-416: a new database also lands on the latest version (8).
 #[test]
 fn new_database_is_at_the_latest_version() {
     let store = Store::open_in_memory().unwrap();
-    assert_eq!(store.schema_version().unwrap(), 6);
+    assert_eq!(store.schema_version().unwrap(), 8);
 }
 
 // R-415: the new error variant exists and carries its message.

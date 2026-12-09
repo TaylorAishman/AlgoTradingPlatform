@@ -19,6 +19,8 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0004_append_only.sql"),
     include_str!("../migrations/0005_fixes.sql"),
     include_str!("../migrations/0006_order_events.sql"),
+    include_str!("../migrations/0007_pit.sql"),
+    include_str!("../migrations/0008_agent.sql"),
 ];
 
 impl From<rusqlite::Error> for StoreError {
