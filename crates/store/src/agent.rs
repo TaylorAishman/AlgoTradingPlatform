@@ -30,6 +30,43 @@ pub struct BundleRow {
     pub body: Vec<u8>,
 }
 
+/// A model request and its reply, to log as one row (R-722).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewModelCall<'a> {
+    pub agent_id: &'a str,
+    pub session: NaiveDate,
+    pub seed: i64,
+    pub turn: u32,
+    pub bundle_sha256: &'a str,
+    pub prompt_sha256: &'a str,
+    pub request_json: &'a str,
+    pub response_json: Option<&'a str>,
+    pub status: &'a str,
+    pub prompt_tokens: u32,
+    pub completion_tokens: u32,
+    pub latency_ms: u64,
+    pub created_at: DateTime<Utc>,
+}
+
+/// A logged model call.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ModelCallRow {
+    pub id: i64,
+    pub agent_id: String,
+    pub session: NaiveDate,
+    pub seed: i64,
+    pub turn: u32,
+    pub bundle_sha256: String,
+    pub prompt_sha256: String,
+    pub request_json: String,
+    pub response_json: Option<String>,
+    pub status: String,
+    pub prompt_tokens: u32,
+    pub completion_tokens: u32,
+    pub latency_ms: u64,
+    pub created_at: DateTime<Utc>,
+}
+
 /// A proposal to store once per agent, session and seed (R-723).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NewProposal<'a> {
@@ -95,6 +132,66 @@ fn decode_bundle(raw: RawBundle) -> Result<BundleRow, StoreError> {
         created_at: text_to_instant(&created_at)?,
         version,
         body,
+    })
+}
+
+/// The columns of `model_calls` as read, before decoding.
+type RawModelCall = (
+    i64,
+    String,
+    String,
+    i64,
+    i64,
+    String,
+    String,
+    String,
+    Option<String>,
+    String,
+    i64,
+    i64,
+    i64,
+    String,
+);
+
+/// Reads a stored count into a `u32` field; a value outside `u32` is `Codec`.
+fn count_to_u32(column: &str, value: i64) -> Result<u32, StoreError> {
+    u32::try_from(value).map_err(|_| StoreError::Codec(format!("invalid {column} {value}")))
+}
+
+fn decode_model_call(raw: RawModelCall) -> Result<ModelCallRow, StoreError> {
+    let (
+        id,
+        agent_id,
+        session,
+        seed,
+        turn,
+        bundle_sha256,
+        prompt_sha256,
+        request_json,
+        response_json,
+        status,
+        prompt_tokens,
+        completion_tokens,
+        latency_ms,
+        created_at,
+    ) = raw;
+    let latency_ms = u64::try_from(latency_ms)
+        .map_err(|_| StoreError::Codec(format!("invalid latency_ms {latency_ms}")))?;
+    Ok(ModelCallRow {
+        id,
+        agent_id,
+        session: text_to_date(&session)?,
+        seed,
+        turn: count_to_u32("turn", turn)?,
+        bundle_sha256,
+        prompt_sha256,
+        request_json,
+        response_json,
+        status,
+        prompt_tokens: count_to_u32("prompt_tokens", prompt_tokens)?,
+        completion_tokens: count_to_u32("completion_tokens", completion_tokens)?,
+        latency_ms,
+        created_at: text_to_instant(&created_at)?,
     })
 }
 
@@ -181,6 +278,69 @@ impl Store {
             ))
         })?;
         raws.map(|raw| decode_bundle(raw?)).collect()
+    }
+
+    /// Logs one model request and its reply, and returns the row id. A
+    /// `latency_ms` above `i64::MAX` is `Invalid`; a status outside `ok`,
+    /// `http_error`, `timeout`, `malformed` is refused by the table and is an
+    /// error. Neither stores a row.
+    pub fn log_model_call(&self, c: &NewModelCall) -> Result<i64, StoreError> {
+        let latency_ms = i64::try_from(c.latency_ms).map_err(|_| {
+            StoreError::Invalid(format!("latency_ms {} exceeds i64::MAX", c.latency_ms))
+        })?;
+        self.conn.execute(
+            "INSERT INTO model_calls (agent_id, session, seed, turn, bundle_sha256, prompt_sha256,
+                                      request_json, response_json, status, prompt_tokens,
+                                      completion_tokens, latency_ms, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
+            params![
+                c.agent_id,
+                date_to_text(c.session),
+                c.seed,
+                i64::from(c.turn),
+                c.bundle_sha256,
+                c.prompt_sha256,
+                c.request_json,
+                c.response_json,
+                c.status,
+                i64::from(c.prompt_tokens),
+                i64::from(c.completion_tokens),
+                latency_ms,
+                instant_to_text(c.created_at),
+            ],
+        )?;
+        Ok(self.conn.last_insert_rowid())
+    }
+
+    /// The logged model calls of one agent, in id order.
+    pub fn model_calls(&self, agent_id: &str) -> Result<Vec<ModelCallRow>, StoreError> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, agent_id, session, seed, turn, bundle_sha256, prompt_sha256,
+                    request_json, response_json, status, prompt_tokens, completion_tokens,
+                    latency_ms, created_at
+             FROM model_calls
+             WHERE agent_id = ?1
+             ORDER BY id",
+        )?;
+        let raws = stmt.query_map(params![agent_id], |r| {
+            Ok((
+                r.get(0)?,
+                r.get(1)?,
+                r.get(2)?,
+                r.get(3)?,
+                r.get(4)?,
+                r.get(5)?,
+                r.get(6)?,
+                r.get(7)?,
+                r.get(8)?,
+                r.get(9)?,
+                r.get(10)?,
+                r.get(11)?,
+                r.get(12)?,
+                r.get(13)?,
+            ))
+        })?;
+        raws.map(|raw| decode_model_call(raw?)).collect()
     }
 
     /// Stores a proposal. Returns false, and changes nothing, when a proposal
