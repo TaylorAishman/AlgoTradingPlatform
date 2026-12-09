@@ -7,7 +7,9 @@ use serde::{Deserialize, Deserializer};
 use pt_core::cost::CostSpec;
 use pt_core::types::Symbol;
 
+use crate::agent::{AgentCfg, ModelCfg, ToolsCfg};
 use crate::error::ConfigError;
+use crate::sources::{IngestCfg, SourceCfg, StockCfg};
 
 /// The asset class of a universe instrument.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -305,6 +307,18 @@ pub struct Config {
     pub backtest: BacktestCfg,
     #[serde(default)]
     pub universe: Vec<Instrument>,
+    #[serde(default)]
+    pub ingest: IngestCfg,
+    #[serde(default)]
+    pub sources: Vec<SourceCfg>,
+    #[serde(default)]
+    pub stocks: Vec<StockCfg>,
+    #[serde(default)]
+    pub model: ModelCfg,
+    #[serde(default)]
+    pub agent: AgentCfg,
+    #[serde(default)]
+    pub tools: ToolsCfg,
 }
 
 /// Parse configuration text.
