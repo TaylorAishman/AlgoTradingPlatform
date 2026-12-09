@@ -83,7 +83,7 @@ fn workspace_sources() -> Vec<(String, String)> {
     out
 }
 
-// R-574: the scan finds exactly two builders, each with a total timeout.
+// R-574: the scan finds exactly three builders, each with a total timeout.
 #[test]
 fn every_agent_builder_sets_a_total_timeout() {
     let mut holders = check(&workspace_sources()).expect("every builder sets a timeout");
@@ -92,6 +92,7 @@ fn every_agent_builder_sets_a_total_timeout() {
         holders,
         vec![
             "crates/alpaca/src/http.rs".to_string(),
+            "crates/model/src/client.rs".to_string(),
             "crates/ops/src/alert.rs".to_string()
         ]
     );
