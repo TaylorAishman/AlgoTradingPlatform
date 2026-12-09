@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use chrono::{DateTime, SecondsFormat, Utc};
-use rusqlite::{params, OptionalExtension, Statement};
+use rusqlite::{params, OptionalExtension, Row, Statement};
 use sha2::{Digest, Sha256};
 
 use crate::db::Store;
@@ -167,6 +167,31 @@ fn insert_record(
     ])?)
 }
 
+/// Decodes one `records` row selected with the columns of [`RecordRow`] in field order.
+fn record_row(row: &Row) -> Result<RecordRow, StoreError> {
+    let kind: String = row.get(2)?;
+    let kind = RecordKind::parse(&kind)
+        .ok_or_else(|| StoreError::Codec(format!("unknown record kind {kind:?}")))?;
+    let published_at: Option<String> = row.get(5)?;
+    let received_at: String = row.get(6)?;
+    let available_at: String = row.get(7)?;
+    let backfilled: i64 = row.get(8)?;
+    Ok(RecordRow {
+        id: row.get(0)?,
+        source: row.get(1)?,
+        kind,
+        external_id: row.get(3)?,
+        entity: row.get(4)?,
+        published_at: published_at.as_deref().map(text_instant).transpose()?,
+        received_at: text_instant(&received_at)?,
+        available_at: text_instant(&available_at)?,
+        backfilled: backfilled != 0,
+        payload_sha256: row.get(9)?,
+        content_sha256: row.get(10)?,
+        fields_json: row.get(11)?,
+    })
+}
+
 impl Store {
     /// Stores a batch of records in one transaction, all or none. `available_at` is the
     /// later of `published_at` and `received_at`; `backfilled` is set when `published_at`
@@ -199,6 +224,36 @@ impl Store {
             inserted,
             duplicates: rows.len() - inserted,
         })
+    }
+
+    /// The records of `q.kind` with `available_at` strictly before `q.cut` and at or after
+    /// `q.available_from`, of `q.entity` when set: the latest `q.limit` rows, ordered by
+    /// `available_at` then `id`.
+    pub fn records_before(&self, q: &RecordQuery) -> Result<Vec<RecordRow>, StoreError> {
+        let mut stmt = self.conn.prepare(
+            "SELECT * FROM (
+                 SELECT id, source, kind, external_id, entity, published_at, received_at,
+                        available_at, backfilled, payload_sha256, content_sha256, fields_json
+                 FROM records
+                 WHERE kind = ?1
+                   AND (?2 IS NULL OR entity = ?2)
+                   AND available_at < ?3
+                   AND (?4 IS NULL OR available_at >= ?4)
+                 ORDER BY available_at DESC, id DESC
+                 LIMIT ?5)
+             ORDER BY available_at, id",
+        )?;
+        let rows = stmt.query_and_then(
+            params![
+                q.kind.as_str(),
+                q.entity,
+                instant_text(q.cut),
+                q.available_from.map(instant_text),
+                i64::from(q.limit)
+            ],
+            record_row,
+        )?;
+        rows.collect()
     }
 
     /// Stores a payload under its hash. Returns false, and keeps the stored
