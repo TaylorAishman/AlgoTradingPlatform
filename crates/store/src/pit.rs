@@ -3,7 +3,8 @@
 use std::collections::BTreeMap;
 
 use chrono::{DateTime, SecondsFormat, Utc};
-use rusqlite::{params, OptionalExtension};
+use rusqlite::{params, OptionalExtension, Statement};
+use sha2::{Digest, Sha256};
 
 use crate::db::Store;
 use crate::error::StoreError;
@@ -127,7 +128,71 @@ fn text_instant(s: &str) -> Result<DateTime<Utc>, StoreError> {
         .map_err(|e| StoreError::Codec(format!("invalid instant {s:?}: {e}")))
 }
 
+/// The compact JSON of `fields`, keys in byte order, with its lowercase hex SHA-256.
+fn fields_json_and_hash(fields: &BTreeMap<String, String>) -> Result<(String, String), StoreError> {
+    let json = serde_json::to_string(fields)
+        .map_err(|e| StoreError::Codec(format!("fields to json: {e}")))?;
+    let hash = Sha256::digest(json.as_bytes())
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    Ok((json, hash))
+}
+
+/// Inserts one record with its derived columns; returns the number of rows stored.
+fn insert_record(
+    first_fetch: &mut Statement,
+    insert: &mut Statement,
+    r: &NewRecord,
+) -> Result<usize, StoreError> {
+    let first: Option<String> = first_fetch.query_row(params![r.source], |row| row.get(0))?;
+    let first = first.as_deref().map(text_instant).transpose()?;
+    let available_at = r
+        .published_at
+        .map_or(r.received_at, |p| p.max(r.received_at));
+    let backfilled = matches!((r.published_at, first), (Some(p), Some(f)) if p < f);
+    let (fields_json, content_sha256) = fields_json_and_hash(&r.fields)?;
+    Ok(insert.execute(params![
+        r.source,
+        r.kind.as_str(),
+        r.external_id,
+        r.entity,
+        r.published_at.map(instant_text),
+        instant_text(r.received_at),
+        instant_text(available_at),
+        i64::from(backfilled),
+        r.payload_sha256,
+        content_sha256,
+        fields_json
+    ])?)
+}
+
 impl Store {
+    /// Stores a batch of records in one transaction, all or none. `available_at` is the
+    /// later of `published_at` and `received_at`; `backfilled` is set when `published_at`
+    /// is before the first fetch of the source. A repeated record is an error.
+    pub fn put_records(&self, rows: &[NewRecord]) -> Result<PutStats, StoreError> {
+        let tx = self.conn.unchecked_transaction()?;
+        let inserted = {
+            let mut first_fetch =
+                tx.prepare("SELECT MIN(started_at) FROM fetches WHERE source = ?1")?;
+            let mut insert = tx.prepare(
+                "INSERT INTO records
+                 (source, kind, external_id, entity, published_at, received_at, available_at,
+                  backfilled, payload_sha256, content_sha256, fields_json)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+            )?;
+            rows.iter()
+                .map(|r| insert_record(&mut first_fetch, &mut insert, r))
+                .sum::<Result<usize, StoreError>>()?
+        };
+        tx.commit()?;
+        Ok(PutStats {
+            inserted,
+            duplicates: 0,
+        })
+    }
+
     /// Stores a payload under its hash. Returns false, and keeps the stored
     /// row, when the hash is stored already.
     pub fn put_payload(&self, p: &NewPayload) -> Result<bool, StoreError> {
