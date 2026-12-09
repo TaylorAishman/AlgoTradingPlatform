@@ -99,6 +99,77 @@ fn topic_rows(
     Ok(rows)
 }
 
+/// Lower end of the search interval of `sestm_score`.
+const SCORE_LOWER: f64 = 0.001;
+
+/// Upper end of the search interval of `sestm_score`.
+const SCORE_UPPER: f64 = 0.999;
+
+/// Width at which the golden-section search of `sestm_score` stops
+/// (Arch 6.8: "to `1e-6`").
+const SCORE_TOLERANCE: f64 = 1e-6;
+
+/// `(sqrt(5) - 1) / 2`, the interval share kept by each golden-section step.
+const GOLDEN_RATIO_CONJUGATE: f64 = 0.618_033_988_749_894_8;
+
+/// Scores `doc` with `model` by the penalised likelihood of eq.(A.3)
+/// (Arch 6.8 "`sestm_score`"; R-798; S167-F25, S167-R054): the `p` in
+/// `[0.001, 0.999]` that maximises
+/// `s^-1 sum_j d_j log(p O+_j + (1 - p) O-_j) + lambda log(p (1 - p))`,
+/// found by golden-section search to `1e-6`. `s` is the summed count of the
+/// model words in `doc`; words with `O+_j = O-_j = 0` are skipped.
+///
+/// Returns `None` when no model word occurs in `doc`.
+pub fn sestm_score(model: &SestmModel, doc: &TermCounts, lambda: f64) -> Option<f64> {
+    // (d_j, O+_j, O-_j) of each model word that occurs in `doc`.
+    let terms: Vec<(f64, f64, f64)> = model
+        .words
+        .iter()
+        .zip(model.o_plus.iter().zip(&model.o_minus))
+        .filter_map(|(word, (plus, minus))| {
+            let count = doc.get(word).copied().map_or(0.0, f64::from);
+            (count > 0.0).then_some((count, *plus, *minus))
+        })
+        .collect();
+    let total: f64 = terms.iter().map(|(count, _, _)| count).sum();
+    if total <= 0.0 {
+        return None;
+    }
+
+    let objective = |p: f64| -> f64 {
+        let likelihood: f64 = terms
+            .iter()
+            .filter(|(_, plus, minus)| *plus != 0.0 || *minus != 0.0)
+            .map(|(count, plus, minus)| count * (p * plus + (1.0 - p) * minus).ln())
+            .sum();
+        likelihood / total + lambda * (p * (1.0 - p)).ln()
+    };
+
+    // Golden-section search for the maximum of `objective`.
+    let mut lower = SCORE_LOWER;
+    let mut upper = SCORE_UPPER;
+    let mut left = upper - GOLDEN_RATIO_CONJUGATE * (upper - lower);
+    let mut right = lower + GOLDEN_RATIO_CONJUGATE * (upper - lower);
+    let mut left_value = objective(left);
+    let mut right_value = objective(right);
+    while upper - lower > SCORE_TOLERANCE {
+        if left_value >= right_value {
+            upper = right;
+            right = left;
+            right_value = left_value;
+            left = upper - GOLDEN_RATIO_CONJUGATE * (upper - lower);
+            left_value = objective(left);
+        } else {
+            lower = left;
+            left = right;
+            left_value = right_value;
+            right = lower + GOLDEN_RATIO_CONJUGATE * (upper - lower);
+            right_value = objective(right);
+        }
+    }
+    Some((lower + upper) / 2.0)
+}
+
 /// Article count and positive-label count of one word.
 #[derive(Default)]
 struct WordStats {
