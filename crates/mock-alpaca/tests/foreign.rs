@@ -5,6 +5,7 @@ use pt_mock_alpaca::server::MockAlpaca;
 fn get_json(mock: &MockAlpaca, path: &str) -> serde_json::Value {
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .http_status_as_error(false)
+        .proxy(None)
         .build()
         .into();
     let mut resp = agent
