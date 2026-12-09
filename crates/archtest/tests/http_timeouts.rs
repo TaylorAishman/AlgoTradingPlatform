@@ -135,3 +135,99 @@ fn self_test_accepts_a_builder_with_the_timeout() {
         Ok(vec!["crates/x/src/lib.rs".to_string()])
     );
 }
+
+// R-909 (ST-47, D-194, D-195, D-196): the direct-connection calls a builder must hold.
+const DIRECT_CALLS: [&str; 2] = [".max_redirects(0)", ".proxy(None)"];
+
+/// For each `(path, text)`, finds every builder span (from the builder call to the next build
+/// call, white space removed) and returns the sorted (file, call) pairs the span lacks.
+fn missing_direct_calls(files: &[(String, String)]) -> Vec<(String, String)> {
+    let (builder, build) = (builder(), build_call());
+    let mut missing = Vec::new();
+    for (path, text) in files {
+        let flat = strip_ws(text);
+        let mut rest = flat.as_str();
+        while let Some(i) = rest.find(&builder) {
+            let after = &rest[i + builder.len()..];
+            let end = after.find(&build).unwrap_or(after.len());
+            for call in DIRECT_CALLS {
+                if !after[..end].contains(call) {
+                    missing.push((path.clone(), call.to_string()));
+                }
+            }
+            rest = &after[end..];
+        }
+    }
+    missing.sort();
+    missing
+}
+
+// R-909: the exact list of pairs still missing at this base. E44, E45 and Q23 remove one pair
+// each in the commit that adds the call.
+#[test]
+fn every_agent_builder_is_direct() {
+    let pairs = |list: &[(&str, &str)]| -> Vec<(String, String)> {
+        list.iter()
+            .map(|(f, c)| (f.to_string(), c.to_string()))
+            .collect()
+    };
+    assert_eq!(
+        missing_direct_calls(&workspace_sources()),
+        pairs(&[
+            ("crates/alpaca/src/http.rs", ".max_redirects(0)"),
+            ("crates/alpaca/src/http.rs", ".proxy(None)"),
+            ("crates/ops/src/alert.rs", ".proxy(None)"),
+        ])
+    );
+}
+
+fn sample_pairs(text: &str) -> Vec<(String, String)> {
+    missing_direct_calls(&[("crates/x/src/lib.rs".to_string(), text.to_string())])
+        .into_iter()
+        .map(|(_, c)| (String::new(), c))
+        .collect()
+}
+
+fn calls(list: &[&str]) -> Vec<(String, String)> {
+    list.iter()
+        .map(|c| (String::new(), c.to_string()))
+        .collect()
+}
+
+// R-909 self-test: a builder without the proxy call gives that pair.
+#[test]
+fn self_test_direct_lacks_proxy() {
+    let s = "Agent::config_builder().timeout_global(Some(t)).max_redirects(0).build()";
+    assert_eq!(sample_pairs(s), calls(&[".proxy(None)"]));
+}
+
+// R-909 self-test: a proxy set to a value is not direct.
+#[test]
+fn self_test_direct_rejects_a_proxy_value() {
+    let s = "Agent::config_builder().max_redirects(0).proxy(Some(p)).build()";
+    assert_eq!(sample_pairs(s), calls(&[".proxy(None)"]));
+}
+
+// R-909 self-test: a redirect limit other than zero is not direct.
+#[test]
+fn self_test_direct_rejects_a_redirect_limit() {
+    let s = "Agent::config_builder().max_redirects(1).proxy(None).build()";
+    assert_eq!(sample_pairs(s), calls(&[".max_redirects(0)"]));
+}
+
+// R-909 self-test: calls written only after the build do not count.
+#[test]
+fn self_test_direct_ignores_calls_after_the_build() {
+    let s = "Agent::config_builder().build(); x.max_redirects(0).proxy(None)";
+    assert_eq!(
+        sample_pairs(s),
+        calls(&[".max_redirects(0)", ".proxy(None)"])
+    );
+}
+
+// R-909 self-test: a builder with both calls before the build gives no pair.
+#[test]
+fn self_test_direct_accepts_both_calls() {
+    let s = "Agent::config_builder()\n .max_redirects(0)\n .proxy(None)\n .build()";
+    assert_eq!(sample_pairs(s), calls(&[]));
+}
