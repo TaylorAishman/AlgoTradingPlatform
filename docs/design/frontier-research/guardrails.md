@@ -10,6 +10,8 @@ Revision 3 (2026-12-07, `decisions.md` "Revision 3"): the T3 command gains `--re
 
 Revision 4 (2026-12-08, `decisions.md` "Revision 4"): GR-55 is new (ST-47, R-909) and is built by step Z22, so chain `guardrails` gains one step; GR-56 (R-905, R-906, R-907, R-910) and GR-57 (R-908) are new and are built with the code they guard (section 5). GR-16 keeps its mechanism: Z22 adds a test to `crates/archtest/tests/http_timeouts.rs` and edits no existing test of the file. The ST-13 exceptions of `Store::last_fetch_ok` and `Store::features_known` (`standards.md` 5.2) have `review` enforcement and no row. No tier and no other row changes. Code state: `main` at `f7f499a`.
 
+Revision 5 (2026-12-09, `decisions.md` "Revision 5"): no row is new and no row changes; chain `guardrails` gains no step and stays landed. `standards.md` gains no rule: its precedence rows 24 and 25 have `review` enforcement and no row. GR-48 keeps its mechanism and passes on the private copy of `average_ranks` in `crates/text/src/sestm.rs` (architecture D-204): `pt-text` has no workspace dependency. R-918 to R-925 are functional and are proven at T0 by the tests of T17 and H41. The unit test inside `crates/text/src/sestm.rs` (R-797, architecture D-207) runs at T0 and T1 with the tests of `pt-text`; the scans of GR-14 and GR-15 read `tests/` directories only, and that test neither sleeps nor draws a random case. GR-45 is unchanged: `crates/strategy/src/sma.rs` and `crates/text/src/sestm.rs` are outside `examine_globs`, so the equivalent mutant of architecture 8.4 (D-212) is reported by the scheduled full run and gates nothing. No tier, no workflow file and no `CHECK` value changes. Code state: `main` at `e8e3ee8`.
+
 ## 1. Tiers
 
 | Tier | Trigger | Command | Budget |
