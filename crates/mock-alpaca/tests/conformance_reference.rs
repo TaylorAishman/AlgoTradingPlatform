@@ -63,6 +63,7 @@ fn query_param<'a>(request: &'a str, name: &str) -> &'a str {
 fn get_json(mock: &MockAlpaca, path: &str) -> Value {
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .http_status_as_error(false)
+        .proxy(None)
         .build()
         .into();
     let mut resp = agent

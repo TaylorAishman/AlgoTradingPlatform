@@ -6,6 +6,7 @@ use pt_mock_alpaca::server::MockAlpaca;
 fn agent() -> ureq::Agent {
     ureq::Agent::config_builder()
         .http_status_as_error(false)
+        .proxy(None)
         .build()
         .into()
 }

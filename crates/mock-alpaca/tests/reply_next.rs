@@ -6,6 +6,7 @@ use pt_mock_alpaca::server::MockAlpaca;
 fn get(mock: &MockAlpaca, path: &str) -> (u16, String) {
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .http_status_as_error(false)
+        .proxy(None)
         .build()
         .into();
     let mut resp = agent
@@ -170,6 +171,7 @@ fn reply_next_answers_a_post_and_stores_no_order() {
 
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .http_status_as_error(false)
+        .proxy(None)
         .build()
         .into();
     let order = serde_json::json!({

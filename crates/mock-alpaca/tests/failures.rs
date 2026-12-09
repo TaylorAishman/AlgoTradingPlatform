@@ -5,6 +5,7 @@ use pt_mock_alpaca::server::MockAlpaca;
 fn status_of(mock: &MockAlpaca, path: &str) -> u16 {
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .http_status_as_error(false)
+        .proxy(None)
         .build()
         .into();
     agent

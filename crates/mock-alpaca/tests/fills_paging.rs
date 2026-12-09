@@ -7,6 +7,7 @@ const EPOCH: &str = "2000-01-01T00:00:00Z";
 fn agent() -> ureq::Agent {
     ureq::Agent::config_builder()
         .http_status_as_error(false)
+        .proxy(None)
         .build()
         .into()
 }
