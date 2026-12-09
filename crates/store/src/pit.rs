@@ -145,7 +145,7 @@ fn insert_record(
     insert: &mut Statement,
     r: &NewRecord,
 ) -> Result<usize, StoreError> {
-    let first: Option<String> = first_fetch.query_row(params![r.source], |row| row.get(0))?;
+    let first: Option<String> = first_fetch.query_row(params![r.source, 200], |row| row.get(0))?;
     let first = first.as_deref().map(text_instant).transpose()?;
     let available_at = r
         .published_at
@@ -195,7 +195,8 @@ fn record_row(row: &Row) -> Result<RecordRow, StoreError> {
 impl Store {
     /// Stores a batch of records in one transaction, all or none. `available_at` is the
     /// later of `published_at` and `received_at`; `backfilled` is set when `published_at`
-    /// is before the first fetch of the source. A record equal to a stored one in source,
+    /// is strictly before the earliest `started_at` of the source's status-200 fetches, and
+    /// is 0 when the source has no such fetch. A record equal to a stored one in source,
     /// kind, `external_id` and `content_sha256` is not stored and is counted in `duplicates`.
     /// A batch with an empty `external_id` is refused whole with `StoreError::Invalid`.
     pub fn put_records(&self, rows: &[NewRecord]) -> Result<PutStats, StoreError> {
@@ -206,8 +207,8 @@ impl Store {
         }
         let tx = self.conn.unchecked_transaction()?;
         let inserted = {
-            let mut first_fetch =
-                tx.prepare("SELECT MIN(started_at) FROM fetches WHERE source = ?1")?;
+            let mut first_fetch = tx
+                .prepare("SELECT MIN(started_at) FROM fetches WHERE source = ?1 AND status = ?2")?;
             let mut insert = tx.prepare(
                 "INSERT INTO records
                  (source, kind, external_id, entity, published_at, received_at, available_at,
