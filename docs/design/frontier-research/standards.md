@@ -6,6 +6,8 @@ Revision 2 (2026-12-06, `decisions.md` "Revision 2"): ST-44 names `pt_core::loop
 
 Revision 3 (2026-12-07, `decisions.md` "Revision 3"): section 4 gains row 20 and section 5.2 gains the ST-13 row of `ModelClient::new` (Q-R5). Section 5.1 names the inputs and the build profile of the two measurements that exist (Q-R4). No rule and no enforcement changes.
 
+Revision 4 (2026-12-08, `decisions.md` "Revision 4"): ST-47 is new, with `archtest` enforcement (Q-R8); section 2 gains its sources; section 4 gains rows 21 to 23; section 5.2 gains the ST-13 rows of `Store::last_fetch_ok` and `Store::features_known`. Code read for the revision: `main` at `f7f499a`, `chain/frontier-research/skeleton-store-pit` at `56bf3da`, `config-hash` at `88902cd`, `config-agent` at `0a9e14f`, `skeleton-store-agent` at `bd74d9b`; `ureq` 3.5.2 and `ureq-proto` 0.7.1 of `Cargo.lock`. No other rule and no other enforcement changes.
+
 ## 1. Languages and domain
 
 | Item | Value |
@@ -28,6 +30,7 @@ Revision 3 (2026-12-07, `decisions.md` "Revision 3"): section 4 gains row 20 and
 | "Numerical and scientific": stated tolerances; reproducible seeds | registry, domain table | ST-27, ST-28 carried over; model seeds are config values |
 | "Security-sensitive services": OWASP ASVS 5.0 V1 (encoding and sanitisation), V2 (validation and business logic); CWE-20, CWE-74, CWE-918 | registry, domain table; research, owasp.org and cwe.mitre.org | ST-35, ST-37, ST-38, ST-39, ST-40 |
 | OWASP Top 10 for LLM Applications 2025: LLM01 prompt injection, LLM05 improper output handling, LLM06 excessive agency | research, genai.owasp.org | ST-38, ST-39, ST-40 |
+| OWASP Top 10 2021 A10 (server-side request forgery: "disable HTTP redirections"); CWE-918; CWE-522 (insufficiently protected credentials) | research, owasp.org and cwe.mitre.org; `decisions.md` Q-R8 | ST-47 |
 | Rust API Guidelines; Rust Style Guide; Clippy subsets of ST-10 and ST-12 | registry, row Rust | Carried by ST-10, ST-12, ST-19, ST-20, ST-22 |
 | "SQL: migrations forward-only" | registry, row SQL | ST-07 carried over; migrations 0007 and later are additive |
 | `CLAUDE.md` conventions | repository | Toolchain pin, `rustfmt`, Clippy, no `unsafe`, decimals, one error enum per crate, no secrets file read |
@@ -57,6 +60,7 @@ Point-in-time tables (ST-33): every table created by migration `0007` or later.
 | ST-44 | The model endpoint is refused unless `pt_core::loopback::is_loopback` accepts it; that function is the one definition of the rule, and `pt_alpaca::endpoints::is_loopback` is a re-export of it. | CWE-918; `decisions.md` Q5, Q-R2 | archtest: `crates/model/src/client.rs` contains `is_loopback(`, and no other file under `crates/model/src` contains `Agent::config_builder` |
 | ST-45 | No file with extension `.py`, `.ipynb`, `.onnx`, `.gguf` or `.safetensors` is tracked. | S2-R02; `decisions.md` Q5 (no weights committed) | archtest: `git ls-files` lists no path ending in one of the five extensions |
 | ST-46 | A test fixture of a source response is synthetic and carries the key `"synthetic": true` or the first line `# synthetic`. | `decisions.md` Q3 (no licensed text) | archtest: every file under `crates/*/tests/fixtures/sources/` contains `synthetic` in its first 200 bytes |
+| ST-47 | Every HTTP agent connects directly and follows no redirect: it ignores the proxy environment variables, and a 3xx reply is returned to the caller. | `decisions.md` Q-R8; OWASP Top 10 2021 A10; CWE-918, CWE-522 | archtest: every `Agent::config_builder()` under `crates/*/src` is followed, before `.build()`, by `.proxy(None)` and by `.max_redirects(0)`; the builders that lack a call are asserted as an exact list of (file, call) pairs, three pairs when the test is written and none once the two landed builders are changed (architecture D-196) |
 
 ## 4. Precedence
 
@@ -74,6 +78,9 @@ Order: digest and `decisions.md`, then domain standard, then language standard, 
 | 18 | S1-R57 "async only for I/O" against `decisions.md` Q2 "no async runtime" | `decisions.md`: blocking `ureq` with a total timeout (ST-29) |
 | 19 | ST-14 (iterator chains) against the changepoint recursion and the equal-risk iteration | Section 5.1 exceptions |
 | 20 | ST-13 against `pt_model::client::ModelClient::new(endpoint: &str, path: &str, timeout: Duration)`, built and reviewed in chain `skeleton-model` with two adjacent `&str` parameters | `decisions.md` Q-R5: the signature stays; section 5.2 lists the exception |
+| 21 | ST-13 against `pt_store::db::Store::last_fetch_ok(source: &str, request_key: &str)`, built in chain `skeleton-store-pit` (D51), and the unbuilt `Store::features_known(entity: &str, name: &str, ..)` of architecture 6.3, each with two adjacent `&str` parameters | `decisions.md` "Revision 4": both signatures stay; section 5.2 lists the exceptions |
+| 22 | ST-47 (direct only) against a host that reaches the internet only through a proxy named in `HTTP_PROXY`, `HTTPS_PROXY` or `ALL_PROXY` | `decisions.md` Q-R8: direct only, everywhere; such a host cannot run `trader`. A proxy would receive the Alpaca key headers, a source key or the alert text |
+| 23 | Default style "Rule of Three" (25 test agent builders of `crates/mock-alpaca/tests` would justify one helper) against `decisions.md` "Revision 4" (no shared helper in `src`) | `decisions.md`: each test file keeps its own builder and gains `.proxy(None)`; a helper under `src` would put test code in the double's public interface |
 
 ## 5. Exceptions
 
@@ -97,5 +104,7 @@ Added to the carried-over list.
 | ST-13 | `pt_mock_model::MockModel::reply_next(status: u16, body: &str)` and `script(bodies: &[&str])` | `crates/mock-model/src/server.rs` | Test helper, same shape as `MockAlpaca::reply_next` |
 | ST-13 | `HistoryView::feature(&self, symbol: &Symbol, name: &FeatureName, before: DateTime<Utc>)` | `crates/core/src/view.rs` | Three parameters of three distinct types; listed because the instant is a bare `DateTime<Utc>`, as in `StoreView::load` |
 | ST-13 | `pt_model::client::ModelClient::new(endpoint: &str, path: &str, timeout: Duration)` | `crates/model/src/client.rs` | `decisions.md` Q-R5: the signature stays as built and reviewed (architecture 6.7, R-836). Swapped arguments are refused: `new` returns `EndpointNotAllowed` for a `path` that is not empty and does not start with `/`, and for a joined URL that `is_loopback` refuses |
+| ST-13 | `pt_store::db::Store::last_fetch_ok(&self, source: &str, request_key: &str)` | `crates/store/src/pit.rs` | `decisions.md` "Revision 4": the signature stays as built by D51 (architecture 6.3, R-714). The two texts are the two key columns of `fetches`, in column order, as in `NewPayload` and `FetchLog` |
+| ST-13 | `pt_store::db::Store::features_known(&self, entity: &str, name: &str, known_by: Option<DateTime<Utc>>)` | `crates/store/src/pit.rs` | `decisions.md` "Revision 4": the signature of architecture 6.3 stays (unbuilt, step D57). The two texts are the first two key columns of `features`, in column order |
 | ST-35 | `crates/alpaca/src/endpoints.rs` | `crates/alpaca/src/endpoints.rs` | Outside the scanned crates; ST-23 already governs it |
 | ST-35 | `pt_core::loopback::is_loopback` | `crates/core/src/loopback.rs` | Outside the scanned crates; holds the two scheme prefixes with the two loopback host names it compares against, no remote host |
