@@ -5,6 +5,14 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::error::TextError;
 use crate::tf::TermCounts;
 
+/// Fewest articles a fit accepts, before and after dropping the articles
+/// that hold no selected word (R-799; D-151).
+const MIN_ARTICLES: usize = 10;
+
+/// Fewest kept articles for which `W W'` can have rank 2; below it the
+/// system is singular whatever the labels.
+const MIN_RANK_TWO_ARTICLES: usize = 2;
+
 /// Relative tolerance of the singularity test of `W W'`: the system is
 /// singular when `|det| <= SINGULAR_TOLERANCE * a * c` for the diagonal
 /// entries `a`, `c` (R-799).
@@ -34,8 +42,18 @@ pub struct SestmModel {
 /// (R-796, R-797, R-799; S167-F05, S167-F06, S167-D09, S167-C012, S167-F10,
 /// S167-F23, S167-F24, S167-X23).
 ///
-/// Errors: a singular `W W'` over the kept articles gives `Singular`.
+/// Errors: a non-finite `y` gives `NonFinite`; fewer than 10 articles gives
+/// `TooFewArticles`; 0 or 1 kept articles (articles holding a selected word)
+/// give `TooFewArticles`; a singular `W W'` over the kept articles gives
+/// `Singular`; otherwise fewer than 10 kept articles gives `TooFewArticles`.
 pub fn sestm_fit(articles: &[(TermCounts, f64)], p: &SestmParams) -> Result<SestmModel, TextError> {
+    if articles.iter().any(|(_, y)| !y.is_finite()) {
+        return Err(TextError::NonFinite);
+    }
+    if articles.len() < MIN_ARTICLES {
+        return Err(TextError::TooFewArticles);
+    }
+
     let words = select_words(articles, p);
     let probs = rank_probabilities(articles);
     let rows = topic_rows(articles, &probs, &words)?;
@@ -79,6 +97,11 @@ fn topic_rows(
         .zip(probs)
         .filter_map(|((doc, _), prob)| normalised_counts(doc, words).map(|d| (d, *prob)))
         .collect();
+    // W W' of 0 or 1 article is singular whatever the labels, so too few
+    // articles is the cause there (R-799).
+    if kept.len() < MIN_RANK_TWO_ARTICLES {
+        return Err(TextError::TooFewArticles);
+    }
 
     // W W' = [[a, b], [b, c]] with W = [p; 1 - p].
     let a: f64 = kept.iter().map(|(_, q)| q * q).sum();
@@ -87,6 +110,9 @@ fn topic_rows(
     let det = a * c - b * b;
     if det.abs() <= SINGULAR_TOLERANCE * a * c {
         return Err(TextError::Singular);
+    }
+    if kept.len() < MIN_ARTICLES {
+        return Err(TextError::TooFewArticles);
     }
 
     let rows: Vec<(f64, f64)> = (0..words.len())
