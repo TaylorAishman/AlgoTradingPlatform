@@ -202,3 +202,98 @@ fn calendar_starting_inside_the_formation_window_makes_every_etf_insufficient_hi
     }
     assert_eq!(set.ineligible.len(), 3);
 }
+
+#[test]
+fn bars_after_asof_change_no_signal() {
+    // R-814
+    let end = d(2024, 3, 28);
+    let later = d(2024, 4, 30);
+    let s = PairsGgr::new(&ctx(later));
+    let base = view(false, false, end);
+    let mut extended = view(false, false, end);
+    for (k, day) in sessions(later).into_iter().enumerate() {
+        if day > end {
+            extended.push_adj_close(&sym("A"), day, 40.0 + k as f64);
+            extended.push_adj_close(&sym("B"), day, 400.0 - k as f64);
+            extended.push_adj_close(&sym("C"), day, 7.0);
+        }
+    }
+    let without = s.signals(&universe(false), end, &base).expect("signals");
+    let with = s
+        .signals(&universe(false), end, &extended)
+        .expect("signals");
+    assert_eq!(without.asof, with.asof);
+    assert_eq!(
+        without.signals.keys().collect::<Vec<_>>(),
+        with.signals.keys().collect::<Vec<_>>()
+    );
+    for (symbol, value) in &without.signals {
+        assert_close(with.signals.get(symbol), *value, symbol.as_str());
+    }
+    assert_eq!(without.ineligible, with.ineligible);
+    assert_close(with.signals.get(&sym("A")), -1.0, "A");
+    assert_close(with.signals.get(&sym("B")), 1.0, "B");
+}
+
+#[test]
+fn bars_after_asof_that_would_close_the_pair_change_no_signal() {
+    // R-814: after 2024-03-28 A falls back to B's level (spread 0, below
+    // mu), which would close the A-B pair if those closes were read.
+    let end = d(2024, 3, 28);
+    let later = d(2024, 4, 30);
+    let s = PairsGgr::new(&ctx(later));
+    let base = view(false, false, end);
+    let mut extended = view(false, false, end);
+    for (k, day) in sessions(later).into_iter().enumerate() {
+        if day > end {
+            extended.push_adj_close(&sym("A"), day, 100.0);
+            extended.push_adj_close(&sym("B"), day, 100.0);
+            extended.push_adj_close(&sym("C"), day, 100.0 + 0.2 * k as f64);
+        }
+    }
+    let without = s.signals(&universe(false), end, &base).expect("signals");
+    let with = s
+        .signals(&universe(false), end, &extended)
+        .expect("signals");
+    assert_eq!(without.asof, with.asof);
+    assert_eq!(
+        without.signals.keys().collect::<Vec<_>>(),
+        with.signals.keys().collect::<Vec<_>>()
+    );
+    for (symbol, value) in &without.signals {
+        assert_close(with.signals.get(symbol), *value, symbol.as_str());
+    }
+    assert_eq!(without.ineligible, with.ineligible);
+    assert_close(with.signals.get(&sym("A")), -1.0, "A");
+    assert_close(with.signals.get(&sym("B")), 1.0, "B");
+    assert_close(with.signals.get(&sym("C")), 0.0, "C");
+}
+
+#[test]
+fn first_session_of_july_starts_a_period() {
+    // R-814 boundary: 2024-06-28 is the last session of the first half-year,
+    // where A is still 5% above B; 2024-07-01 is d0 of the second, whose
+    // spread is 0, so every pair is flat through 2024-07-31.
+    let end = d(2024, 7, 31);
+    let s = PairsGgr::new(&ctx(end));
+    let v = view(false, false, end);
+    let june = s
+        .signals(&universe(false), d(2024, 6, 28), &v)
+        .expect("signals");
+    assert_close(june.signals.get(&sym("A")), -1.0, "A");
+    assert_close(june.signals.get(&sym("B")), 1.0, "B");
+    assert_close(june.signals.get(&sym("C")), 0.0, "C");
+    assert!(june.ineligible.is_empty());
+    let july = s
+        .signals(&universe(false), d(2024, 7, 1), &v)
+        .expect("signals");
+    assert_close(july.signals.get(&sym("A")), 0.0, "A");
+    assert_close(july.signals.get(&sym("B")), 0.0, "B");
+    assert_close(july.signals.get(&sym("C")), 0.0, "C");
+    assert!(july.ineligible.is_empty());
+    let late = s.signals(&universe(false), end, &v).expect("signals");
+    assert_close(late.signals.get(&sym("A")), 0.0, "A");
+    assert_close(late.signals.get(&sym("B")), 0.0, "B");
+    assert_close(late.signals.get(&sym("C")), 0.0, "C");
+    assert!(late.ineligible.is_empty());
+}
