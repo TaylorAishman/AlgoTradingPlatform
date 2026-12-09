@@ -57,24 +57,60 @@ pub fn load_api_keys(env: &BTreeMap<String, String>) -> Result<ApiKeys, ConfigEr
     }
 }
 
+/// The secrets file: the Alpaca keys and the optional `[sources]` table (D-164).
+/// Any other top-level key is refused. The Alpaca keys are optional here so that
+/// source keys load when the Alpaca keys come from the environment;
+/// `load_from_file` still requires both.
 #[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 struct SecretsFile {
-    key_id: String,
-    secret_key: String,
+    key_id: Option<String>,
+    secret_key: Option<String>,
+    #[serde(default)]
+    sources: BTreeMap<String, String>,
+}
+
+/// Load the source keys of table `[sources]` of the file named by `PT_SECRETS_FILE`.
+///
+/// No `PT_SECRETS_FILE` and no `[sources]` table each give an empty map. Error
+/// texts never quote the file content.
+pub fn load_source_secrets(
+    env: &BTreeMap<String, String>,
+) -> Result<BTreeMap<String, Secret>, ConfigError> {
+    let Some(path) = env.get("PT_SECRETS_FILE").filter(|v| !v.is_empty()) else {
+        return Ok(BTreeMap::new());
+    };
+    let text = read_secrets_text(path)?;
+    let file: SecretsFile = toml::from_str(&text).map_err(|_| secrets_parse_error())?;
+    Ok(file
+        .sources
+        .into_iter()
+        .map(|(name, key)| (name, Secret::new(key)))
+        .collect())
+}
+
+fn read_secrets_text(path: &str) -> Result<String, ConfigError> {
+    check_mode(path)?;
+    std::fs::read_to_string(path).map_err(|e| ConfigError::Io(e.to_string()))
+}
+
+/// Parse errors may quote file content, so report only the location-free kind.
+fn secrets_parse_error() -> ConfigError {
+    ConfigError::Parse("secrets file is not valid".to_string())
 }
 
 fn load_from_file(path: &str) -> Result<ApiKeys, ConfigError> {
-    check_mode(path)?;
-    let text = std::fs::read_to_string(path).map_err(|e| ConfigError::Io(e.to_string()))?;
-    // Parse errors may quote file content, so report only the location-free kind.
-    let file: SecretsFile = toml::from_str(&text)
-        .map_err(|_| ConfigError::Parse("secrets file is not valid".to_string()))?;
-    if file.key_id.is_empty() || file.secret_key.is_empty() {
+    let text = read_secrets_text(path)?;
+    let file: SecretsFile = toml::from_str(&text).map_err(|_| secrets_parse_error())?;
+    let (Some(key_id), Some(secret_key)) = (file.key_id, file.secret_key) else {
+        return Err(secrets_parse_error());
+    };
+    if key_id.is_empty() || secret_key.is_empty() {
         return Err(ConfigError::MissingCredentials);
     }
     Ok(ApiKeys {
-        key_id: Secret::new(file.key_id),
-        secret_key: Secret::new(file.secret_key),
+        key_id: Secret::new(key_id),
+        secret_key: Secret::new(secret_key),
     })
 }
 
