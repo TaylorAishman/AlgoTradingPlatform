@@ -115,9 +115,9 @@ impl Default for ToolsCfg {
     }
 }
 
-/// Check the rules of `[model]`, then of `[agent]`: their ranges always,
-/// their required keys and the tool list only when `agent.enabled`
-/// (R-704, R-705, R-892).
+/// Check the rules of `[model]`, then of `[agent]`, then of `[tools]`: their
+/// ranges always, their required keys and the tool list only when
+/// `agent.enabled` (R-704, R-705, R-706, R-892).
 pub(crate) fn validate(cfg: &Config) -> Result<(), ConfigError> {
     let model = &cfg.model;
     let invalid = |key: &str, rule: &str| Err(ConfigError::Invalid(format!("model.{key} {rule}")));
@@ -197,6 +197,49 @@ pub(crate) fn validate(cfg: &Config) -> Result<(), ConfigError> {
         if !lengths_ok {
             return agent_invalid("tools", "must hold IDs of 1 to 40 characters");
         }
+    }
+    let tools = &cfg.tools;
+    let tools_invalid =
+        |key: &str, rule: &str| Err(ConfigError::Invalid(format!("tools.{key} {rule}")));
+    if tools.trend_ema_alpha <= Decimal::ZERO || tools.trend_ema_alpha >= Decimal::ONE {
+        return tools_invalid("trend_ema_alpha", "must be in (0, 1)");
+    }
+    if !(12..=120).contains(&tools.trend_ema_months) {
+        return tools_invalid("trend_ema_months", "must be 12 to 120");
+    }
+    if !(1..=100).contains(&tools.pairs_count) {
+        return tools_invalid("pairs_count", "must be 1 to 100");
+    }
+    if tools.pairs_entry_sigmas <= Decimal::ZERO {
+        return tools_invalid("pairs_entry_sigmas", "must be greater than 0");
+    }
+    if !(1..=500).contains(&tools.sestm_words_per_side) {
+        return tools_invalid("sestm_words_per_side", "must be 1 to 500");
+    }
+    let quantile = tools.sestm_kappa_quantile;
+    if quantile < Decimal::ZERO || quantile >= Decimal::ONE {
+        return tools_invalid("sestm_kappa_quantile", "must be in [0, 1)");
+    }
+    if tools.sestm_lambda <= Decimal::ZERO {
+        return tools_invalid("sestm_lambda", "must be greater than 0");
+    }
+    if tools.sestm_min_articles < 10 {
+        return tools_invalid("sestm_min_articles", "must be at least 10");
+    }
+    if tools.sestm_long_short < 1 {
+        return tools_invalid("sestm_long_short", "must be at least 1");
+    }
+    if tools.bocpd_lambda < Decimal::ONE {
+        return tools_invalid("bocpd_lambda", "must be at least 1");
+    }
+    if tools.bocpd_a <= Decimal::ZERO {
+        return tools_invalid("bocpd_a", "must be greater than 0");
+    }
+    if tools.bocpd_b <= Decimal::ZERO {
+        return tools_invalid("bocpd_b", "must be greater than 0");
+    }
+    if tools.doc_max_chars < 1000 {
+        return tools_invalid("doc_max_chars", "must be at least 1000");
     }
     Ok(())
 }
