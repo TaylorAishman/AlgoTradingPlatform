@@ -298,3 +298,36 @@ skeleton-store-pit D51, D65-D68
 config-agent C27, C31
 - `[tools]` ranges are checked in every config, `agent.enabled` or not (as D-192 for `[model]` and `[agent]`). R-706 gains the row.
 - R-890 / C31 is test-only with no red phase: C25-C27 and C33 already run the validators in the R-890 order.
+
+## Revision 5: close the requirement gaps (2026-12-09)
+
+Source: the 17 lines of `.devteam/state/gaps/frontier-research.md` logged after revision 4. The questions-mode architect found no blocking decision; every line pins behaviour as built or follows an existing rule or tested boundary.
+
+### Assumptions (ratified as built unless stated)
+
+Revision mechanics
+- Reviewed chains (`text-sestm`) and committed steps (`strategy-trend-a` H22, H23) are not edited. New IDs continue at R-918, D-204, T17, H41.
+- Every ratified choice goes into architecture 6.5 / 6.8 and the acceptance column of the named requirement; a choice no built test asserts gets a test-only step with no red phase, in a new chain After the built one.
+- A step whose requirement an earlier step of the same chain already satisfies is test-only with no red phase (T10; precedent W15, C31).
+
+text-sestm T08, T09, T10
+- `sestm_fit` keeps a private copy of `average_ranks` in `sestm.rs`: architecture section 5 and `crates/archtest/tests/boundaries.rs` forbid `pt-text` depending on a workspace crate. Arch 6.8 reads "by the rule of 6.5 `average_ranks`, private copy". (Owner may overturn.)
+- `kappa`: linear interpolation between order statistics at position `q * (m - 1)` over the sorted `k_j` of the m words that occur in at least one article; 0 for no words; candidates `k_j >= kappa`.
+- "Article includes word j" is count > 0; `y > 0` is positive (a label of 0 is not).
+- `model.words` is in ascending byte order whatever the side; `o_plus[j]`, `o_minus[j]` belong to `words[j]`; a side with fewer candidates than `words_per_side` takes all of them.
+- `s_i` is the summed count of the selected words in article i (S167-F24).
+- R-797 pre-clip `O` is not a public interface; its acceptance is the in-module unit test of `sestm.rs` (`cargo test -p pt-text --lib`).
+- Singular: `|det(W W')| <= 1e-12 * a * c`, with `a`, `c` the diagonal entries of `W W'` over the kept articles.
+- R-799 order: (1) non-finite `y`: `NonFinite`; (2) fewer than 10 input articles: `TooFewArticles`; (3) 0 or 1 kept article: `TooFewArticles`; (4) singular `W W'`: `Singular`; (5) fewer than 10 kept articles: `TooFewArticles`. The locked equal-labels test (5 kept) gives `Singular`.
+- R-798 values are compared within `1e-5`; `1e-6` is the bracket width of the golden-section search; the score is the midpoint of the final bracket. Architecture section 10 is corrected.
+- `sestm_score`: `s` counts every model word in the document, including a word with `O+_j = O-_j = 0` (skipped in the likelihood only); `None` only when no model word occurs; such a document scores 0.5 within `5e-7`. Only a hand-built model holds such a word.
+- One test-only step T17 pins: exactly one kept article, the interpolated `kappa`, tied labels sharing a mean rank, `y = 0` not positive, the zero-column word score.
+
+strategy-trend-a H22, H23 and the unbuilt H24, H25
+- As built: `combo.rs` has `pub const ID: &str = "tsmom-combo-v1"`, `LOOKBACK_MONTHS: [u32; 3] = [1, 3, 12]`, `TsmomCombo::new(ctx: &ToolContext)`; `sma.rs` has `ID = "sma10-v1"`, `MONTHS: u32 = 10`. Arch 6.5: every new strategy module has `pub const ID: &str`.
+- `TsmomCombo` ignores `ToolContext.tsmom_lookbacks` (D-142 fixes 1, 3, 12).
+- D-142 amended: `tsmom-combo-v1` is the landed `Tsmom` with lookbacks 1, 3, 12 over the symbols that pass a close guard. A symbol is `non_finite` when a close of the symbol or of the risk-free symbol on `asof` or a month-end anchor 1, 3 or 12 months back is not finite or is `<= 0`; a missing close is left to `Tsmom`; a bad risk-free close makes every symbol `non_finite` with no error. The R-806..R-809 edge-case row wins over the old Arch 6.8 row, which is rewritten.
+- `non_finite` per tool: combo as above, checked before `insufficient_history`; `sma10-v1`: any of the ten closes not finite, after `insufficient_history`, a zero or negative close used as a number; `trend-ema-v1` (H24): `insufficient_history`, then `non_finite` for any of the K + 1 closes not finite, then `zero_vol`; `xsmom-v1` (H25): `insufficient_history`, then `non_finite` when `c(e_1)` or `c(e_12)` is not finite or `<= 0`.
+- One test-only step H41 pins the unasserted cases (combo: negative close, bad close with a missing close; sma10: zero close gives a signal, missing close with a NaN close).
+- In sma10, dropping P_0 from the mean and dividing the nine priors by 9 gives the same signal for every input (P_0 > (P_0 + S)/10 iff P_0 > S/9); that mutant is equivalent and no test can catch it.
+- Landed `tsmom-v1` is not changed (decisions Q8 rule 2): a NaN close gives sign 0 and a zero or infinite close gives +1 or -1. Its closes come from `StoreView` (`Price`, strictly positive, checked on read), so the input cannot occur outside tests. Arch 6.8 records "closes finite and positive, guaranteed by `StoreView`" as a precondition of `tsmom-v1`. (Owner may overturn.)
