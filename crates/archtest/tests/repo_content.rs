@@ -243,3 +243,40 @@ fn self_test_reports_a_missing_mutation_entry() {
     assert!(!missing.contains(&"crates/agent/src/blend.rs"));
     assert_eq!(missing_mutated("").len(), 5);
 }
+
+fn ignored_lines_without_release(workflow: &str) -> (usize, Vec<String>) {
+    let lines: Vec<&str> = workflow
+        .lines()
+        .filter(|l| l.contains("-- --ignored"))
+        .collect();
+    let bad = lines
+        .iter()
+        .filter(|l| !l.contains("--release"))
+        .map(|l| l.trim().to_string())
+        .collect();
+    (lines.len(), bad)
+}
+
+// R-904
+#[test]
+fn timing_job_runs_ignored_tests_in_release() {
+    let text = fs::read_to_string(root().join(".github").join("workflows").join("t3.yml"))
+        .expect(".github/workflows/t3.yml readable");
+    let (count, bad) = ignored_lines_without_release(&text);
+    assert!(count >= 1, "no line runs `-- --ignored`");
+    assert!(
+        bad.is_empty(),
+        "ignored tests not run with --release: {bad:?}"
+    );
+}
+
+// R-904 self-test
+#[test]
+fn self_test_rejects_ignored_run_without_release() {
+    let sample = "run: cargo test --workspace --locked -- --ignored\n";
+    let (count, bad) = ignored_lines_without_release(sample);
+    assert_eq!((count, bad.len()), (1, 1));
+    let ok = "run: cargo test --workspace --locked --release -- --ignored\n";
+    assert_eq!(ignored_lines_without_release(ok), (1, vec![]));
+    assert_eq!(ignored_lines_without_release("").0, 0);
+}

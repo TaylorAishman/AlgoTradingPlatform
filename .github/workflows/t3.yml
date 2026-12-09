@@ -35,7 +35,7 @@ jobs:
           restore-keys: cargo-t3-${{ runner.os }}-
 
       - name: Run ignored tests
-        run: cargo test --workspace --locked -- --ignored
+        run: cargo test --workspace --locked --release -- --ignored
 
   # GR-25: full mutation run over the whole workspace. --no-config ignores the
   # examine_globs of the T2 gate in .cargo/mutants.toml.
