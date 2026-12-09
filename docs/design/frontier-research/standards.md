@@ -8,6 +8,8 @@ Revision 3 (2026-12-07, `decisions.md` "Revision 3"): section 4 gains row 20 and
 
 Revision 4 (2026-12-08, `decisions.md` "Revision 4"): ST-47 is new, with `archtest` enforcement (Q-R8); section 2 gains its sources; section 4 gains rows 21 to 23; section 5.2 gains the ST-13 rows of `Store::last_fetch_ok` and `Store::features_known`. Code read for the revision: `main` at `f7f499a`, `chain/frontier-research/skeleton-store-pit` at `56bf3da`, `config-hash` at `88902cd`, `config-agent` at `0a9e14f`, `skeleton-store-agent` at `bd74d9b`; `ureq` 3.5.2 and `ureq-proto` 0.7.1 of `Cargo.lock`. No other rule and no other enforcement changes.
 
+Revision 5 (2026-12-09, `decisions.md` "Revision 5"): section 4 gains rows 24 and 25; section 5.1 gains the row of `sestm_score`. Code read for the revision: `main` at `e8e3ee8`, `chain/frontier-research/text-sestm` at `028aad9` (T08, T09, T10), `chain/frontier-research/strategy-trend-a` at `0cfbaa2` (H22, H23). No rule and no enforcement changes.
+
 ## 1. Languages and domain
 
 | Item | Value |
@@ -81,6 +83,8 @@ Order: digest and `decisions.md`, then domain standard, then language standard, 
 | 21 | ST-13 against `pt_store::db::Store::last_fetch_ok(source: &str, request_key: &str)`, built in chain `skeleton-store-pit` (D51), and the unbuilt `Store::features_known(entity: &str, name: &str, ..)` of architecture 6.3, each with two adjacent `&str` parameters | `decisions.md` "Revision 4": both signatures stay; section 5.2 lists the exceptions |
 | 22 | ST-47 (direct only) against a host that reaches the internet only through a proxy named in `HTTP_PROXY`, `HTTPS_PROXY` or `ALL_PROXY` | `decisions.md` Q-R8: direct only, everywhere; such a host cannot run `trader`. A proxy would receive the Alpaca key headers, a source key or the alert text |
 | 23 | Default style "Rule of Three" (25 test agent builders of `crates/mock-alpaca/tests` would justify one helper) against `decisions.md` "Revision 4" (no shared helper in `src`) | `decisions.md`: each test file keeps its own builder and gains `.proxy(None)`; a helper under `src` would put test code in the double's public interface |
+| 24 | Default style "Rule of Three" (ST-15: `average_ranks` of `crates/strategy/src/rank.rs` gains a second caller in `pt_text::sestm::sestm_fit`, which would justify one shared helper) against architecture section 5 and R-681 (`pt-text` depends on no workspace crate; GR-48) | `decisions.md` "Revision 5": the boundary wins; `crates/text/src/sestm.rs` keeps a private copy that follows the rule of architecture 6.5 `average_ranks`, as built by T08. The owner may overturn |
+| 25 | Default style "Errors as values" (a close that is not finite or not positive is reported with the reason `non_finite`, as the new tools do) against the landed `tsmom-v1`, which scores a NaN close as sign 0 and a zero or infinite close as +1 or -1 | `decisions.md` Q8 rule 2 and "Revision 5": the landed code is not changed; architecture 6.8 records "closes finite and positive" as its precondition, which `StoreView` guarantees (a stored close is a `Price`). The owner may overturn |
 
 ## 5. Exceptions
 
@@ -93,6 +97,7 @@ Added to the carried-over list. Each is behind a pure function. A measurement is
 | `bocpd`: the recursion loop with its run-length vectors and the per-run-length cache of the log-gamma terms | `crates/stats/src/changepoint.rs` | `crates/stats/tests/changepoint_speed.rs` (`#[ignore]`): 2,520 seeded returns uniform in about +-2%, `lambda = 250`, `a = 1`, `b = 0.0001`, `tail_mass = 1e-4`, in under 1 s. Measured at `9a8db18` on the development machine: 0.06 to 0.07 s in release, 0.25 to 0.30 s in debug; 0.97 to 1.32 s in debug before the cache |
 | `erc_weights` | `crates/strategy/src/erc.rs` | None: at most 500 iterations over at most 64 symbols, not optimised |
 | `term_counts` | `crates/text/src/tf.rs` | `crates/text/tests/tf_speed.rs` (`#[ignore]`): 1,000,000 tokens (1,000 distinct words, each 1,000 times) in under 2 s |
+| `sestm_score`: the bracket loop of the golden-section search | `crates/text/src/sestm.rs` | None: the bracket shrinks from 0.998 to `1e-6` in 29 steps per document, not optimised |
 | `pair_position` | `crates/strategy/src/pairs.rs` | None: one pass per pair over at most 126 sessions |
 
 ### 5.2 Rule exceptions
