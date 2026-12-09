@@ -54,7 +54,7 @@ impl Endpoints {
 }
 
 /// True when `url` is `http(s)://` followed by exactly a loopback host.
-fn is_loopback(url: &str) -> bool {
+pub fn is_loopback(url: &str) -> bool {
     let rest = match url
         .strip_prefix("http://")
         .or_else(|| url.strip_prefix("https://"))
