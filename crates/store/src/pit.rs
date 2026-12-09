@@ -1,5 +1,7 @@
 //! Point-in-time records: payloads, fetches and records.
 
+use std::collections::BTreeMap;
+
 use chrono::{DateTime, SecondsFormat, Utc};
 use rusqlite::{params, OptionalExtension};
 
@@ -25,6 +27,92 @@ pub struct FetchLog<'a> {
     pub status: u16,
     pub sha256: Option<&'a str>,
     pub error: Option<&'a str>,
+}
+
+/// The kind of a stored record; its store text is the lower-case kind name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RecordKind {
+    Observation,
+    Filing,
+    Fundamental,
+    Headline,
+    Event,
+    Document,
+}
+
+impl RecordKind {
+    const ALL: [RecordKind; 6] = [
+        RecordKind::Observation,
+        RecordKind::Filing,
+        RecordKind::Fundamental,
+        RecordKind::Headline,
+        RecordKind::Event,
+        RecordKind::Document,
+    ];
+
+    /// The text stored in `records.kind`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            RecordKind::Observation => "observation",
+            RecordKind::Filing => "filing",
+            RecordKind::Fundamental => "fundamental",
+            RecordKind::Headline => "headline",
+            RecordKind::Event => "event",
+            RecordKind::Document => "document",
+        }
+    }
+
+    /// The kind whose store text is exactly `text`; `None` for any other text.
+    pub fn parse(text: &str) -> Option<RecordKind> {
+        Self::ALL.into_iter().find(|k| k.as_str() == text)
+    }
+}
+
+/// A record to store; `available_at`, `backfilled` and `content_sha256` are derived on put.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewRecord {
+    pub source: String,
+    pub kind: RecordKind,
+    pub external_id: String,
+    pub entity: String,
+    pub published_at: Option<DateTime<Utc>>,
+    pub received_at: DateTime<Utc>,
+    pub payload_sha256: String,
+    pub fields: BTreeMap<String, String>,
+}
+
+/// A stored row of `records`, one field per column.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RecordRow {
+    pub id: i64,
+    pub source: String,
+    pub kind: RecordKind,
+    pub external_id: String,
+    pub entity: String,
+    pub published_at: Option<DateTime<Utc>>,
+    pub received_at: DateTime<Utc>,
+    pub available_at: DateTime<Utc>,
+    pub backfilled: bool,
+    pub payload_sha256: String,
+    pub content_sha256: String,
+    pub fields_json: String,
+}
+
+/// The counts of one batch put: rows stored and exact repeats ignored.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PutStats {
+    pub inserted: usize,
+    pub duplicates: usize,
+}
+
+/// A point-in-time read of records of one kind available strictly before `cut`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RecordQuery<'a> {
+    pub kind: RecordKind,
+    pub entity: Option<&'a str>,
+    pub cut: DateTime<Utc>,
+    pub available_from: Option<DateTime<Utc>>,
+    pub limit: u32,
 }
 
 /// An instant as RFC 3339 UTC with nine fractional digits, so text order is time order.
