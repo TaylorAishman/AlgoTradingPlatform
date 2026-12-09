@@ -30,6 +30,35 @@ pub struct BundleRow {
     pub body: Vec<u8>,
 }
 
+/// A proposal to store once per agent, session and seed (R-723).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewProposal<'a> {
+    pub agent_id: &'a str,
+    pub session: NaiveDate,
+    pub seed: i64,
+    pub bundle_sha256: &'a str,
+    pub status: &'a str,
+    pub reason: Option<&'a str>,
+    pub allocation_json: Option<&'a str>,
+    pub allocatable_json: &'a str,
+    pub created_at: DateTime<Utc>,
+}
+
+/// A stored proposal.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProposalRow {
+    pub id: i64,
+    pub agent_id: String,
+    pub session: NaiveDate,
+    pub seed: i64,
+    pub bundle_sha256: String,
+    pub status: String,
+    pub reason: Option<String>,
+    pub allocation_json: Option<String>,
+    pub allocatable_json: String,
+    pub created_at: DateTime<Utc>,
+}
+
 /// The one instant writer of this module (ST-03): RFC 3339 UTC with `Z`,
 /// nanoseconds kept so a read gives back the instant written.
 fn instant_to_text(t: DateTime<Utc>) -> String {
@@ -66,6 +95,47 @@ fn decode_bundle(raw: RawBundle) -> Result<BundleRow, StoreError> {
         created_at: text_to_instant(&created_at)?,
         version,
         body,
+    })
+}
+
+/// The columns of `proposals` as read, before decoding.
+type RawProposal = (
+    i64,
+    String,
+    String,
+    i64,
+    String,
+    String,
+    Option<String>,
+    Option<String>,
+    String,
+    String,
+);
+
+fn decode_proposal(raw: RawProposal) -> Result<ProposalRow, StoreError> {
+    let (
+        id,
+        agent_id,
+        session,
+        seed,
+        bundle_sha256,
+        status,
+        reason,
+        allocation_json,
+        allocatable_json,
+        created_at,
+    ) = raw;
+    Ok(ProposalRow {
+        id,
+        agent_id,
+        session: text_to_date(&session)?,
+        seed,
+        bundle_sha256,
+        status,
+        reason,
+        allocation_json,
+        allocatable_json,
+        created_at: text_to_instant(&created_at)?,
     })
 }
 
@@ -111,5 +181,55 @@ impl Store {
             ))
         })?;
         raws.map(|raw| decode_bundle(raw?)).collect()
+    }
+
+    /// Stores a proposal. Returns false, and changes nothing, when a proposal
+    /// of that agent, session and seed is stored already. A status outside
+    /// `valid`, `invalid`, `error` is refused by the table and is an error.
+    pub fn put_proposal(&self, p: &NewProposal) -> Result<bool, StoreError> {
+        let changed = self.conn.execute(
+            "INSERT INTO proposals (agent_id, session, seed, bundle_sha256, status, reason,
+                                    allocation_json, allocatable_json, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+             ON CONFLICT (agent_id, session, seed) DO NOTHING",
+            params![
+                p.agent_id,
+                date_to_text(p.session),
+                p.seed,
+                p.bundle_sha256,
+                p.status,
+                p.reason,
+                p.allocation_json,
+                p.allocatable_json,
+                instant_to_text(p.created_at),
+            ],
+        )?;
+        Ok(changed == 1)
+    }
+
+    /// The stored proposals of one agent, ordered by session then seed.
+    pub fn proposals(&self, agent_id: &str) -> Result<Vec<ProposalRow>, StoreError> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, agent_id, session, seed, bundle_sha256, status, reason,
+                    allocation_json, allocatable_json, created_at
+             FROM proposals
+             WHERE agent_id = ?1
+             ORDER BY session, seed",
+        )?;
+        let raws = stmt.query_map(params![agent_id], |r| {
+            Ok((
+                r.get(0)?,
+                r.get(1)?,
+                r.get(2)?,
+                r.get(3)?,
+                r.get(4)?,
+                r.get(5)?,
+                r.get(6)?,
+                r.get(7)?,
+                r.get(8)?,
+                r.get(9)?,
+            ))
+        })?;
+        raws.map(|raw| decode_proposal(raw?)).collect()
     }
 }
