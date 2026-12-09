@@ -10,6 +10,8 @@ Revision 3 (2026-12-07, `decisions.md` "Revision 3"): closes the 29 lines of `.d
 
 Revision 4 (2026-12-08, `decisions.md` "Revision 4"): closes the 26 lines of `.devteam/state/gaps/frontier-research.md` logged after revision 3 (steps X02, X04, C27, C29, C30, C31, D51, D52 with its replacements D65 to D68, D54). Six behaviours change (6.17): redirects and proxy variables in `pt_alpaca::http::HttpClient` and proxy variables in the webhook client of `pt-ops` (Q-R8), the fetch that starts the clock of `records.backfilled` (Q-R10), the direct-connection scan of `http_timeouts.rs`, the test agents of `pt-mock-alpaca`. Q-R9 keeps the secrets file strict as built by C29, which changes the landed `load_api_keys` (6.11). Every other statement added describes the code as built. Changed: 3, 5 (rows E, F, Q, Z), 6.2 (the secrets file; `[tools]`), 6.3 (the record types, the record rules, `put_proposal`), 6.4 (`HttpTransport`), 6.7 (token counts), 6.11, 6.17 (new), D-134, D-194 to D-203 (new), 8.1, 9, 10, 11. Code state: `main` at `f7f499a`; `chain/frontier-research/skeleton-store-pit` at `56bf3da` (D51, D65 to D68 committed), `config-hash` at `88902cd`, `config-agent` at `0a9e14f`, `skeleton-store-agent` at `bd74d9b`; `ureq` 3.5.2, `ureq-proto` 0.7.1.
 
+Revision 5 (2026-12-09, `decisions.md` "Revision 5"): closes the 17 lines of `.devteam/state/gaps/frontier-research.md` logged after revision 4 (steps T08, T09, T10, H22). No built behaviour changes (6.18): every statement added for `crates/text/src/sestm.rs`, `crates/strategy/src/combo.rs` and `crates/strategy/src/sma.rs` describes the code as built, and the landed `tsmom-v1` is unchanged. The `non_finite` rules of `trend-ema-v1` and `xsmom-v1` and the `ID` constants of the unbuilt strategy modules specify code not yet written (H24 to H36). Changed: 2.3, 5 (the boundary sentence), 6.4 (the SESTM types), 6.5 (`combo.rs`, `sma.rs`, the `ID` constants), 6.8 (rows `tsmom-v1`, `tsmom-combo-v1`, `sma10-v1`, `trend-ema-v1`, `xsmom-v1`, `sestm_fit`, `sestm_score`; the new tables "`sestm_fit`, exact", "`sestm_score`, exact", "`non_finite`, exact"), 6.18 (new), D-142, D-204 to D-213 (new), 8.1, 8.4 (new), 10, 11. Code state: `main` at `e8e3ee8`; `chain/frontier-research/text-sestm` at `028aad9` (T08, T09, T10; reviewed), `strategy-trend-a` at `0cfbaa2` (H22, H23; in review).
+
 ## 1. Scope
 
 A scheduled ingest phase stores filings, fundamentals, macro series, events and headlines with their receive time, and derives sanitised documents and point-in-time features from them. Sixteen strategy tools (two landed, fourteen new) and eight read-only query tools are offered to a local model, whose only output is one validated allocation over owner-allowlisted strategy IDs plus cash, recorded once per session and traded only through the landed decision path. A forward-only evaluation scores the recorded allocations against deterministic baselines.
@@ -74,6 +76,8 @@ Every `conflicts.md` entry whose Items column names an item of 2.1, with the `de
 | The digest holds no wire format of SEC EDGAR, FRED, an FOMC calendar or Alpaca news | D-130: no format is built in; each source is a config entry with a request template and a field mapping; `trader ingest probe` prints a response's shape; the owner writes the mappings (section 9) |
 | The digest names no inference server product and no wire format | D-131: section 6.7 defines the wire format; `trader agent doctor` tests a server against it (section 9) |
 | S167 pre-processing uses lexical databases that are not in the digest | D-136 |
+| S167 states no quantile rule for `kappa`, no tie rule for the label ranks, no order of the word list, no singularity tolerance, no refusal and no search tolerance | D-205, D-206: ratified as built (6.8 "`sestm_fit`, exact", "`sestm_score`, exact") |
+| S5, S13, S132 and S134 state no rule for a close that is not finite or not positive | D-208, D-209, D-211 (6.8 "`non_finite`, exact") |
 
 ## 3. Constraints
 
@@ -133,7 +137,7 @@ Dependencies of the new crates (normal edges):
 | `pt-mock-model` | none | `tiny_http`, `serde_json` |
 | `pt-agent` | `pt-core`, `pt-calendar`, `pt-config`, `pt-store`, `pt-text`, `pt-strategy`, `pt-stats`, `pt-model`. Not `pt-data` (D-185) | `serde_json`, `sha2`, `rust_decimal`, `chrono`, `thiserror`; dev: `pt-mock-model`, `pt-data` (from step U21, under `[dev-dependencies]` only) |
 
-Added edges of landed crates: `pt-alpaca` to `pt-core` (revision 2, E43); `pt-data` to `pt-text`, `pt-calendar`; `pt-store` to `sha2`, `serde_json`; `pt-validate` to `pt-agent`, `serde_json`; `pt-cli` to `pt-sources`, `pt-agent`, `pt-model`; `pt-calendar` to `chrono-tz`. Tested boundaries (`crates/archtest/tests/boundaries.rs`): `pt-text` depends on no workspace crate; `pt-agent` and `pt-model` cannot reach `pt-live` or `pt-gate`; `pt-strategy` keeps its landed rule; `pt-sources` cannot reach `pt-agent`, `pt-model`, `pt-strategy`.
+Added edges of landed crates: `pt-alpaca` to `pt-core` (revision 2, E43); `pt-data` to `pt-text`, `pt-calendar`; `pt-store` to `sha2`, `serde_json`; `pt-validate` to `pt-agent`, `serde_json`; `pt-cli` to `pt-sources`, `pt-agent`, `pt-model`; `pt-calendar` to `chrono-tz`. Tested boundaries (`crates/archtest/tests/boundaries.rs`): `pt-text` depends on no workspace crate, so `crates/text/src/sestm.rs` holds a private copy of `average_ranks` (revision 5, D-204); `pt-agent` and `pt-model` cannot reach `pt-live` or `pt-gate`; `pt-strategy` keeps its landed rule; `pt-sources` cannot reach `pt-agent`, `pt-model`, `pt-strategy`.
 
 Reach of `pt-gate` among the dependencies of the new crates at `94b7427` (`cargo metadata`, normal edges): `pt-alpaca` depends on `pt-gate`, and `pt-data` on `pt-alpaca`; `pt-core`, `pt-calendar`, `pt-config`, `pt-store`, `pt-strategy`, `pt-stats` do not reach `pt-gate`. `pt-sources` may reach it (no rule). `pt-model` must not (D-177). `pt-agent` must not: it has no normal edge to `pt-data` or `pt-alpaca`; the caller supplies the market view (D-185). A dev-dependency is not in the closure R-681 tests.
 
@@ -467,10 +471,11 @@ pub type TermCounts = BTreeMap<String, u32>;
 pub fn term_counts(words: &[String]) -> TermCounts;                       // tf.rs
 pub fn cosine(a: &TermCounts, b: &TermCounts) -> Option<f64>;             // tf.rs; None when either is empty
 pub fn novelty(doc: &TermCounts, prior: &[TermCounts]) -> f64;            // novelty.rs; a pair whose cosine is None is skipped
-pub struct SestmParams { pub words_per_side: usize, pub kappa_quantile: f64, pub lambda: f64 }
-pub struct SestmModel { pub words: Vec<String>, pub o_plus: Vec<f64>, pub o_minus: Vec<f64> }
-pub fn sestm_fit(articles: &[(TermCounts, f64)], p: &SestmParams) -> Result<SestmModel>;   // sestm.rs
-pub fn sestm_score(model: &SestmModel, doc: &TermCounts, lambda: f64) -> Option<f64>;      // None when no model word occurs
+#[derive(Debug, Clone, PartialEq)] pub struct SestmParams { pub words_per_side: usize, pub kappa_quantile: f64, pub lambda: f64 }   // sestm.rs, as built by T08; sestm_fit does not read `lambda`
+#[derive(Debug, Clone, PartialEq)] pub struct SestmModel { pub words: Vec<String>, pub o_plus: Vec<f64>, pub o_minus: Vec<f64> }   // `words` in ascending byte order; o_plus[j], o_minus[j] belong to words[j]
+pub fn sestm_fit(articles: &[(TermCounts, f64)], p: &SestmParams) -> Result<SestmModel>;   // sestm.rs; error type TextError; rules, refusals and their order: 6.8 "`sestm_fit`, exact"
+pub fn sestm_score(model: &SestmModel, doc: &TermCounts, lambda: f64) -> Option<f64>;      // None exactly when no model word occurs in `doc` with a count above 0; 6.8 "`sestm_score`, exact"
+// sestm.rs, private (revision 5): `average_ranks` with the rule of 6.5 (D-204); the matrix O before clipping (D-207). Neither is an interface.
 
 // crates/data
 pub struct DeriveReport { pub documents: usize, pub duplicates: usize, pub features: usize, pub skipped: usize }
@@ -500,6 +505,14 @@ pub fn quintile(rank: f64, n: usize) -> u8;                       // ceil(5 * ra
 pub fn demean_unit_gross(values: &BTreeMap<Symbol, f64>) -> BTreeMap<Symbol, f64>;
 // demean_unit_gross, as built (D-184): no guard. Callers pass finite values (6.8: "over stocks with a finite v").
 // A NaN value, or an infinite value among unequal values, makes every output NaN; the keys are kept; no input panics.
+// crates/strategy/src/combo.rs, as built by H22 (D-210)
+pub const ID: &str = "tsmom-combo-v1";     pub const LOOKBACK_MONTHS: [u32; 3] = [1, 3, 12];
+#[derive(Debug, Clone)] pub struct TsmomCombo { /* private */ }    impl TsmomCombo { pub fn new(ctx: &ToolContext) -> TsmomCombo; }   // reads ctx.calendar, ctx.risk_free; does not read ctx.tsmom_lookbacks
+// crates/strategy/src/sma.rs, as built by H23 (D-210)
+pub const ID: &str = "sma10-v1";           pub const MONTHS: u32 = 10;
+#[derive(Debug, Clone)] pub struct Sma10 { /* private */ }         impl Sma10 { pub fn new(ctx: &ToolContext) -> Sma10; }             // reads ctx.calendar only
+// pub const ID: &str, holding the ID of the table below, in each other new strategy module that serves one ID (D-210):
+// trend_ema.rs, xsmom.rs, erc.rs, pairs.rs, gpa.rs, lazy.rs, sestm_signal.rs. alphas.rs serves five IDs and has no such constant.
 // crates/strategy/src/erc.rs
 pub struct ErcWeights { pub weights: Vec<f64>, pub converged: bool }
 pub fn erc_weights(cov: &[Vec<f64>]) -> ErcWeights;                // row-major square matrix; Arch 6.8 `erc-v1`
@@ -523,7 +536,7 @@ pub fn bocpd(returns: &[f64], p: &BocpdParams) -> Result<RunLengthSummary, Stats
 | --- | --- | --- | --- |
 | `tsmom-v1` | Etf | `Tsmom`, landed | `strategy.lookback_months` |
 | `bh-volscaled-v1` | Etf | `LongOnly`, landed | none |
-| `tsmom-combo-v1` | Etf | `TsmomCombo`, `combo.rs` | lookbacks 1, 3, 12 |
+| `tsmom-combo-v1` | Etf | `TsmomCombo`, `combo.rs` | lookbacks 1, 3, 12, fixed: `ctx.tsmom_lookbacks` is not read (D-210) |
 | `sma10-v1` | Etf | `Sma10`, `sma.rs` | 10 months |
 | `trend-ema-v1` | Etf | `TrendEma`, `trend_ema.rs` | `tools.trend_ema_alpha`, `tools.trend_ema_months` |
 | `xsmom-v1` | Etf | `XsMom`, `xsmom.rs` | months 2 to 12 |
@@ -534,7 +547,7 @@ pub fn bocpd(returns: &[f64], p: &BocpdParams) -> Result<RunLengthSummary, Stats
 | `lazy-prices-v1` | Stock | `LazyPrices`, `lazy.rs` | none |
 | `sestm-v1` | Stock | `SestmSignal`, `sestm_signal.rs` | `tools.sestm_long_short` |
 
-Each new strategy type has `pub fn new(ctx: &ToolContext) -> Self`; `Alpha::new(id: &str, ctx: &ToolContext) -> Result<Alpha, StrategyError>`. `registry::build` wraps the strategy so that only the universe symbols of its kind (`ctx.etfs` or `ctx.stocks`) are passed to it; other symbols appear in neither `signals` nor `ineligible`, and `id` and `params_canonical` are those of the wrapped type. `params_canonical` lists every parameter as `key=value` joined by `;`. `ToolContext`, `ToolParams`, `UniverseKind` and `IDS` are written by the first strategy step; `build` and `kind` by the last.
+Each new strategy type has `pub fn new(ctx: &ToolContext) -> Self` and, in its module, `pub const ID: &str` (revision 5, D-210; not `alphas.rs`); `Alpha::new(id: &str, ctx: &ToolContext) -> Result<Alpha, StrategyError>`. `registry::build` wraps the strategy so that only the universe symbols of its kind (`ctx.etfs` or `ctx.stocks`) are passed to it; other symbols appear in neither `signals` nor `ineligible`, and `id` and `params_canonical` are those of the wrapped type. `params_canonical` lists every parameter as `key=value` joined by `;`. `ToolContext`, `ToolParams`, `UniverseKind` and `IDS` are written by the first strategy step; `build` and `kind` by the last.
 
 ### 6.6 `pt-agent`
 
@@ -664,14 +677,15 @@ Fixed by revision 1 (D-168, D-172):
 
 ### 6.8 Specifications transcribed from the digest
 
-Symbols: `c(d)` adjusted close on session `d`; `a` the signal date `asof`; `e_k = month_end_back(a, k)`; `feature(i, name, a)` is `view.feature(i, name, session_cut(a))`; a missing input makes the symbol ineligible with the stated reason.
+Symbols: `c(d)` adjusted close on session `d`; `a` the signal date `asof`; `e_k = month_end_back(a, k)`; `feature(i, name, a)` is `view.feature(i, name, session_cut(a))`; a missing input makes the symbol ineligible with the stated reason. Revision 5: the reason `non_finite` of the four trend tools, and the order of the reasons of one symbol, are the table "`non_finite`, exact" below.
 
 | Tool | Specification | Items |
 | --- | --- | --- |
-| `tsmom-combo-v1` | The landed `Tsmom` with `lookback_months = [1, 3, 12]`: the mean of the three excess-return signs | S5-F02, S5-D01 |
-| `sma10-v1` | `P_0 = c(a)`, `P_k = c(e_k)` for k = 1..9; `SMA = mean(P_0..P_9)`; signal 1 when `P_0 > SMA`, else 0; reason `insufficient_history` | S13-F03, S13-F04 |
-| `trend-ema-v1` | `p_0 = c(a)`, `p_k = c(e_k)` for k = 1..K, K = `trend_ema_months`; `w_k = alpha (1 - alpha)^(k-1) / sum_{j=1..K} alpha (1 - alpha)^(j-1)`; `ref = sum_{k=1..K} w_k p_k`; `sigma = sum_{k=1..K} w_k abs(p_{k-1} - p_k)`; `s = (p_0 - ref) / sigma`; signal 1, -1 or 0 by the sign of `s`; reasons `insufficient_history`, `zero_vol` | S132-F01, S132-D06, S132-D07, S132-X02, S132-R22, S132-C04, S132-I02 |
-| `xsmom-v1` | `MOM_i = c_i(e_1) / c_i(e_12) - 1`; `rank` = `average_ranks` over eligible ETFs, N of them; `signal_i = (rank_i - (N + 1) / 2) / sum_j abs(rank_j - (N + 1) / 2)`; N < 2 gives signal 0; reason `insufficient_history` | S134-D009, S134-R037, S134-F04 |
+| `tsmom-v1` | Landed and unchanged (`decisions.md` Q8 rule 2). Precondition, recorded by revision 5 (D-211): every close it reads is finite and greater than 0; `StoreView` guarantees it, because a stored close is a `Price`. Outside the precondition (a `MemoryView` of a test) it reports no `non_finite`: a NaN close scores its lookback as sign 0, a zero or infinite close as +1 or -1 | D-211 |
+| `tsmom-combo-v1` | The landed `Tsmom` with `lookback_months = [1, 3, 12]` over the symbols that pass the close guard: the mean of the three excess-return signs. Guard (D-208, as built by H22): the dates are `a` and those of `e_1`, `e_3`, `e_12` that the calendar holds; a close is bad when it is not finite or is `<= 0`; a symbol with a bad close on one of the dates is `non_finite` and is not passed to `Tsmom`; a bad close of the risk-free symbol on one of the dates makes every symbol `non_finite`; a missing close is not bad and is left to `Tsmom`. The signals, `insufficient_history` and the errors are those of `Tsmom` on the remaining symbols | S5-F02, S5-D01 |
+| `sma10-v1` | `P_0 = c(a)`, `P_k = c(e_k)` for k = 1..9; `SMA = mean(P_0..P_9)`; signal 1 when `P_0 > SMA`, else 0; reasons, tested in this order: `insufficient_history` (a month-end the calendar lacks, or a missing close), `non_finite` (one of the ten closes is not finite); a zero or negative close is used as a number (D-209, as built by H23) | S13-F03, S13-F04 |
+| `trend-ema-v1` | `p_0 = c(a)`, `p_k = c(e_k)` for k = 1..K, K = `trend_ema_months`; `w_k = alpha (1 - alpha)^(k-1) / sum_{j=1..K} alpha (1 - alpha)^(j-1)`; `ref = sum_{k=1..K} w_k p_k`; `sigma = sum_{k=1..K} w_k abs(p_{k-1} - p_k)`; `s = (p_0 - ref) / sigma`; signal 1, -1 or 0 by the sign of `s`; reasons, tested in this order: `insufficient_history`, `non_finite` (one of the K + 1 closes is not finite; a zero or negative close is used as a number), `zero_vol` (D-209) | S132-F01, S132-D06, S132-D07, S132-X02, S132-R22, S132-C04, S132-I02 |
+| `xsmom-v1` | `MOM_i = c_i(e_1) / c_i(e_12) - 1`; `rank` = `average_ranks` over eligible ETFs, N of them; `signal_i = (rank_i - (N + 1) / 2) / sum_j abs(rank_j - (N + 1) / 2)`; N < 2 gives signal 0; reasons, tested in this order: `insufficient_history`, `non_finite` (`c(e_1)` or `c(e_12)` is not finite or is `<= 0`); an ETF with a reason is not eligible (D-209) | S134-D009, S134-R037, S134-F04 |
 | `erc-v1` | `Sigma`, `sigma_i` from landed `estimate_risk` over the ETFs; `x^(0)_i = 1/n`; `beta_i(x) = (Sigma x)_i / (x' Sigma x)`; `x^(k+1)_i = beta_i(x^(k))^-1 / sum_j beta_j(x^(k))^-1`; stop when `max_i abs(x^(k+1)_i - x^(k)_i) < 1e-10` or after 500 iterations; a non-positive `beta_i`, a non-finite value or no convergence gives `x_i = sigma_i^-1 / sum_j sigma_j^-1`; `signal_i = x_i sigma_i / max_j(x_j sigma_j)`; symbols ineligible in `estimate_risk` keep its reason | S147-D12, S147-D13, S147-F101, S147-F103, S147-F106 |
 | `pairs-ggr-v1` | Trading periods are calendar half-years; `d0` the first session of the half-year holding `a`; formation window `F` = the sessions from 12 calendar months before the first day of that half-year up to the session before `d0`. Eligible: a close on every session of `F` and on `d0`. `P_it = c_i(t) / c_i(first of F)`; `SSD_ij = sum_{t in F} (P_it - P_jt)^2`; the `pairs_count` pairs with the least SSD, ties by symbol order. Per pair: `mu`, `sd` = mean and sample standard deviation of `P_it - P_jt` over `F`; `S_t = c_i(t)/c_i(d0) - c_j(t)/c_j(d0)`; over sessions `d0..a` in order: flat opens when `abs(S_t - mu) > entry * sd` with `dir = sign(S_t - mu)`; open closes when `(S_t - mu) * dir <= 0`; a pair open at `a` adds `-dir` to i and `+dir` to j; `signal = sum / pairs_count`. `sd = 0` skips the pair. Reason `insufficient_history` | S169-F02, S169-C063, S169-C064, S169-C065, S169-C066, S169-C067, S169-C068, S169-R084 |
 | `alpha101-006-v1` | `v = -1 * correlation(open, volume, 10)` | S149-F023, S149-D20 |
@@ -691,8 +705,8 @@ Symbols: `c(d)` adjusted close on session `d`; `a` the signal date `asof`; `e_k 
 | `clean` | (1) Decode with `String::from_utf8_lossy`. (2) Read the characters in order: a `char::is_whitespace` character is white space; any other character that is `char::is_control` or in the format list is dropped and neither adds a space nor splits a run (`a\u{0}b` gives `ab`; `a \u{200B} b` gives `a b`); every other character is kept. A run of white space between two kept characters becomes one space; white space before the first or after the last kept character is removed. (3) `truncated` is true exactly when the result of (2) holds more than `max_chars` characters; the text is its first `max_chars` characters. (4) A space left at the end by the cut is removed. `max_chars = 0` gives the empty text. Format list: U+00AD, U+061C, U+180E, U+200B to U+200F, U+202A to U+202E, U+2060 to U+2064, U+2066 to U+206F, U+FEFF, U+FFF9 to U+FFFB, U+E0000 to U+E007F | D-136, D-167 |
 | `words` | Lower-case the text; a word is a maximal run of `a-z` of length at least 2 | S167-X09, S167-X11 |
 | `STOP_WORDS` | The 4 words the digest names (`and`, `the`, `is`, `are`) plus `a an of to in on for with by at from as or be was were it this that` | S167-X11 |
-| `sestm_fit` | Input: n articles `(d_i, y_i)`. `k_j` = articles holding word j; `f_j` = share of those with `y_i > 0`; `kappa` = the `kappa_quantile` quantile of `k_j` over words; candidates `k_j >= kappa`; the `words_per_side` candidates with the greatest `f_j >= 1/2` and the `words_per_side` with the least `f_j <= 1/2`, excluding `f_j = 1/2`, ties by word order; `p_i = rank(y_i) / n` with `average_ranks`; `s_i` = count of selected words in article i, articles with `s_i = 0` dropped; `d~_i = d_i / s_i`; `O = D W' (W W')^-1` with `W = [p; 1 - p]`; negative entries of `O` set to 0; each column divided by its sum. Fewer than 10 articles left, or a singular `W W'`, is an error | S167-F05, S167-F06, S167-D09, S167-F10, S167-F23, S167-F24, S167-X23, S167-C012 |
-| `sestm_score` | `p = argmax over [0.001, 0.999] of s^-1 sum_j d_j log(p O+_j + (1 - p) O-_j) + lambda log(p (1 - p))` by golden-section search to `1e-6`; words with `O+_j = O-_j = 0` skipped | S167-F25, S167-R054 |
+| `sestm_fit` | Input: n articles `(d_i, y_i)`. `k_j` = articles holding word j (count above 0); `f_j` = share of those with `y_i > 0`; `kappa` = the `kappa_quantile` quantile of `k_j` over words, by linear interpolation; candidates `k_j >= kappa`; the `words_per_side` candidates with the greatest `f_j >= 1/2` and the `words_per_side` with the least `f_j <= 1/2`, excluding `f_j = 1/2`, ties by word order; `p_i = rank(y_i) / n` over all n articles by the rule of 6.5 `average_ranks`, private copy (D-204); `s_i` = the summed count of the selected words in article i, articles with `s_i = 0` dropped; `d~_i = d_i / s_i`; `O = D W' (W W')^-1` with `W = [p; 1 - p]` over the kept articles; negative entries of `O` set to 0; each column divided by its sum. Too few articles, a non-finite label or a singular `W W'` is an error. The quantile, the word order, the singularity test and the order of the refusals: the table "`sestm_fit`, exact" below (D-205) | S167-F05, S167-F06, S167-D09, S167-F10, S167-F23, S167-F24, S167-X23, S167-C012 |
+| `sestm_score` | `p = argmax over [0.001, 0.999] of s^-1 sum_j d_j log(p O+_j + (1 - p) O-_j) + lambda log(p (1 - p))` by golden-section search until the bracket is at most `1e-6` wide; the score is the midpoint of the final bracket; `s` = the summed count of the model words in the document; words with `O+_j = O-_j = 0` are skipped in the sum over j and counted in `s`. Exact: the table "`sestm_score`, exact" below (D-206) | S167-F25, S167-R054 |
 | Feature `sestm_score` | Per stock and session t: the non-duplicate headline documents tagged with exactly one configured stock whose counting session is t; model = `text_model_before("sestm", t)`; `value` = the mean of `sestm_score` over those with a score; none gives no row; `available_at` = the maximum over the documents and the model's `created_at`; `period = t` | S167-X01, S167-X06, S167-X15 |
 | SESTM training set | Documents as above with counting session t and a close on `t-2` and `t+1`, where `t+1` is before the fit session; `y = c(t+1) / c(t-2) - 1`. A fit is due when no model exists or the latest model's `fitted_through` is in an earlier month than the session, and the set holds at least `tools.sestm_min_articles` | S167-X04, S167-X06 |
 | `regime` | `R_t = c(t)/c(t-1) - 1` for the last 504 sessions through the bundle session; zero-mean Gaussian, precision with a Gamma(shape `a`, rate `b`) prior; run `r` holds `nu_r = a + r/2`, `chi_r = b + sum x^2 / 2`; predictive `pi_r(x)` = Student-t with `2 nu_r` degrees of freedom and scale `sqrt(chi_r / nu_r)`; hazard `H = 1/lambda`; `P(r_0 = 0) = 1`; growth `P(r+1, x_1:t) = P(r, x_1:t-1) pi_r (1 - H)`; changepoint `P(0, x_1:t) = sum_r P(r, x_1:t-1) pi_r H`; normalise each step; drop the largest run lengths whose total mass is under `tail_mass = 1e-4`, then renormalise. Tail drop, exact (D-179): after normalising, run lengths are removed from the largest downward while the mass already removed plus the mass of the next candidate is strictly under `tail_mass`; run length 0 is never removed; `tail_mass = 0` removes nothing. Domain (D-179): at least one return (else `StatsError::TooFewObservations`); every return finite; `lambda` finite and at least 1, so `H` is in (0, 1]; `a` and `b` finite and greater than 0; `tail_mass` in [0, 1); each other case is `StatsError::OutOfDomain`. Order of the checks (D-193, as built by M25): an empty slice returns `TooFewObservations` whatever the parameters; the `OutOfDomain` rules follow, and when several are broken the variant is fixed and its message text is not an interface. A finite input inside the domain whose `p_run_under_5`, `expected_run_length` or `predictive_vol` is not finite (the square of a return overflows, as for the returns `[0.01, 1e155]`; a subnormal `b`, as for `1e-320`) returns `OutOfDomain`. Output, the fields of `RunLengthSummary` after the last return: `n` = the number of returns; `map_run_length` = the run length of greatest probability, the smallest on a tie; `p_run_under_5 = sum_{r < 5} P(r)`; `expected_run_length = sum_r r P(r)`; `predictive_vol = sqrt(252 * sum_r P(r) chi_r / (nu_r - 1))` over runs with `nu_r > 1`, with `P(r)` not renormalised over those runs (no such run gives 0) | S143-D03, S143-X01, S143-F03, S143-F04, S143-F06, S143-F13 to S143-F23, S143-C01, S143-C05, S143-R25 |
@@ -714,6 +728,46 @@ Symbols: `c(d)` adjusted close on session `d`; `a` the signal date `asof`; `e_k 
 | Tag | From `<` to the next `>`. A `<` with no later `>` drops the rest of the text: `a < b` gives `a`, `a < b > c` gives `a c` (both after `clean`). Valid HTML writes `&lt;` (`decisions.md` Q-R6) |
 | Entities | Exactly six: `&amp;` to `&`, `&lt;` to `<`, `&gt;` to `>`, `&quot;` to `"`, `&#39;` to `'`, `&nbsp;` to U+00A0, which `clean` then reads as white space. Names are case-sensitive: `&AMP;` is kept as written. Any other `&` text is kept as written (`&unknown;`, `&#x27;`, `&#160;`, `&rsquo;`) |
 | `SANITIZER_VERSION` | Stays 1 through T15: no document row is stored before chain `data-derive`, which is after `text-markup-close` |
+
+`sestm_fit`, exact (D-204, D-205, D-207: as built by T08 and T10 at `028aad9`). S167 states eq.(5), eq.(7), eq.(A.1), eq.(A.2) and no quantile rule, no tie rule, no word order, no tolerance and no refusal.
+
+| Item | Rule |
+| --- | --- |
+| Order of the refusals | The first that applies is returned. (1) A `y_i` that is not finite: `NonFinite`. (2) n < 10: `TooFewArticles`. (3) 0 or 1 kept article: `TooFewArticles`. (4) Singular `W W'`: `Singular`. (5) Fewer than 10 kept articles: `TooFewArticles`. So nine articles with a NaN label give `NonFinite`; ten or more articles with no selected word give `TooFewArticles` by (3); ten articles with equal labels, five of them kept, give `Singular` by (4) |
+| Word included | Article i includes word j when its count is above 0; a key with the count 0 is as an absent key |
+| Positive label | `y_i > 0`; a label of 0 is not positive |
+| `kappa` | Over the m words included in at least one article, candidates or not: sort `k_j` ascending as `x_0 .. x_{m-1}`; `pos = kappa_quantile * (m - 1)`; `lo = floor(pos)`; `hi = min(lo + 1, m - 1)`; `kappa = x_lo + (pos - lo) * (x_hi - x_lo)`; m = 0 gives 0. Callers pass `kappa_quantile` in [0, 1) (6.2); the result for another value is not an interface |
+| Candidates | `k_j >= kappa` and `f_j != 1/2`, tested in integers (`2 * positives != k_j`) |
+| Sides | Plus: `f_j > 1/2`, greatest first. Minus: `f_j < 1/2`, least first. Equal `f_j`: ascending byte order of the word. A side takes its first `words_per_side` candidates, or all of them when it has fewer. `words_per_side = 0` selects no word, so refusal (3) |
+| `model.words` | The selected words of both sides in ascending byte order, whatever the side; `o_plus[j]` and `o_minus[j]` belong to `words[j]`; the three vectors have one length |
+| `p_i` | `average_ranks(y)_i / n` over all n input articles, kept or not: 1-based ascending ranks, tied labels share the mean of the ranks they span. The function is a private copy in `sestm.rs` (D-204) |
+| `s_i`, kept articles | `s_i` = the sum of the counts of the selected words in article i (S167-F24 "total counts"), not the number of distinct words; an article is kept when `s_i > 0` |
+| Singular | With `a = sum p_i^2`, `b = sum p_i (1 - p_i)`, `c = sum (1 - p_i)^2` over the kept articles: singular when `abs(a c - b^2) <= 1e-12 * a * c` |
+| `O` before clipping | Row j: `O+_j = (x_j c - z_j b) / det`, `O-_j = (z_j a - x_j b) / det`, with `x_j = sum d~_ij p_i`, `z_j = sum d~_ij (1 - p_i)`, `det = a c - b^2`. Each column sums to 1, because each `d~_i` sums to 1; so each clipped column sums to at least 1 and the division is defined. Not a public interface (D-207): the values of R-797 before clipping are asserted by the unit test inside `crates/text/src/sestm.rs` |
+| `lambda` | `sestm_fit` does not read `p.lambda` |
+
+`sestm_score`, exact (D-206: as built by T09 at `028aad9`).
+
+| Item | Rule |
+| --- | --- |
+| Terms | The model words whose count in `doc` is above 0. `s` = the sum of those counts, including a word with `O+_j = O-_j = 0` (S167-F25 "total count of words from S") |
+| `None` | Exactly when `s = 0`: an empty document, a document of other words, a model word with the count 0 |
+| Likelihood | The sum over the terms with `O+_j != 0` or `O-_j != 0`, divided by `s` |
+| Search | Golden-section on `[0.001, 0.999]`: each step keeps the share 0.6180339887498948 of the bracket, until `upper - lower <= 1e-6`; on equal objective values the lower part is kept; the result is `(lower + upper) / 2` |
+| Tolerance | `1e-6` is the bracket width, so the result lies within `5e-7` of the maximiser of the bracket. R-798 compares within `1e-5` |
+| Zero-column words | A document whose model words all have `O+_j = O-_j = 0` has the objective `lambda log(p (1 - p))` and scores 0.5 within `5e-7` for `lambda > 0` (6.2: `tools.sestm_lambda` is greater than 0). Only a model built by hand holds such a word: a word that `sestm_fit` selects occurs in a kept article, so one of its two entries is above 0 |
+
+`non_finite`, exact (D-208, D-209, D-211). The reason text is `non_finite`. The order is the order in which the reasons of one symbol are tested.
+
+| Tool | Closes tested | `non_finite` when | Order for one symbol | State |
+| --- | --- | --- | --- | --- |
+| `tsmom-v1` | None | Never (precondition of the row `tsmom-v1`) | `insufficient_history` only | Landed, unchanged |
+| `tsmom-combo-v1` | The closes of the symbol and of the risk-free symbol on `a`, `e_1`, `e_3`, `e_12`: each date the calendar holds, each close that exists | One of them is not finite or is `<= 0`: NaN, an infinity, 0, a negative number | `non_finite` before `insufficient_history`: a symbol with a bad close and a missing close is `non_finite`. A bad risk-free close makes every universe symbol `non_finite`, and the call returns `Ok` with no signal | As built by H22 |
+| `sma10-v1` | The ten closes `P_0 .. P_9` | One of them is not finite. A zero or negative close is used as a number | `insufficient_history` before `non_finite`: a symbol with a missing close and a NaN close is `insufficient_history` | As built by H23 |
+| `trend-ema-v1` | The K + 1 closes `p_0 .. p_K` | One of them is not finite. A zero or negative close is used as a number | `insufficient_history`, then `non_finite`, then `zero_vol` | Step H24 |
+| `xsmom-v1` | `c(e_1)`, `c(e_12)` | One of them is not finite or is `<= 0` | `insufficient_history`, then `non_finite`. An ETF with a reason is not ranked and does not count in N | Step H25 |
+
+For each of the four new tools an `asof` that is not a session returns `StrategyError::NotASession(asof)` whatever the closes. A symbol with a reason is in `ineligible` only. In `tsmom-combo-v1` the errors of `Tsmom` (`NotASession`, `MissingRiskFree`) are returned unchanged.
 
 ### 6.9 Bundle, prompt, proposal, blend
 
@@ -886,6 +940,22 @@ Every other statement added by revision 4 describes the code as built.
 Changed against `bb699fa` by a built step and ratified, with no further code change: `load_api_keys` refuses an unknown top-level key of the secrets file (C29; `decisions.md` Q-R9; R-915).
 
 Statements of revision 4 that specify code not yet written and change no built behaviour: the agent of `HttpTransport` and the 3xx rule of `tick` (6.4; steps S03, S15).
+
+### 6.18 Revision 5: behaviour that changes against the built chains and the landed code
+
+None. Every statement revision 5 adds for `crates/text/src/sestm.rs` (T08, T09, T10), `crates/strategy/src/combo.rs` (H22) and `crates/strategy/src/sma.rs` (H23) describes the code as built, and no landed file changes. The table lists the earlier text of this document that the built code overrides.
+
+| Earlier text | As built, now stated | Requirement |
+| --- | --- | --- |
+| 6.8 `tsmom-combo-v1`: the landed `Tsmom` with no guard, against the edge-case row of R-806 to R-809 ("non-finite close makes the symbol `non_finite`") | The close guard of 6.8; the edge-case row wins (D-208) | R-806, R-924 |
+| 6.8 `sestm_fit`: "with `average_ranks`", a function of `pt-strategy` that `pt-text` cannot reach | A private copy in `sestm.rs` (D-204) | R-797, R-921 |
+| 6.8 `sestm_fit`: "Fewer than 10 articles left, or a singular `W W'`, is an error", with no order and no tolerance | The five ordered refusals and the relative tolerance `1e-12` (D-205) | R-799, R-922 |
+| 6.8 `sestm_fit`: "the `kappa_quantile` quantile", "count of selected words", no order of `model.words` | Linear interpolation; the summed count; ascending byte order (D-205) | R-796, R-797, R-918, R-919 |
+| Section 10: `1e-6` as the test tolerance of `sestm_score` | `1e-5`; `1e-6` is the bracket width (D-206) | R-798 |
+| 6.8 `sestm_score`: no rule for `s` over a word with `O+_j = O-_j = 0` | `s` counts it; `None` only when no model word occurs (D-206) | R-798, R-923 |
+
+Statements of revision 5 that specify code not yet written and change no built behaviour: the `non_finite` rules of `trend-ema-v1` and `xsmom-v1` (6.8; steps H24, H25); the `ID` constants of the strategy modules of steps H24, H25, H27, H30, H34, H35, H36 (6.5).
+
 ## 7. Decisions
 
 | ID | Decision | Alternative rejected | Reason |
@@ -910,7 +980,7 @@ Statements of revision 4 that specify code not yet written and change no built b
 | D-139 | `universe_snapshots` is written once per session from the first ingest day; a backtest of a `Stock` tool is recorded under the family `<id>+survivorship-biased` and prints `survivorship_biased` | A historical constituent list | `decisions.md` Q4a; S1-R30, S154-X12, S155-X09, S144-X06 |
 | D-140 | One registry in `pt-strategy` maps IDs to strategies for `run`, `backtest`, replay, the tools and the blend | A list per caller | Five callers |
 | D-141 | No new sizing rule: the landed portfolio volatility target stays; `vol_state` reports S122, S139 and S82 quantities as information | An inverse-variance strategy | Q8 rule 2 (K23, K24, K25, K27, K28, K30, K31, K33, K967, K1398, K1480); a second scaling would be renormalised away by the landed sizing |
-| D-142 | `tsmom-combo-v1` is the landed estimator with three lookbacks | A new estimator | S5-F02; K35 lists it as one of several definitions, each its own tool |
+| D-142 | `tsmom-combo-v1` is the landed estimator with three lookbacks, over the symbols that pass the close guard of D-208 (amended by revision 5) | A new estimator | S5-F02; K35 lists it as one of several definitions, each its own tool |
 | D-143 | `sma10-v1`: the current month's latest close is one of the ten; equality is cash; adjusted closes | Excluding the current month | K195, Q8 rule 6; one registered trial |
 | D-144 | `trend-ema-v1`: n = 5 through `alpha = 1/5`; the volatility includes the latest change; `sign(0) = 0`; weights renormalised over the window | n chosen by search | K1441, K32, Q8 rules 3 and 6; no parameter search |
 | D-145 | `xsmom-v1`: skip month kept; ranks ascending with mean ranks for ties; `c_t` replaced by unit gross | No skip | K34, K1450; S134-R037; Q8 rules 4 and 6 |
@@ -972,6 +1042,16 @@ Statements of revision 4 that specify code not yet written and change no built b
 | D-201 | `parse_reply` returns `Malformed` for a token count written as a float with an integral value (`2.0`) | Accepting an integral float | `decisions.md` "Revision 4", as built by X04; fail closed (D-168) |
 | D-202 | Ratified as built: the `[tools]` ranges are checked in every config (C27); the order tests of R-890 have no red phase (C31), because C25 to C27 and C33 already run the validators in that order; the example config is compared with the constant `EXAMPLE_AT_BB699FA` of `crates/config/tests/example_sections.rs`, and a later intended change of an example value edits that constant in the same step (C30) | Checking `[tools]` only when the agent is enabled; reading git history from a test | `decisions.md` "Revision 4"; D-192 for `[model]` and `[agent]`; a test cannot read a commit |
 | D-203 | Each agent builder of `crates/mock-alpaca/tests/*.rs` gains `.proxy(None)` in its own file; `crates/mock-alpaca/tests/direct_agents.rs` scans the directory | A shared builder under `crates/mock-alpaca/src`; a scan of every `tests` directory in `pt-archtest` | `decisions.md` "Revision 4": no shared helper in `src`; the other crates' tests build no agent of their own |
+| D-204 | `sestm_fit` ranks the labels with a private copy of `average_ranks` in `crates/text/src/sestm.rs`, under the rule of 6.5 | A dependency of `pt-text` on `pt-strategy`; moving the helper to a crate both can reach | `decisions.md` "Revision 5" (the owner may overturn): section 5 and `boundaries.rs` (R-681) forbid a workspace dependency of `pt-text`; `standards.md` section 4 row 24 |
+| D-205 | `sestm_fit` is ratified as built by T08 and T10: `kappa` by linear interpolation at `kappa_quantile * (m - 1)` over the words that occur; a word is included at a count above 0; `y > 0` is positive; `model.words` in ascending byte order; a short side takes all its candidates; `s_i` is the summed count; singular when `abs(det) <= 1e-12 * a * c`; the five refusals in the order of 6.8 | A nearest-rank quantile; words ordered by side; `s_i` as the number of distinct words; an exact zero determinant; `Singular` only after ten kept articles | `decisions.md` "Revision 5"; S167-F24 ("total counts"); S167-C012 leaves the count distribution undefined (K1749); the locked test of equal labels, with five kept articles, returns `Singular` |
+| D-206 | `sestm_score` is ratified as built by T09: results compare within `1e-5`; `1e-6` is the bracket width and the score is the bracket midpoint; `s` counts every model word of the document; `None` only when no model word occurs; a document of zero-column words scores 0.5 within `5e-7` | `1e-6` as the test tolerance; leaving zero-column words out of `s`; `None` for a document of zero-column words | `decisions.md` "Revision 5"; S167-F25 ("total count of words from S") |
+| D-207 | The matrix `O` before clipping is not a public interface; its R-797 values are asserted by the unit test inside `crates/text/src/sestm.rs`, run by `cargo test -p pt-text --lib` | A public function that returns the unclipped matrix | `decisions.md` "Revision 5"; ST-15: it would have no caller outside the test |
+| D-208 | D-142 amended: `tsmom-combo-v1` marks a symbol `non_finite` when a close of the symbol or of the risk-free symbol on `a`, `e_1`, `e_3` or `e_12` is not finite or is `<= 0`, before `Tsmom` runs; a missing close is left to `Tsmom`; a bad risk-free close makes every symbol `non_finite` with no error | The landed `Tsmom` alone, which scores a NaN close as sign 0 (the earlier row of 6.8) | `decisions.md` "Revision 5": the edge-case row of R-806 to R-809 wins; as built by H22 |
+| D-209 | `non_finite` per tool: `sma10-v1` when one of the ten closes is not finite, after `insufficient_history`, a zero or negative close used as a number (as built by H23); `trend-ema-v1` `insufficient_history`, then one of the K + 1 closes not finite, then `zero_vol`; `xsmom-v1` `insufficient_history`, then `c(e_1)` or `c(e_12)` not finite or `<= 0` | One rule for the four tools | `decisions.md` "Revision 5": `tsmom-combo-v1` and `xsmom-v1` divide by a close, `sma10-v1` and `trend-ema-v1` do not |
+| D-210 | Ratified as built by H22 and H23: `combo.rs` has `ID`, `LOOKBACK_MONTHS` and `TsmomCombo::new(ctx: &ToolContext)`, which does not read `ctx.tsmom_lookbacks`; `sma.rs` has `ID`, `MONTHS` and `Sma10::new`. Each new strategy module that serves one ID has `pub const ID: &str`; `alphas.rs`, which serves five, has none | A combo that reads `ctx.tsmom_lookbacks`; IDs written only in `registry.rs` | `decisions.md` "Revision 5"; D-142 fixes 1, 3, 12; the landed `tsmom.rs` and `benchmark.rs` each have `ID` (R-825). The `alphas.rs` clause is the architect's reading: `Alpha::new` takes the ID |
+| D-211 | The landed `tsmom-v1` is not changed and reports no `non_finite`; 6.8 records "closes finite and positive" as its precondition | A guard inside `Tsmom`; building `tsmom-v1` through the guard of `combo.rs` | `decisions.md` Q8 rule 2 and "Revision 5" (the owner may overturn): `StoreView` reads each close from a `Price`, so the input cannot occur outside a test; `standards.md` section 4 row 25 |
+| D-212 | The `sma10-v1` mutant that leaves `P_0` out of the sum and divides the nine prior closes by 9 is equivalent and needs no test | A test of the mean itself, which is private | `decisions.md` "Revision 5": `P_0 > (P_0 + S) / 10` exactly when `P_0 > S / 9`; `sma.rs` is outside `examine_globs`, so the mutant is reported and gates nothing |
+| D-213 | T10 is ratified as a test-only step with no red phase: T08 already returns the refusals. The choices no built test asserts are pinned by the test-only steps T17 (chain `text-sestm-pins`) and H41 (chain `strategy-trend-a-pins`), each After the built chain | Adding a step to `text-sestm` (reviewed) or `strategy-trend-a` (in review); moving the refusals out of T08 | `decisions.md` "Revision 5"; precedent W15, C31 |
 
 ## 8. Testing
 
@@ -979,7 +1059,7 @@ Statements of revision 4 that specify code not yet written and change no built b
 
 | Component | Level | Notes |
 | --- | --- | --- |
-| A, B, H, M, T; pure files of S and U | Unit and integration tests on values | No I/O; the one property test (R-823) lives in `crates/validate/tests/` and takes the shared runner (ST-27) |
+| A, B, H, M, T; pure files of S and U | Unit and integration tests on values | No I/O; the one property test (R-823) lives in `crates/validate/tests/` and takes the shared runner (ST-27). The one unit test inside a source file is that of `crates/text/src/sestm.rs` (R-797 before clipping, D-207); `cargo test -p pt-text` and `CHECK_T1` run it |
 | C | Integration tests on TOML text | |
 | D | Integration tests on an in-memory store | Append-only triggers, idempotent puts, strict cut |
 | S | `HttpTransport` against a `tiny_http` server on loopback; `AlpacaTransport` against `pt-mock-alpaca` with `reply_next`; `FileTransport` on a temporary directory | Fixtures under `crates/sources/tests/fixtures/sources/`, synthetic (ST-46) |
@@ -1007,6 +1087,12 @@ Every bound is a release-profile bound: the scheduled job runs `cargo test --wor
 | `term_counts` on 1,000,000 tokens (1,000 distinct words, each 1,000 times) | Under 2 s |
 | `ModelClient::chat` against a stalled server with a 2 s timeout | Returns `Timeout` in under 4 s |
 
+### 8.4 Equivalent mutants
+
+| File | Mutant | Why no test catches it |
+| --- | --- | --- |
+| `crates/strategy/src/sma.rs` | `P_0` left out of the sum and the nine prior closes divided by 9 | `P_0 > (P_0 + S) / 10` exactly when `P_0 > S / 9`, with `S` the sum of the nine prior closes: the signal is the same for every input (D-212). The file is outside `examine_globs`; the scheduled full run reports the mutant |
+
 ## 9. Owner steps
 
 No agent performs these.
@@ -1027,7 +1113,7 @@ No agent performs these.
 - A new module of a landed crate is added to its `lib.rs` by the step named in the plan, not by the step that fills it.
 - A test of a source uses a synthetic body; no test contacts a host other than loopback.
 - No test and no fixture holds a key; the fake source secret is `FAKE-SOURCE-KEY`.
-- Floats compare within a named tolerance (ST-28): `1e-9` for the tools, `1e-6` for `sestm_score`.
+- Floats compare within a named tolerance (ST-28): `1e-9` for the tools, `1e-5` for `sestm_score` (R-798). `1e-6` is the bracket width of its search, not a test tolerance (revision 5, D-206).
 - A proxy test (R-906, R-907, R-910) is the only test function of its file, so no other thread of its process reads the environment. It sets `ALL_PROXY`, `all_proxy`, `HTTPS_PROXY`, `https_proxy`, `HTTP_PROXY`, `http_proxy` to the URL of a non-blocking loopback `TcpListener` and removes `NO_PROXY`, `no_proxy` before it builds the client, and restores all eight after the call.
 - No test sleeps (ST-26): a listener that must receive nothing is polled once with `accept` after the call returned, and `WouldBlock` is the pass.
 
@@ -1040,6 +1126,8 @@ Q-R3 (how `pt-agent` reads adjusted bars with features without reaching `pt-gate
 Q-R4 to Q-R7 were answered by the owner (`decisions.md` "Revision 3"): release profile for the T3 timing job (D-188); an ST-13 exception row for `ModelClient::new` (D-189); white space accepted in a closing tag (D-186); userinfo refused in a source host (D-187).
 
 Q-R8 to Q-R10 were answered by the owner (`decisions.md` "Revision 4"): direct connections only, everywhere (D-194, D-195); the secrets file stays strict for both loaders (D-197); the first status-200 fetch starts the clock of `backfilled` (D-198).
+
+Revision 5 raised no question (`decisions.md` "Revision 5"): each of the 17 gap lines is closed by a ratified assumption. The owner may overturn two of them: the private copy of `average_ranks` in `pt-text` (D-204) and the unchanged landed `tsmom-v1` (D-211).
 
 ## 12. Later phase: intraday tools (specified, not built)
 
