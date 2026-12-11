@@ -1,5 +1,5 @@
-//! Point-in-time records: payloads, fetches, records, documents, features and universe
-//! snapshots.
+//! Point-in-time records: payloads, fetches, records, documents, features, universe
+//! snapshots and text models.
 
 use std::collections::BTreeMap;
 
@@ -189,6 +189,31 @@ pub struct UniverseMember {
     pub tradable: bool,
 }
 
+/// A fitted text model to store; one field per column of `text_models` but `id`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewTextModel<'a> {
+    pub name: &'a str,
+    pub version: u32,
+    pub fitted_through: NaiveDate,
+    pub params_json: &'a str,
+    pub body_json: &'a str,
+    pub n_articles: u32,
+    pub created_at: DateTime<Utc>,
+}
+
+/// A stored row of `text_models`, one field per column.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TextModelRow {
+    pub id: i64,
+    pub name: String,
+    pub version: u32,
+    pub fitted_through: NaiveDate,
+    pub params_json: String,
+    pub body_json: String,
+    pub n_articles: u32,
+    pub created_at: DateTime<Utc>,
+}
+
 /// A date as `YYYY-MM-DD`, so text order is date order.
 fn date_text(d: NaiveDate) -> String {
     d.format("%Y-%m-%d").to_string()
@@ -326,6 +351,28 @@ fn feature_row(row: &Row) -> Result<FeatureRow, StoreError> {
         available_at: text_instant(&available_at)?,
         computed_at: text_instant(&computed_at)?,
         inputs_sha256: row.get(8)?,
+    })
+}
+
+/// Decodes one `text_models` row selected with the columns of [`TextModelRow`] in field order.
+fn text_model_row(row: &Row) -> Result<TextModelRow, StoreError> {
+    let version: i64 = row.get(2)?;
+    let version = u32::try_from(version)
+        .map_err(|_| StoreError::Codec(format!("invalid version {version}")))?;
+    let fitted_through: String = row.get(3)?;
+    let n_articles: i64 = row.get(6)?;
+    let n_articles = u32::try_from(n_articles)
+        .map_err(|_| StoreError::Codec(format!("invalid n_articles {n_articles}")))?;
+    let created_at: String = row.get(7)?;
+    Ok(TextModelRow {
+        id: row.get(0)?,
+        name: row.get(1)?,
+        version,
+        fitted_through: text_date(&fitted_through)?,
+        params_json: row.get(4)?,
+        body_json: row.get(5)?,
+        n_articles,
+        created_at: text_instant(&created_at)?,
     })
 }
 
@@ -632,5 +679,52 @@ impl Store {
             self.conn
                 .query_row("SELECT MIN(date) FROM universe_snapshots", [], |r| r.get(0))?;
         first.as_deref().map(text_date).transpose()
+    }
+
+    /// Stores a fitted text model; returns false, and keeps the stored row, when a model
+    /// of the same name, version and `fitted_through` is stored already.
+    pub fn put_text_model(&self, m: &NewTextModel) -> Result<bool, StoreError> {
+        let changed = self.conn.execute(
+            "INSERT INTO text_models
+             (name, version, fitted_through, params_json, body_json, n_articles, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+             ON CONFLICT (name, version, fitted_through) DO NOTHING",
+            params![
+                m.name,
+                i64::from(m.version),
+                date_text(m.fitted_through),
+                m.params_json,
+                m.body_json,
+                i64::from(m.n_articles),
+                instant_text(m.created_at)
+            ],
+        )?;
+        Ok(changed == 1)
+    }
+
+    /// The model of `name` with the greatest `fitted_through` strictly before `session`
+    /// among those with `created_at` at or before `known_by` (no limit when `None`).
+    /// Among models fitted through the same date: the highest version, then the highest id.
+    pub fn text_model_before(
+        &self,
+        name: &str,
+        session: NaiveDate,
+        known_by: Option<DateTime<Utc>>,
+    ) -> Result<Option<TextModelRow>, StoreError> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, name, version, fitted_through, params_json, body_json, n_articles,
+                    created_at
+             FROM text_models
+             WHERE name = ?1
+               AND fitted_through < ?2
+               AND (?3 IS NULL OR created_at <= ?3)
+             ORDER BY fitted_through DESC, version DESC, id DESC
+             LIMIT 1",
+        )?;
+        let mut rows = stmt.query_and_then(
+            params![name, date_text(session), known_by.map(instant_text)],
+            text_model_row,
+        )?;
+        rows.next().transpose()
     }
 }
