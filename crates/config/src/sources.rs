@@ -164,6 +164,13 @@ pub(crate) fn validate(cfg: &Config) -> Result<(), ConfigError> {
             if !host_ok {
                 return invalid("host", "must be https:// followed by a host and no path");
             }
+            // D-187: userinfo would carry a credential into error texts; the
+            // message must not repeat the host.
+            let host_chars_ok =
+                !src.host.contains(['@', '\\']) && !src.host.chars().any(char::is_whitespace);
+            if !host_chars_ok {
+                return invalid("host", "must not hold @, \\ or white space");
+            }
         } else if !src.host.is_empty() {
             return invalid("host", "must be empty unless transport is \"http\"");
         }
