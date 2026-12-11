@@ -12,3 +12,5 @@ workspace = true
 
 [dependencies]
 thiserror.workspace = true
+chrono.workspace = true
+chrono-tz.workspace = true
