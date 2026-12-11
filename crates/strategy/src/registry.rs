@@ -3,8 +3,11 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
+use chrono::NaiveDate;
 use pt_calendar::calendar::TradingCalendar;
+use pt_core::signal::SignalSet;
 use pt_core::types::Symbol;
+use pt_core::view::HistoryView;
 
 use crate::alphas::Alpha;
 use crate::benchmark::LongOnly;
@@ -86,8 +89,46 @@ pub struct ToolContext {
     pub params: ToolParams,
 }
 
+/// A registry strategy that is passed only the universe symbols of its kind
+/// and only an `asof` that is a session (R-822, D-140, D-222).
+struct KindFiltered {
+    inner: Box<dyn Strategy>,
+    allowed: BTreeSet<Symbol>,
+    calendar: Arc<TradingCalendar>,
+}
+
+impl Strategy for KindFiltered {
+    fn id(&self) -> &str {
+        self.inner.id()
+    }
+
+    fn params_canonical(&self) -> String {
+        self.inner.params_canonical()
+    }
+
+    fn signals(
+        &self,
+        universe: &[Symbol],
+        asof: NaiveDate,
+        view: &dyn HistoryView,
+    ) -> Result<SignalSet, StrategyError> {
+        if !self.calendar.is_session(asof) {
+            return Err(StrategyError::NotASession(asof));
+        }
+        let of_kind: Vec<Symbol> = universe
+            .iter()
+            .filter(|s| self.allowed.contains(*s))
+            .cloned()
+            .collect();
+        self.inner.signals(&of_kind, asof, view)
+    }
+}
+
 /// Builds the strategy of a registry ID from the shared context (R-821, D-140).
 ///
+/// The strategy is passed only the universe symbols of its kind (`ctx.etfs` or
+/// `ctx.stocks`), and an `asof` that is not a session of `ctx.calendar` gives
+/// `StrategyError::NotASession(asof)` before it is called (R-822, D-222).
 /// An ID outside `IDS` gives `StrategyError::Invalid("unknown strategy \"<id>\"")`.
 pub fn build(id: &str, ctx: &ToolContext) -> Result<Box<dyn Strategy>, StrategyError> {
     let strategy: Box<dyn Strategy> = match id {
@@ -112,7 +153,17 @@ pub fn build(id: &str, ctx: &ToolContext) -> Result<Box<dyn Strategy>, StrategyE
         sestm_signal::ID => Box::new(SestmSignal::new(ctx)),
         _ => return Err(StrategyError::Invalid(format!("unknown strategy \"{id}\""))),
     };
-    Ok(strategy)
+    // The match above refused every ID outside `IDS`, so `kind(id)` is `Some` here.
+    let allowed = if kind(id) == Some(UniverseKind::Etf) {
+        ctx.etfs.clone()
+    } else {
+        ctx.stocks.clone()
+    };
+    Ok(Box::new(KindFiltered {
+        inner: strategy,
+        allowed,
+        calendar: ctx.calendar.clone(),
+    }))
 }
 
 /// The universe kind a registry ID reads, by the Arch 6.5 table; `None` for an ID outside `IDS`.
