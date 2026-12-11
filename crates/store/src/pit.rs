@@ -1,4 +1,4 @@
-//! Point-in-time records: payloads, fetches and records.
+//! Point-in-time records: payloads, fetches, records and documents.
 
 use std::collections::BTreeMap;
 
@@ -116,6 +116,43 @@ pub struct RecordQuery<'a> {
     pub limit: u32,
 }
 
+/// A sanitised document derived from one record by one sanitiser version.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewDocument<'a> {
+    pub record_id: i64,
+    pub sanitizer_version: u32,
+    pub text: &'a str,
+    pub text_sha256: &'a str,
+    pub truncated: bool,
+    pub duplicate_of: Option<i64>,
+    pub stale: Option<bool>,
+    pub available_at: DateTime<Utc>,
+    pub computed_at: DateTime<Utc>,
+}
+
+/// A stored row of `documents`, one field per column.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DocumentRow {
+    pub id: i64,
+    pub record_id: i64,
+    pub sanitizer_version: u32,
+    pub text: String,
+    pub text_sha256: String,
+    pub truncated: bool,
+    pub duplicate_of: Option<i64>,
+    pub stale: Option<bool>,
+    pub available_at: DateTime<Utc>,
+    pub computed_at: DateTime<Utc>,
+}
+
+/// A point-in-time read of documents available strictly before `cut` and,
+/// when `known_by` is set, computed at or before it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DocumentQuery {
+    pub cut: DateTime<Utc>,
+    pub known_by: Option<DateTime<Utc>>,
+}
+
 /// An instant as RFC 3339 UTC with nine fractional digits, so text order is time order.
 fn instant_text(t: DateTime<Utc>) -> String {
     t.to_rfc3339_opts(SecondsFormat::Nanos, true)
@@ -189,6 +226,29 @@ fn record_row(row: &Row) -> Result<RecordRow, StoreError> {
         payload_sha256: row.get(9)?,
         content_sha256: row.get(10)?,
         fields_json: row.get(11)?,
+    })
+}
+
+/// Decodes one `documents` row selected with the columns of [`DocumentRow`] in field order.
+fn document_row(row: &Row) -> Result<DocumentRow, StoreError> {
+    let sanitizer_version: i64 = row.get(2)?;
+    let sanitizer_version = u32::try_from(sanitizer_version)
+        .map_err(|_| StoreError::Codec(format!("invalid sanitizer_version {sanitizer_version}")))?;
+    let truncated: i64 = row.get(5)?;
+    let stale: Option<i64> = row.get(7)?;
+    let available_at: String = row.get(8)?;
+    let computed_at: String = row.get(9)?;
+    Ok(DocumentRow {
+        id: row.get(0)?,
+        record_id: row.get(1)?,
+        sanitizer_version,
+        text: row.get(3)?,
+        text_sha256: row.get(4)?,
+        truncated: truncated != 0,
+        duplicate_of: row.get(6)?,
+        stale: stale.map(|v| v != 0),
+        available_at: text_instant(&available_at)?,
+        computed_at: text_instant(&computed_at)?,
     })
 }
 
@@ -317,5 +377,66 @@ impl Store {
                 |r| r.get(0),
             )
             .optional()?)
+    }
+
+    /// The records that have no document of `sanitizer_version`, ordered by `id`.
+    pub fn records_without_document(
+        &self,
+        sanitizer_version: u32,
+    ) -> Result<Vec<RecordRow>, StoreError> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, source, kind, external_id, entity, published_at, received_at,
+                    available_at, backfilled, payload_sha256, content_sha256, fields_json
+             FROM records AS r
+             WHERE NOT EXISTS (
+                 SELECT 1 FROM documents AS d
+                 WHERE d.record_id = r.id AND d.sanitizer_version = ?1)
+             ORDER BY id",
+        )?;
+        let rows = stmt.query_and_then(params![i64::from(sanitizer_version)], record_row)?;
+        rows.collect()
+    }
+
+    /// Stores one document. Returns false, and keeps the stored row, when a
+    /// document of the same record and sanitiser version is stored already.
+    pub fn put_document(&self, d: &NewDocument) -> Result<bool, StoreError> {
+        let changed = self.conn.execute(
+            "INSERT INTO documents
+             (record_id, sanitizer_version, text, text_sha256, truncated, duplicate_of,
+              stale, available_at, computed_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+             ON CONFLICT (record_id, sanitizer_version) DO NOTHING",
+            params![
+                d.record_id,
+                i64::from(d.sanitizer_version),
+                d.text,
+                d.text_sha256,
+                i64::from(d.truncated),
+                d.duplicate_of,
+                d.stale.map(i64::from),
+                instant_text(d.available_at),
+                instant_text(d.computed_at)
+            ],
+        )?;
+        Ok(changed == 1)
+    }
+
+    /// The documents with `available_at` strictly before `q.cut` and, when
+    /// `q.known_by` is set, `computed_at` at or before it; ordered by
+    /// `available_at` then `id`.
+    pub fn documents_before(&self, q: &DocumentQuery) -> Result<Vec<DocumentRow>, StoreError> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, record_id, sanitizer_version, text, text_sha256, truncated,
+                    duplicate_of, stale, available_at, computed_at
+             FROM documents
+             WHERE available_at < ?1
+               AND (?2 IS NULL OR computed_at <= ?2)
+             ORDER BY available_at, id",
+        )?;
+        let rows = stmt.query_and_then(
+            params![instant_text(q.cut), q.known_by.map(instant_text)],
+            document_row,
+        )?;
+        rows.collect()
     }
 }
