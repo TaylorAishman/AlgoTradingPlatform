@@ -11,9 +11,9 @@ pub struct Cleaned {
     pub truncated: bool,
 }
 
-/// Decodes `raw` lossily, removes control characters, collapses every run of
-/// white space to one space, trims both ends and keeps at most `max_chars`
-/// characters.
+/// Decodes `raw` lossily, removes control characters and the invisible format
+/// characters of the format list, collapses every run of white space to one
+/// space, trims both ends and keeps at most `max_chars` characters.
 pub fn clean(raw: &[u8], max_chars: usize) -> Cleaned {
     let decoded = String::from_utf8_lossy(raw);
     let mut text = String::new();
@@ -24,6 +24,23 @@ pub fn clean(raw: &[u8], max_chars: usize) -> Cleaned {
             continue;
         }
         if c.is_control() {
+            continue;
+        }
+        // Format list of Arch 6.8: invisible format characters (D-167).
+        let is_format = matches!(
+            c,
+            '\u{00AD}'
+                | '\u{061C}'
+                | '\u{180E}'
+                | '\u{200B}'..='\u{200F}'
+                | '\u{202A}'..='\u{202E}'
+                | '\u{2060}'..='\u{2064}'
+                | '\u{2066}'..='\u{206F}'
+                | '\u{FEFF}'
+                | '\u{FFF9}'..='\u{FFFB}'
+                | '\u{E0000}'..='\u{E007F}'
+        );
+        if is_format {
             continue;
         }
         if pending_space && !text.is_empty() {
