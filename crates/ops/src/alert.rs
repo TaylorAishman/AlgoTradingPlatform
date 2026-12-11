@@ -132,6 +132,7 @@ impl Alerter {
         let agent: ureq::Agent = ureq::Agent::config_builder()
             .timeout_global(Some(WEBHOOK_TIMEOUT))
             .max_redirects(0)
+            .proxy(None)
             .build()
             .into();
         agent
