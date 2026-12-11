@@ -424,3 +424,56 @@ strategy-features H36 (R-820 `sestm-v1`), as built
 - Non-finite score: `no_feature`, not counted in scored. A score exactly 0.5 (`==`): signal 0, no reason, not counted in scored (D-216: no tolerance band).
 - Tie rule, replacing "ties by symbol order": one order, score descending then symbol ascending; the first N long, the last N short; N <= scored / 2, so the sides never overlap.
 - Own `NotASession` check; the wrapper check also stays.
+
+## Revision 8: close the requirement gaps (2026-12-11)
+
+Source: the gap lines of `.devteam/state/gaps/frontier-research.md` from chains text-clean-format (T12, T13), model-reply-strict (X05), store-schema-constraints (D63) and store-features (D56 to D59).
+
+### Q-R13: how do the unbuilt readers of documents select documents by record kind, entity and time window?
+
+Built (D56): `documents_before(DocumentQuery { cut, known_by })` returns every document of every kind, entity and sanitizer version before the cut; `DocumentRow` carries `record_id` and no entity, kind or record field. The readers G46, G48 (`data-derive`), G51, G52 (`data-sestm`) and U13 (`agent-bundle`) need the entity or a record field and a bounded window.
+
+Answer: **A, add a scoped read.** New chain `store-document-scope`, After `store-features`: one code step with a red phase; Files `crates/store/src/pit.rs` plus one new test file.
+- `Store::documents_of(&self, q: &DocumentScope) -> Result<Vec<ScopedDocument>, StoreError>`.
+- `DocumentScope<'a> { kind: RecordKind, entity: Option<&'a str>, available_from: Option<DateTime<Utc>> (inclusive), cut: DateTime<Utc> (strict), known_by: Option<DateTime<Utc>> }`.
+- `ScopedDocument { document: DocumentRow, entity: String, external_id: String, fields_json: String }`, ordered `available_at`, `id`.
+- The join and the cut live in one SQL statement, as in `records_before`. `documents_before`, `DocumentQuery` and the committed D56 tests stay unedited.
+- `data-derive`, `data-sestm` and `agent-bundle` become After the new chain; one new requirement and one new D-n.
+- The Uses of the unbuilt steps G46, G51, G52 and U13 are corrected to name the document read (plan defect).
+
+### Assumptions (ratified)
+
+Revision mechanics
+- New IDs continue at R-940, D-232, Q-R13, D72, T18.
+- No committed step is edited. A choice no committed test asserts gets a test-only step with no red phase in a new chain, in new test files: `store-features-pins` (After `store-features`; four steps, `crates/store/tests/pit_documents_pins.rs`, `pit_features_pins.rs`, `pit_universe_pins.rs`, `pit_text_models_pins.rs`) and `text-clean-format-pins` (After `text-clean-format`; one step, `crates/text/tests/clean_format_ranges.rs`).
+- No chain for `model-reply-strict` or `store-schema-constraints`: requirement text only.
+- No `conflicts.md` entry affects this revision. No new ST-13 exception.
+
+text-clean-format
+- T12 (R-879): every code point of each Arch 6.8 range is dropped (160 in all), as built in `crates/text/src/normalize.rs`. One new requirement row; the pin step loops over the full ranges.
+- T13 (R-880): `clean(b"abc def", 6)` gives `abc de`, `truncated == true`; already asserted in `clean_cap.rs`; R-880's acceptance column gains the case; no step.
+
+model-reply-strict X05 (R-882)
+- A known role other than `assistant` returns `ModelError::Malformed`; the variant is pinned, the inner text is not an interface. R-882 and Arch 6.7 gain the statement; no step.
+
+store-schema-constraints D63 (R-886)
+- Closed at 52c36f4: each refusal compares a row count before and after, counted through `execute_raw` (`INSERT INTO temp.row_probe SELECT 1 FROM <table>`). R-886 names that method; no row-count API on `Store`; no step.
+
+store-features D56 (R-717), as built
+- `NewDocument<'a> { record_id: i64, sanitizer_version: u32, text: &'a str, text_sha256: &'a str, truncated: bool, duplicate_of: Option<i64>, stale: Option<bool>, available_at, computed_at: DateTime<Utc> }`; `DocumentRow`: `id: i64` first, then the same fields owned; `DocumentQuery { cut, known_by: Option<DateTime<Utc>> }`; derives `Debug, Clone, PartialEq, Eq`. D-191 (one field per column) extends to the `pit.rs` types.
+- The store does not compute or check `text_sha256` or `available_at`; the caller supplies both.
+- `records_without_document`: ordered by `id`, records of every kind. `documents_before`: ordered `available_at`, `id`; returns every sanitizer version and duplicates.
+- Reader rule (Arch 6.8): per record, the document of the greatest `sanitizer_version` among those passing `known_by`. (Owner may overturn.)
+
+store-features D57 (R-718), as built
+- `NewFeature<'a> { entity, name: &'a str, version: u32, period: &'a str, value: f64, available_at, computed_at, inputs_sha256: &'a str }`; `FeatureRow`: `id: i64` first, then owned fields; derives `Debug, Clone, PartialEq`.
+- A NaN or infinite value: `StoreError::Invalid`, whole batch refused, earlier rows untouched (precedent `put_records`, D-198).
+- "Exact duplicate": equal to a stored row, or an earlier row of the same batch, in the migration 0007 UNIQUE key (`entity`, `name`, `version`, `period`, `inputs_sha256`); not stored, counted in `duplicates`, also when `value` or `available_at` differs. (Owner may overturn; alternative: `StoreError::Invalid` for a same-key row with another value.) Caller rule in Arch 6.3: a corrected value needs another `inputs_sha256` or `version` (S1-R65). Pinned.
+
+store-features D58 (R-719), as built
+- `UniverseMember { symbol: String, kind: String, tradable: bool }`; `kind` the text `etf` or `stock` (like `NewProposal.status`, D-200). An enum is not chosen: it would change a built type and a committed test. (Owner may overturn.)
+- Empty `rows`: returns 0, stores nothing, the date stays unstored. A duplicate symbol in one batch or a `kind` outside the two: `StoreError::Sql`, whole batch rolled back. All pinned.
+
+store-features D59 (R-720), as built
+- `NewTextModel<'a> { name: &'a str, version: u32, fitted_through: NaiveDate, params_json, body_json: &'a str, n_articles: u32, created_at: DateTime<Utc> }`; `TextModelRow`: `id: i64` first, then owned fields; derives `Debug, Clone, PartialEq, Eq`.
+- Two versions with one name and `fitted_through`: `text_model_before` returns the highest `version` among those with `created_at <= known_by`; a greater `fitted_through` wins over a higher `version`. Pinned.
