@@ -377,3 +377,50 @@ strategy-pairs H30 (R-814) and replan
 Shared rules
 - The private `close_on` copies (`tsmom.rs`, `combo.rs`, `trend_ema.rs`, `xsmom.rs`, `pairs.rs`) stay; standards section 4 gains the precedence row (ST-15 permits, does not require, a helper). (Owner may overturn.)
 - `Erc` and `PairsGgr` keep no session check. The wrapper of `registry::build` (H38, unbuilt) returns `StrategyError::NotASession(asof)` for a non-session `asof` for all sixteen IDs before it calls the wrapped strategy; R-822 gains the acceptance case. (Owner may overturn.)
+
+## Revision 7: close the requirement gaps (2026-12-11)
+
+Source: the 10 lines of `.devteam/state/gaps/frontier-research.md` from chains strategy-alphas (H31, H32, H33) and strategy-features (H34, H35, H47, H36), plus their review notes.
+
+### Q-R12: which report does `lazy-prices-v1` use when the newest report was released inside the trade month T?
+
+Built (H35): only the newest `sim_cosine` point before cut(asof) is read; a release in month T makes the stock `not_in_window` from the release date to the end of the month, even when an older report lies in the window T-1..T-3. S165-X04 / X05: stocks enter in the month after release and are held for 3 months, rebalanced monthly.
+
+Answer: **A, use the newest report released before month T.** The signal is constant within a trade month (S165-X05). One code step with a red phase in a new chain After `strategy-features`: Files `crates/strategy/src/lazy.rs` plus a new test file; implementable with the existing `HistoryView::feature` (repeat the lookup with `before = available_at` of a month-T point). Every committed test of `lazy_prices.rs` stays green unedited; a stock whose only report is in month T stays `not_in_window`. Arch 6.8 row, D-150 and R-819 amended; one new requirement row sourced to a new D-n.
+
+### Assumptions (ratified)
+
+Revision mechanics
+- New IDs continue at R-933, D-224, H48, Q-R12.
+- No committed step is edited. Each ratified choice goes into Arch 6.5 / 6.8 and the acceptance column of R-815 to R-820. A choice no committed test asserts gets a test-only step with no red phase in new chains `strategy-alphas-pins` (After `strategy-alphas`) and `strategy-features-pins` (After `strategy-features`), in new `*_pins.rs` test files.
+- Gap items already asserted at the chain tips get only the requirement text: `non_finite` and the four other formulas through `Alpha`; the sestm tie order and NaN score; NaN `gpa` and NaN `sim_cosine`.
+- The wrong comment at `crates/strategy/tests/lazy_prices.rs:164-165` ("October to December 2023") is corrected to "December 2023 to February 2024" by a step of `strategy-features-pins` that lists that file; comment only.
+- `cards/research-alpha-mining.md` holds S149-D17..D35, C11, I02, I06 only in its "All items" list; the card is not edited. R-815's acceptance column quotes the definitions from `docs/reference/digest/sources/S149.md`.
+- Conflicts K1547, K1551, K1552, K1576, K1686, K1687, K1727 to K1730, K1744 to K1761 stay as resolved; K1729 stays at three months.
+
+strategy-alphas H31 (R-815), as built
+- `delay(x, d)`: `None` for `d >= len`; `delay(x, 0)` is the last value; empty series `None`. `delta(x, d)`: `None` for `d >= len`; `delta(x, 0) = 0`.
+- `sum`, `ts_min`, `ts_max`, `correlation` with `d = 0`: `None`. `correlation` with `d = 1`: `None`. A constant series gives its value in `sum`, `ts_min`, `ts_max`; the "constant series: `None`" edge row applies to `correlation` only.
+- `returns` with fewer than two closes: `None`.
+- Precondition: finite inputs, previous close > 0 (`StoreView`, D-211). Outside it, pinned as built and not a guarantee: `returns` with previous close 0 gives inf or NaN; `ts_min` / `ts_max` skip NaN (all-NaN window gives NaN); `sum` and `delta` propagate NaN; `sign(NaN)` is NaN; `sign(-0.0) = 0`.
+
+strategy-alphas H32 (R-816), as built
+- Bars needed: `006` 10, `009` 6, `012` 2, `023` 20, `101` 1. `alpha_value` takes the bare formula number (`"006"`); any other text gives `None`. `006` with enough bars and a constant open or volume window is `Some(NaN)`, hence `non_finite`.
+
+strategy-alphas H33 (R-817), as built
+- `insufficient_history` when the bars from `adj_bars(symbol, asof, needed)` are fewer than needed or their dates differ from the calendar sessions ending at `asof`.
+- `non_finite` is tested on the value only, after `insufficient_history`; no input guard (precondition bar fields finite, D-211). (Owner may overturn; alternative: a guard on every field read.)
+- `Alpha::new` with an unknown ID: `StrategyError::Invalid` pinned; text not an interface. `Alpha::signals` holds no kind check (the R-822 wrapper filters stocks) and holds its own `NotASession` check.
+
+strategy-features H34 (R-818 `gpa-v1`), as built
+- Every non-finite `gpa` is `no_feature`. Own `NotASession` check; the wrapper check also stays. `session_cut(asof)` of `None`: `StrategyError::Invalid`, unreachable for a real date, no test. A `financial` stock gets no entry and does not count toward the minimum of 5.
+
+strategy-features H35, H47 (R-819 `lazy-prices-v1`), apart from Q-R12
+- No session after `asof`: `Err(StrategyError::Invalid)`, variant pinned. Non-session `asof`: `NotASession`, tested before the next-session lookup. No financial skip (S165, D-150 name none). Non-finite `sim_cosine`: `no_feature`, tested before the window. "Fewer than 5" means fewer than 5 eligible stocks.
+
+strategy-features H36 (R-820 `sestm-v1`), as built
+- `FeaturePoint.period` is the ISO date `YYYY-MM-DD` (`NaiveDate::to_string`), compared as text with `asof` (R-730).
+- Only the newest point before the cut is read; a newer point of another period hides an older point of period `asof`: `no_feature`.
+- Non-finite score: `no_feature`, not counted in scored. A score exactly 0.5 (`==`): signal 0, no reason, not counted in scored (D-216: no tolerance band).
+- Tie rule, replacing "ties by symbol order": one order, score descending then symbol ascending; the first N long, the last N short; N <= scored / 2, so the sides never overlap.
+- Own `NotASession` check; the wrapper check also stays.
