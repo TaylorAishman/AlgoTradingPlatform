@@ -1,4 +1,4 @@
-//! Point-in-time records: payloads, fetches, records and documents.
+//! Point-in-time records: payloads, fetches, records, documents and features.
 
 use std::collections::BTreeMap;
 
@@ -145,6 +145,33 @@ pub struct DocumentRow {
     pub computed_at: DateTime<Utc>,
 }
 
+/// One computed feature value of an entity for a period, from inputs of the given hash.
+#[derive(Debug, Clone, PartialEq)]
+pub struct NewFeature<'a> {
+    pub entity: &'a str,
+    pub name: &'a str,
+    pub version: u32,
+    pub period: &'a str,
+    pub value: f64,
+    pub available_at: DateTime<Utc>,
+    pub computed_at: DateTime<Utc>,
+    pub inputs_sha256: &'a str,
+}
+
+/// A stored row of `features`, one field per column.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FeatureRow {
+    pub id: i64,
+    pub entity: String,
+    pub name: String,
+    pub version: u32,
+    pub period: String,
+    pub value: f64,
+    pub available_at: DateTime<Utc>,
+    pub computed_at: DateTime<Utc>,
+    pub inputs_sha256: String,
+}
+
 /// A point-in-time read of documents available strictly before `cut` and,
 /// when `known_by` is set, computed at or before it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -249,6 +276,26 @@ fn document_row(row: &Row) -> Result<DocumentRow, StoreError> {
         stale: stale.map(|v| v != 0),
         available_at: text_instant(&available_at)?,
         computed_at: text_instant(&computed_at)?,
+    })
+}
+
+/// Decodes one `features` row selected with the columns of [`FeatureRow`] in field order.
+fn feature_row(row: &Row) -> Result<FeatureRow, StoreError> {
+    let version: i64 = row.get(3)?;
+    let version = u32::try_from(version)
+        .map_err(|_| StoreError::Codec(format!("invalid version {version}")))?;
+    let available_at: String = row.get(6)?;
+    let computed_at: String = row.get(7)?;
+    Ok(FeatureRow {
+        id: row.get(0)?,
+        entity: row.get(1)?,
+        name: row.get(2)?,
+        version,
+        period: row.get(4)?,
+        value: row.get(5)?,
+        available_at: text_instant(&available_at)?,
+        computed_at: text_instant(&computed_at)?,
+        inputs_sha256: row.get(8)?,
     })
 }
 
@@ -436,6 +483,70 @@ impl Store {
         let rows = stmt.query_and_then(
             params![instant_text(q.cut), q.known_by.map(instant_text)],
             document_row,
+        )?;
+        rows.collect()
+    }
+
+    /// Stores a batch of features in one transaction, all or none. A feature equal to a
+    /// stored one in entity, name, version, period and `inputs_sha256` is not stored and is
+    /// counted in `duplicates`. A batch holding a value that is not finite is refused whole
+    /// with `StoreError::Invalid`.
+    pub fn put_features(&self, rows: &[NewFeature]) -> Result<PutStats, StoreError> {
+        if let Some(i) = rows.iter().position(|f| !f.value.is_finite()) {
+            return Err(StoreError::Invalid(format!(
+                "feature {i} of the batch has a value that is not finite"
+            )));
+        }
+        let tx = self.conn.unchecked_transaction()?;
+        let inserted = {
+            let mut insert = tx.prepare(
+                "INSERT INTO features
+                 (entity, name, version, period, value, available_at, computed_at, inputs_sha256)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+                 ON CONFLICT (entity, name, version, period, inputs_sha256) DO NOTHING",
+            )?;
+            rows.iter()
+                .map(|f| {
+                    Ok(insert.execute(params![
+                        f.entity,
+                        f.name,
+                        i64::from(f.version),
+                        f.period,
+                        f.value,
+                        instant_text(f.available_at),
+                        instant_text(f.computed_at),
+                        f.inputs_sha256
+                    ])?)
+                })
+                .sum::<Result<usize, StoreError>>()?
+        };
+        tx.commit()?;
+        Ok(PutStats {
+            inserted,
+            duplicates: rows.len() - inserted,
+        })
+    }
+
+    /// Every version of the features of `entity` and `name` with, when `known_by` is set,
+    /// `computed_at` at or before it; ordered by `available_at` then `id`.
+    pub fn features_known(
+        &self,
+        entity: &str,
+        name: &str,
+        known_by: Option<DateTime<Utc>>,
+    ) -> Result<Vec<FeatureRow>, StoreError> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, entity, name, version, period, value, available_at, computed_at,
+                    inputs_sha256
+             FROM features
+             WHERE entity = ?1
+               AND name = ?2
+               AND (?3 IS NULL OR computed_at <= ?3)
+             ORDER BY available_at, id",
+        )?;
+        let rows = stmt.query_and_then(
+            params![entity, name, known_by.map(instant_text)],
+            feature_row,
         )?;
         rows.collect()
     }
