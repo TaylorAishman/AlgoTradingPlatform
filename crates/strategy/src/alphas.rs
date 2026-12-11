@@ -1,9 +1,20 @@
 //! The `alpha101-*` formulas and strategy (Arch 6.5, D-148). Bars are oldest first; every window
 //! ends at the last bar, the signal date.
 
-use pt_core::view::AdjBar;
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use chrono::NaiveDate;
+use pt_calendar::calendar::TradingCalendar;
+use pt_core::signal::SignalSet;
+use pt_core::types::Symbol;
+use pt_core::view::{AdjBar, HistoryView};
 
 use crate::alpha_ops::{correlation, delta, sign, sum, ts_max, ts_min};
+use crate::error::StrategyError;
+use crate::rank::demean_unit_gross;
+use crate::registry::ToolContext;
+use crate::strategy::Strategy;
 
 /// Alpha#006: the window of the open-volume correlation, in sessions (S149-F023).
 const ALPHA_006_DAYS: usize = 10;
@@ -15,6 +26,11 @@ const ALPHA_023_MEAN_DAYS: usize = 20;
 const ALPHA_023_DELTA_DAYS: usize = 2;
 /// Alpha#101: the constant added to the range, as S149-F118 prints it.
 const ALPHA_101_RANGE_OFFSET: f64 = 0.001;
+
+/// The text before the formula number in a tool ID (Arch 6.5).
+const ID_PREFIX: &str = "alpha101-";
+/// The text after the formula number in a tool ID (Arch 6.5).
+const ID_SUFFIX: &str = "-v1";
 
 /// The raw value of the alpha101 formula `id` ("006", "009", "012", "023" or "101") on `bars`,
 /// before normalisation (R-816). `None` for an unknown `id` or fewer bars than the formula needs.
@@ -86,4 +102,109 @@ fn alpha_023(bars: &[AdjBar]) -> Option<f64> {
 fn alpha_101(bars: &[AdjBar]) -> Option<f64> {
     let bar = bars.last()?;
     Some((bar.close - bar.open) / ((bar.high - bar.low) + ALPHA_101_RANGE_OFFSET))
+}
+
+/// The number of bars, one per session ending at the signal date, that formula `formula` reads;
+/// `None` for an unknown formula.
+fn bars_needed(formula: &str) -> Option<usize> {
+    match formula {
+        "006" => Some(ALPHA_006_DAYS),
+        "009" => Some(ALPHA_009_DAYS + 1),
+        "012" => Some(2),
+        "023" => Some(ALPHA_023_MEAN_DAYS.max(ALPHA_023_DELTA_DAYS + 1)),
+        "101" => Some(1),
+        _ => None,
+    }
+}
+
+/// One `alpha101-*` tool: the demeaned, unit-gross values of its formula over the universe
+/// (R-817, Arch 6.8).
+#[derive(Debug, Clone)]
+pub struct Alpha {
+    id: String,
+    formula: String,
+    bars: usize,
+    calendar: Arc<TradingCalendar>,
+}
+
+impl Alpha {
+    /// Builds the tool `id` (`alpha101-<formula>-v1`) from the context's calendar.
+    /// An unknown `id` gives `StrategyError::Invalid`.
+    pub fn new(id: &str, ctx: &ToolContext) -> Result<Alpha, StrategyError> {
+        let formula = id
+            .strip_prefix(ID_PREFIX)
+            .and_then(|rest| rest.strip_suffix(ID_SUFFIX))
+            .unwrap_or_default();
+        let Some(bars) = bars_needed(formula) else {
+            return Err(StrategyError::Invalid(format!("unknown alpha \"{id}\"")));
+        };
+        Ok(Alpha {
+            id: id.to_string(),
+            formula: formula.to_string(),
+            bars,
+            calendar: ctx.calendar.clone(),
+        })
+    }
+
+    /// The raw value of `symbol` at `asof`, or its reason: `insufficient_history` when a bar of
+    /// the sessions the formula reads is missing, `non_finite` when the value is not finite.
+    fn value(
+        &self,
+        view: &dyn HistoryView,
+        symbol: &Symbol,
+        asof: NaiveDate,
+    ) -> Result<f64, &'static str> {
+        let bars = view.adj_bars(symbol, asof, self.bars);
+        let Some(first) = bars.first() else {
+            return Err("insufficient_history");
+        };
+        let dates: Vec<NaiveDate> = bars.iter().map(|b| b.date).collect();
+        let sessions = self.calendar.sessions_between(first.date, asof);
+        if bars.len() < self.bars || dates.as_slice() != sessions {
+            return Err("insufficient_history");
+        }
+        match alpha_value(&self.formula, &bars) {
+            None => Err("insufficient_history"),
+            Some(v) if !v.is_finite() => Err("non_finite"),
+            Some(v) => Ok(v),
+        }
+    }
+}
+
+impl Strategy for Alpha {
+    fn id(&self) -> &str {
+        &self.id
+    }
+
+    fn params_canonical(&self) -> String {
+        String::new()
+    }
+
+    fn signals(
+        &self,
+        universe: &[Symbol],
+        asof: NaiveDate,
+        view: &dyn HistoryView,
+    ) -> Result<SignalSet, StrategyError> {
+        if !self.calendar.is_session(asof) {
+            return Err(StrategyError::NotASession(asof));
+        }
+        let results: Vec<(Symbol, Result<f64, &'static str>)> = universe
+            .iter()
+            .map(|symbol| (symbol.clone(), self.value(view, symbol, asof)))
+            .collect();
+        let values: BTreeMap<Symbol, f64> = results
+            .iter()
+            .filter_map(|(symbol, r)| r.ok().map(|v| (symbol.clone(), v)))
+            .collect();
+        let ineligible: BTreeMap<Symbol, String> = results
+            .iter()
+            .filter_map(|(symbol, r)| r.err().map(|e| (symbol.clone(), e.to_string())))
+            .collect();
+        Ok(SignalSet {
+            asof,
+            signals: demean_unit_gross(&values),
+            ineligible,
+        })
+    }
 }
