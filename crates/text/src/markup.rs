@@ -58,11 +58,10 @@ fn remove_elements(html: &str, name: &str, nests: bool, drop_if: fn(&str) -> boo
 /// `start` in lower-case text, or `None` when it is never closed. When `nests`
 /// holds, each nested opening tag of the same name needs its own closing tag.
 fn find_element_end(lower: &str, name: &str, start: usize, nests: bool) -> Option<usize> {
-    let close = format!("</{name}>");
     let mut depth = 1;
     let mut pos = start + 1;
     loop {
-        let close_at = pos + lower[pos..].find(&close)?;
+        let (close_at, close_end) = find_close_tag(lower, name, pos)?;
         let nested_open = if nests {
             find_open_tag(lower, name, pos).filter(|&open| open < close_at)
         } else {
@@ -75,13 +74,37 @@ fn find_element_end(lower: &str, name: &str, start: usize, nests: bool) -> Optio
             }
             None => {
                 depth -= 1;
-                pos = close_at + close.len();
+                pos = close_end;
                 if depth == 0 {
                     return Some(pos);
                 }
             }
         }
     }
+}
+
+/// Finds the next closing tag of `name` at or after `from` in lower-case text:
+/// `</name`, zero or more white-space characters, then `>`. Returns the index
+/// of its `<` and the index just past its `>`.
+fn find_close_tag(lower: &str, name: &str, from: usize) -> Option<(usize, usize)> {
+    let close = format!("</{name}");
+    let mut pos = from;
+    while let Some(offset) = lower[pos..].find(&close) {
+        let start = pos + offset;
+        let after = start + close.len();
+        let mut end = after;
+        for c in lower[after..].chars() {
+            if c == '>' {
+                return Some((start, end + c.len_utf8()));
+            }
+            if !c.is_whitespace() {
+                break;
+            }
+            end += c.len_utf8();
+        }
+        pos = after;
+    }
+    None
 }
 
 /// Finds the next opening tag `<name` at or after `from` in lower-case text,
