@@ -1,7 +1,7 @@
 //! Agent records: context bundles, model calls and proposals.
 
 use chrono::{DateTime, NaiveDate, SecondsFormat, Utc};
-use rusqlite::params;
+use rusqlite::{params, OptionalExtension};
 
 use crate::db::Store;
 use crate::error::StoreError;
@@ -391,5 +391,45 @@ impl Store {
             ))
         })?;
         raws.map(|raw| decode_proposal(raw?)).collect()
+    }
+
+    /// The latest `valid` proposal of the agent and seed whose session is on
+    /// or before `asof`, or `None` (R-724). Invalid and error rows are skipped.
+    pub fn effective_allocation(
+        &self,
+        agent_id: &str,
+        seed: i64,
+        asof: NaiveDate,
+    ) -> Result<Option<ProposalRow>, StoreError> {
+        let raw: Option<RawProposal> = self
+            .conn
+            .query_row(
+                "SELECT id, agent_id, session, seed, bundle_sha256, status, reason,
+                        allocation_json, allocatable_json, created_at
+                 FROM proposals
+                 WHERE agent_id = ?1 AND seed = ?2 AND status = 'valid' AND session <= ?3
+                 ORDER BY session DESC
+                 LIMIT 1",
+                params![agent_id, seed, date_to_text(asof)],
+                |r| {
+                    Ok((
+                        r.get(0)?,
+                        r.get(1)?,
+                        r.get(2)?,
+                        r.get(3)?,
+                        r.get(4)?,
+                        r.get(5)?,
+                        r.get(6)?,
+                        r.get(7)?,
+                        r.get(8)?,
+                        r.get(9)?,
+                    ))
+                },
+            )
+            .optional()?;
+        match raw {
+            Some(raw) => Ok(Some(decode_proposal(raw)?)),
+            None => Ok(None),
+        }
     }
 }
