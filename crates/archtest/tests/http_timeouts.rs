@@ -171,10 +171,7 @@ fn every_agent_builder_is_direct() {
             .map(|(f, c)| (f.to_string(), c.to_string()))
             .collect()
     };
-    assert_eq!(
-        missing_direct_calls(&workspace_sources()),
-        pairs(&[("crates/ops/src/alert.rs", ".proxy(None)"),])
-    );
+    assert_eq!(missing_direct_calls(&workspace_sources()), pairs(&[]));
 }
 
 fn sample_pairs(text: &str) -> Vec<(String, String)> {
