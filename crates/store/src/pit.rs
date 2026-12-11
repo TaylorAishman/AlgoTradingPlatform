@@ -1,8 +1,9 @@
-//! Point-in-time records: payloads, fetches, records, documents and features.
+//! Point-in-time records: payloads, fetches, records, documents, features and universe
+//! snapshots.
 
 use std::collections::BTreeMap;
 
-use chrono::{DateTime, SecondsFormat, Utc};
+use chrono::{DateTime, NaiveDate, SecondsFormat, Utc};
 use rusqlite::{params, OptionalExtension, Row, Statement};
 use sha2::{Digest, Sha256};
 
@@ -180,6 +181,25 @@ pub struct DocumentQuery {
     pub known_by: Option<DateTime<Utc>>,
 }
 
+/// One symbol of the universe on a date; `kind` is the text `etf` or `stock`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UniverseMember {
+    pub symbol: String,
+    pub kind: String,
+    pub tradable: bool,
+}
+
+/// A date as `YYYY-MM-DD`, so text order is date order.
+fn date_text(d: NaiveDate) -> String {
+    d.format("%Y-%m-%d").to_string()
+}
+
+/// Decode text written by [`date_text`].
+fn text_date(s: &str) -> Result<NaiveDate, StoreError> {
+    NaiveDate::parse_from_str(s, "%Y-%m-%d")
+        .map_err(|e| StoreError::Codec(format!("invalid date {s:?}: {e}")))
+}
+
 /// An instant as RFC 3339 UTC with nine fractional digits, so text order is time order.
 fn instant_text(t: DateTime<Utc>) -> String {
     t.to_rfc3339_opts(SecondsFormat::Nanos, true)
@@ -276,6 +296,16 @@ fn document_row(row: &Row) -> Result<DocumentRow, StoreError> {
         stale: stale.map(|v| v != 0),
         available_at: text_instant(&available_at)?,
         computed_at: text_instant(&computed_at)?,
+    })
+}
+
+/// Decodes one `universe_snapshots` row selected as `symbol, kind, tradable`.
+fn universe_member(row: &Row) -> Result<UniverseMember, StoreError> {
+    let tradable: i64 = row.get(2)?;
+    Ok(UniverseMember {
+        symbol: row.get(0)?,
+        kind: row.get(1)?,
+        tradable: tradable != 0,
     })
 }
 
@@ -549,5 +579,58 @@ impl Store {
             feature_row,
         )?;
         rows.collect()
+    }
+
+    /// Stores the universe of `date` in one transaction, all or none, and returns the
+    /// number of rows stored. A date that is stored already is not written again: its
+    /// rows are kept and the call returns 0.
+    pub fn put_universe_snapshot(
+        &self,
+        date: NaiveDate,
+        rows: &[UniverseMember],
+    ) -> Result<usize, StoreError> {
+        let date = date_text(date);
+        let tx = self.conn.unchecked_transaction()?;
+        let stored: bool = tx.query_row(
+            "SELECT EXISTS (SELECT 1 FROM universe_snapshots WHERE date = ?1)",
+            params![date],
+            |r| r.get(0),
+        )?;
+        if stored {
+            return Ok(0);
+        }
+        let inserted = {
+            let mut insert = tx.prepare(
+                "INSERT INTO universe_snapshots (date, symbol, kind, tradable)
+                 VALUES (?1, ?2, ?3, ?4)",
+            )?;
+            rows.iter()
+                .map(|m| {
+                    Ok(insert.execute(params![date, m.symbol, m.kind, i64::from(m.tradable)])?)
+                })
+                .sum::<Result<usize, StoreError>>()?
+        };
+        tx.commit()?;
+        Ok(inserted)
+    }
+
+    /// The universe stored for `date`, ordered by symbol; empty when the date is not stored.
+    pub fn universe_on(&self, date: NaiveDate) -> Result<Vec<UniverseMember>, StoreError> {
+        let mut stmt = self.conn.prepare(
+            "SELECT symbol, kind, tradable
+             FROM universe_snapshots
+             WHERE date = ?1
+             ORDER BY symbol",
+        )?;
+        let rows = stmt.query_and_then(params![date_text(date)], universe_member)?;
+        rows.collect()
+    }
+
+    /// The earliest stored universe date; `None` when no snapshot is stored.
+    pub fn first_universe_date(&self) -> Result<Option<NaiveDate>, StoreError> {
+        let first: Option<String> =
+            self.conn
+                .query_row("SELECT MIN(date) FROM universe_snapshots", [], |r| r.get(0))?;
+        first.as_deref().map(text_date).transpose()
     }
 }
