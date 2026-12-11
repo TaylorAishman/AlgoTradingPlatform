@@ -77,6 +77,11 @@ impl HttpClient {
         let agent: ureq::Agent = ureq::Agent::config_builder()
             .http_status_as_error(false)
             .timeout_global(Some(timeout))
+            // A 3xx is returned as the reply, never followed (R-905).
+            .max_redirects(0)
+            // Connect straight to the endpoint, whatever the proxy environment
+            // variables say (R-906).
+            .proxy(None)
             .build()
             .into();
         Self {
