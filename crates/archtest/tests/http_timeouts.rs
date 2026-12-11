@@ -174,7 +174,6 @@ fn every_agent_builder_is_direct() {
     assert_eq!(
         missing_direct_calls(&workspace_sources()),
         pairs(&[
-            ("crates/alpaca/src/http.rs", ".max_redirects(0)"),
             ("crates/alpaca/src/http.rs", ".proxy(None)"),
             ("crates/ops/src/alert.rs", ".proxy(None)"),
         ])
