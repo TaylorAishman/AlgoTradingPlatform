@@ -160,6 +160,11 @@ fn read_message(value: &Value) -> Result<Message, ModelError> {
         .ok_or_else(|| ModelError::Malformed("message has no role".to_string()))?;
     let role = Role::from_wire(role_text)
         .ok_or_else(|| ModelError::Malformed(format!("unknown role {role_text:?}")))?;
+    if role != Role::Assistant {
+        return Err(ModelError::Malformed(format!(
+            "reply role {role_text:?} is not \"assistant\""
+        )));
+    }
     let content = match value.get("content") {
         None | Some(Value::Null) => None,
         Some(Value::String(text)) => Some(text.clone()),
