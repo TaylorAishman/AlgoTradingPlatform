@@ -1,5 +1,9 @@
 //! Cleaning of raw text: decoding, normalization and truncation.
 
+/// Version of the cleaning rules; a stored document records the version that
+/// produced it.
+pub const SANITIZER_VERSION: u32 = 1;
+
 /// Text after cleaning, with a flag set when the length cap cut it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Cleaned {
