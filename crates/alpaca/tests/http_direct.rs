@@ -36,14 +36,21 @@ fn get_trading_ignores_the_proxy_variables() {
     let proxy = TcpListener::bind("127.0.0.1:0").expect("bind proxy");
     proxy.set_nonblocking(true).expect("nonblocking");
     let proxy_url = format!("http://127.0.0.1:{}", proxy.local_addr().unwrap().port());
-    for name in [
+    let all_eight = [
         "HTTP_PROXY",
         "http_proxy",
         "HTTPS_PROXY",
         "https_proxy",
         "ALL_PROXY",
         "all_proxy",
-    ] {
+        "NO_PROXY",
+        "no_proxy",
+    ];
+    let previous: Vec<_> = all_eight
+        .iter()
+        .map(|name| (*name, std::env::var_os(name)))
+        .collect();
+    for name in &all_eight[..6] {
         std::env::set_var(name, &proxy_url);
     }
     std::env::remove_var("NO_PROXY");
@@ -76,6 +83,14 @@ fn get_trading_ignores_the_proxy_variables() {
     let result = http.get_trading("/v2/account");
     server.unblock();
     let seen = handle.join().expect("server thread");
+    let proxy_poll = proxy.accept();
+
+    for (name, value) in previous {
+        match value {
+            Some(value) => std::env::set_var(name, value),
+            None => std::env::remove_var(name),
+        }
+    }
 
     assert_eq!(result.expect("direct reply"), "{}");
     assert_eq!(
@@ -86,8 +101,12 @@ fn get_trading_ignores_the_proxy_variables() {
             Some("FAKESECRET".to_string())
         )]
     );
-    assert!(
-        proxy.accept().is_err(),
-        "the proxy listener received a connection"
-    );
+    match proxy_poll {
+        Ok(_) => panic!("the proxy listener received a connection"),
+        Err(err) => assert_eq!(
+            err.kind(),
+            std::io::ErrorKind::WouldBlock,
+            "the proxy poll must return WouldBlock"
+        ),
+    }
 }
