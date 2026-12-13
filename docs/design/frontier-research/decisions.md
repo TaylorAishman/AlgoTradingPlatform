@@ -670,3 +670,49 @@ U03, bundle (R-741, R-743, Arch 6.6, 6.9): new specification
 Effects on unbuilt steps of `agent-bundle` (text and Uses only)
 - U11: `prices` come from `Store::bars_asof(.., Adjustment::All, data.feed, .., Some(created_at))`; the close is converted with `to_f64`. `previous_allocation` is `proposal::from_json` of the stored `allocation_json`.
 - U13: see Q-R21.
+
+## Revision 12: close the requirement gaps (2026-12-13)
+
+Source: the 15 gap lines of `.devteam/state/gaps/frontier-research.md` from chain skeleton-agent (U03, U04, U05, U06). Built code read at U03 f6e5c89, U30 efa6a71, U04 68ad431, U05 1805b88, U06 1e287ac.
+
+### Q-R22: among `observation` records of one entity that share one `available_at`, which are "the latest 3" for `macro`?
+
+Built (U05): one `records_before` read walked from the end; the tie falls to the greatest store `id` (payload row order). Every row first stored by one fetch shares one `available_at`, so the tie is the common case.
+
+Answer: **order by `available_at`, then `published_at` (`None` first), then `id`.** Independent of the payload's row order and of the text of the field `date`. One code step with a red phase on `crates/agent/src/store_view.rs`, in chain `agent-bundle` before U11, with a new R row. U05's committed tests stay green (no tie in them); U06 is untouched.
+
+### Q-R23: does the agent ID's prompt hash cover more than `SYSTEM_PROMPT`?
+
+Answer: **no; `prompt_sha256` is `sha256_hex(SYSTEM_PROMPT)`**, for both `model_calls.prompt_sha256` and `AgentSpec.prompt_sha256`, as U06's tests assert. The tool definitions of `toolspec::definitions()` and the framing of `initial_messages` / `data_block` are not in the agent ID; they are covered by known-answer pins (A2, A3).
+
+### Q-R24: is the unbounded `records_before` read of `load_inputs` kept?
+
+Answer: **kept, with a T3 measure.** The single read with `entity = None`, `available_from = None`, `limit = u32::MAX` is ratified (D-262 gives the same limit for U13). Arch 8.3 gains one T3 row: `load_inputs` on 50,000 `observation` records of 20 entities before the cut, under 1 s in release profile, built by one test-only step. No optimisation without a measurement.
+
+### Assumptions (ratified)
+
+Revision mechanics
+- New IDs continue after R-958, D-264, Q-R21, U35.
+- No committed step is edited: U01 to U06 and U30 stay as committed.
+- No `conflicts.md` entry affects this revision. No new guardrail row except the T3 measure of Q-R24.
+- New code steps go in `agent-bundle` (After skeleton-agent, file `store_view.rs`, before U11). New test-only pins go in `agent-format-pins` as new test files.
+
+Ratified as built (wording or pins only)
+- A1 (U03, R-741 (4)): both offsets are from 2024-03-01T21:00:00Z. R-741 and the Arch 6.9 Instants row are reworded to "1,500 microseconds after 2024-03-01T21:00:00Z" and "1 ns after 2024-03-01T21:00:00Z".
+- A2 (U04): the separator between the two blocks is two line feeds. Pinned: `initial_messages("{\"v\":1}", {a})` gives the user content `<<<DATA bundle>>>\n{"v":1}\n<<<END bundle>>>\n\n<<<DATA allocatable>>>\n["a"]\n<<<END allocatable>>>`.
+- A3 (U04): the allocatable list is a compact JSON array of strings in byte order, as `serde_json` writes it, passed through `data_block`; the empty set is `[]`. Both messages have empty `tool_calls` and no `tool_call_id`.
+- A4 (U04): `SYSTEM_PROMPT` is the text of `crates/agent/prompts/system-v1.txt` at 68ad431: 960 bytes, ASCII, ending in one line feed, SHA-256 `2d91ef9c152bad4e94cfdffbcac372d17ac4a90c0ce25975633217bd61ca2853`. Pinned by that hash plus the schema line. A new wording is a new agent ID (D-128).
+- A7 (U05): `load_inputs` returns `universe` in symbol order and `strategies` in id order. The order of `macro_rows` and of the record lists of U11 to U13 is not specified, because `build` sorts every section.
+- A8: "latest 3" counts records, not distinct dates. A correction is its own record (S1-R65).
+- A10 (D-263): a test-only pin: a `value` of 5,000 characters gives a row `value` of `agent.max_text_chars` characters; `date` likewise.
+- A11 (Arch 6.6): `Result<T>` in every `pt-agent` signature of Arch 6.6 reads `Result<T, AgentError>`. No alias is declared.
+- A12 (U05): `session_cut` returning `None` gives `AgentError::Invalid("no session cut on <date>")`; a store read failure gives `AgentError::Store(<Display of the StoreError>)`; a `fields_json` that is not a JSON object of strings gives `AgentError::Store("fields of record <id>: ...")`. No message text is an interface.
+
+Not ratified as built (code changes)
+- A5 (U05): with no snapshot, kind is `stock` when the symbol is in `[[stocks]]`, else `etf` (R-732). Built by the uncommitted U14 (R-828 amended, with a red case). R-759 is reworded "as built by U05 every configured instrument is `etf`; U14 applies `[[stocks]]`".
+- A6 (U05): `entity` is cleaned with `agent.max_text_chars` wherever it is written: `macro.series`, `filings.symbol`, `headlines.symbol`, and `entity` and `external_id` in the `records` tool result. Grouping for "latest 3 per entity" stays on the stored entity. One code step with a red phase for `series` in `agent-bundle` before U11; text only for the unbuilt U12, U13 and U08.
+
+U06 (readings as committed at 1e287ac; R-751 gains text only)
+- A14: the bundle hash is `sha256_hex(build(&load_inputs(store, cfg, agent_id, allocatable, session, created_at), cfg.agent.max_bundle_bytes))`; `created_at` is the clock reading cut to whole seconds. `bundles.sha256`, `model_calls.bundle_sha256` and `proposals.bundle_sha256` hold that one hash.
+- A15: `created_at` of `model_calls` and `proposals` rows is one reading of the clock when the row is written, not truncated; `latency_ms` is `ChatReply.latency_ms`, never compared in a test. For the unbuilt U25 (R-753): a call that ends in a `ModelError` logs `latency_ms` 0.
+- As built by U06 and left to later steps: `tools: []` until U09; a model error or a refused reply returns `Err` and stops at that seed until U25; no reuse of a stored bundle `created_at` until U26; the allowlist is not applied until U27.
