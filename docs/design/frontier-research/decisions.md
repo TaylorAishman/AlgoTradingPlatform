@@ -477,3 +477,63 @@ store-features D58 (R-719), as built
 store-features D59 (R-720), as built
 - `NewTextModel<'a> { name: &'a str, version: u32, fitted_through: NaiveDate, params_json, body_json: &'a str, n_articles: u32, created_at: DateTime<Utc> }`; `TextModelRow`: `id: i64` first, then owned fields; derives `Debug, Clone, PartialEq, Eq`.
 - Two versions with one name and `fitted_through`: `text_model_before` returns the highest `version` among those with `created_at <= known_by`; a greater `fitted_through` wins over a higher `version`. Pinned.
+
+## Revision 9: close the requirement gaps (2026-12-12)
+
+Source: the 16 gap lines of `.devteam/state/gaps/frontier-research.md` from chains ops-direct (Q23), strategy-registry (H37, H39), strategy-features-pins (H55), skeleton-sources (S01, S02) and data-view (G54).
+
+### Q-R14: what does `extract` store for a mapped field, other than `external_id` and `published_at`, whose JSON value is an array or an object?
+
+R-730 reads the headline field `symbols` as comma text (`AAPL,MSFT`); a JSON pointer alone cannot produce that text from a JSON array. The digest holds no wire format of any source (Arch 2.3).
+
+Answer: **A, join scalars, reject the rest.** An array whose elements are all scalars (string, number, boolean) is stored as the scalar texts joined with `,`; an empty array gives the empty text. An object, or an array that holds an object, an array or a null, rejects the row with the field name as the reason. A list tag reaches R-730 as `AAPL,MSFT` with no change to G51; an element that itself holds `,` cannot be told from two elements; a mapping that points at an object shows in `rejected=<n>` of `trader ingest tick`.
+
+### Assumptions (ratified)
+
+Revision mechanics
+- New IDs continue at R-946, D-240, Q-R14, E46, G55, H57, S21: the highest in use are R-945, D-239, Q-R13, E45, G54, H56, S20.
+- No committed step is edited and no step is added to an in-flight chain (`data-view`, `skeleton-sources`, `strategy-registry`, `strategy-features-pins`). Each pin goes in a new single-step, test-only chain After the chain it pins: `alpaca-direct-test` (After `alpaca-direct`), `strategy-registry-pins` (After `strategy-registry`), `sources-instant-pins` (After `skeleton-sources`), `data-view-pins` (After `data-view`). One new step S22 goes at the head of the unbuilt chain `sources-io`. No existing chain gains an After.
+- `skeleton-sources` keeps its five steps; only requirement text and the Reqs wording of its uncommitted step S02 change; the locked `crates/sources/tests/extract_rows.rs` stays unedited.
+- No `conflicts.md` entry affects this revision: K1746 stays resolved by Q4; K1664 belongs to the later intraday phase. No new ST-13 exception, no new guardrail row.
+
+skeleton-sources S02 (R-772)
+- A body that `serde_json::from_slice` refuses, a `rows` pointer that finds nothing, and one that finds a non-array each return `SourcesError::Shape`; R-772 and the shared edge row gain it. The inner text names the pointer or the JSON type found, holds no value of the body, and is not an interface.
+- R-772's acceptance is extended to exactly what the locked test asserts (D-130, D-132): `rows = ""` reads a top-level array; an empty array gives no rows and no rejects; the three `Shape` cases; a string with escapes is kept verbatim; two equal rows are both returned (the store collapses them, R-715); the second row with `realtime = "soon"` gives `rejected == [(1, "published_at")]` and keeps `a1`. S02 Reqs stay `R-772`; R-775 (S05) keeps the cases S02 does not reach. The shared edge row "R-772 to R-775" is split per requirement.
+- A missing or JSON `null` value of a field other than the two reserved ones: the field is omitted and the row kept (owner may overturn; alternative: reject the row). R-727, R-728 and R-786 presuppose stored records that lack a mapped field; the payload is stored whole (S1-X13).
+- Scalars, one rule for every mapped field: a string verbatim, no trim; a number as the `to_string` of the parsed `serde_json::Number` (`7` gives `7`, `3.1` gives `3.1`, `1e2` gives `100.0`); `true` and `false` as those texts (owner may overturn the number text; alternative: the `arbitrary_precision` feature). No record field reaches a money path.
+- `external_id`: missing, `null`, an array, an object or the empty text rejects the row with reason `external_id`; a number or boolean is its scalar text (`put_records` refuses a whole batch for an empty ID, Arch 6.3).
+- `published_at`: the scalar text goes through `parse_instant`; `None`, missing, `null`, an array or an object rejects the row with reason `published_at` (D-132). No other field is parsed as an instant.
+- One reject per row: the first failing check in the order `external_id`, `published_at`, then the other fields by name. `index` is the zero-based position in the row array; `rejected` is in index order; `rows` keeps body order. A row that is not an object is rejected with reason `external_id`.
+- A pointer is read by `serde_json::Value::pointer`; one that finds nothing is a missing value.
+- `external_id` and `published_at` are not copied into `fields`. `entity` is not reserved in `extract`. `source` is `spec.name`; `kind` is the store kind of `spec.record_kind`; `payload_sha256` and `received_at` are the arguments. `extract` removes no duplicate.
+- A format `extract` does not read returns `SourcesError::Shape`: `json_columns` and `csv` until S06 and S07, `document` always.
+- `Extracted` and `Rejected` derive `Debug, Clone, PartialEq, Eq`.
+- New requirement row (the value rule with the Q-R14 answer) proven by step S22 at the head of `sources-io`, Files `crates/sources/src/extract.rs` and `crates/sources/tests/extract_values.rs`. S05 (R-775) gains the cases: no `id`, `id` an object, `id` the empty text, `id` `null`, `id` a number kept.
+
+R-773 and R-774 (S06, S07, unbuilt)
+- `json_columns`: `rows` must find an object, else `Shape`; every mapped pointer must find an array in it, else `Shape`; mapped arrays of unequal length give `Shape`; row `i` holds the `i`-th elements under the value and reject rules above; unmapped arrays are not read; length 0 gives no rows and no rejects.
+- `csv`: a body that is not UTF-8 gives `Shape`; lines starting `#` before the header are skipped; the header is the first other line; a mapped column missing from the header, or no header, gives `Shape`; a cell is text verbatim after RFC 4180 unquoting; an empty cell of an ordinary field is kept as the empty text; an empty `external_id` or `published_at` cell rejects the row; a record whose cell count differs from the header's is rejected with reason `columns`; `index` is the zero-based data record.
+
+skeleton-sources S01 (R-771, D-132), as built at a8eb0f8
+- Return type `Option<DateTime<Utc>>` (Arch 6.4); tests compare `to_rfc3339` text; `chrono` and `chrono-tz` are already in Arch section 5 and in S01's Files.
+- R-771 gains the tested case `2024-07-01` gives 2024-07-02T03:59:59Z.
+- Clock changes (S65-X03, late never early): a repeated autumn local time takes the later instant, `2024-11-03T01:30:00` gives 06:30:00Z; a skipped spring local time moves forward one hour, `2024-03-10T02:30:00` gives 07:30:00Z. Date-only: `2024-03-10` gives 2024-03-11T03:59:59Z, `2024-11-03` gives 2024-11-04T04:59:59Z.
+- Fractional seconds are optional in both zone-less forms and kept: `2024-03-01T10:00:00.5` gives 15:00:00.5Z. A zone-less value without seconds stays `None`.
+- One new requirement row with step S21 in `sources-instant-pins`, Files `crates/sources/tests/parse_instant_pins.rs`: the cases above plus `2024-03-10T01:59:59` (06:59:59Z), `2024-03-10T03:00:00` (07:00:00Z), `2024-11-03T00:59:59` (04:59:59Z), `2024-11-03T02:00:00` (07:00:00Z).
+
+ops-direct Q23 / landed E45 (R-906, Arch 10)
+- Step E46 in `alpaca-direct-test`, Files `crates/alpaca/tests/http_direct.rs` only, aligns the landed test with Arch 10: it saves and restores the eight variables and asserts `ErrorKind::WouldBlock`, as `crates/ops/tests/alert_direct.rs` does (owner may overturn; alternative: record E45 as an exception in Arch 10). `crates/alpaca/src/http.rs` is unchanged.
+
+strategy-registry H37, H39 (R-821, R-824)
+- The edge row of R-821, R-822, R-824, R-825 is split: `NotASession` from the wrapper belongs to R-822 only; the others state `n/a (R-822)`.
+- R-821 names the fixture as built: default `ToolParams`, `tsmom_lookbacks = [1]`, `risk_free` R, ETFs A, B, C, stocks S1, S2, a calendar of 2024-01-31, 02-29, 03-28, 04-01, no store.
+- `tsmom-combo-v1` gives `lookback_months=1,3,12;risk_free=<ctx.risk_free>` whatever `ctx.tsmom_lookbacks` holds, as built. R-824 gains the string; one new requirement row with step H57 in `strategy-registry-pins`, Files `crates/strategy/tests/registry_params_pins.rs`.
+- With `ctx.tsmom_lookbacks = [1, 3, 12]` the strings of `tsmom-v1` and `tsmom-combo-v1` are equal; the IDs differ. Recorded, no change.
+
+strategy-features-pins H55 (R-939)
+- Case (1) is written with full instants: S9's second point is period `2024-03-27` at 2024-03-28T13:00:00Z; S8's first is period `2024-03-27` at 2024-03-28T11:00:00Z. Text only; the committed test is unedited.
+
+data-view G54 (R-725, Arch 6.4), as built at 5b715d1
+- `StoreView::load` reads the rows of the three names of Arch 6.4 (`gpa`, `sim_cosine`, `sestm_score`), of every version; any other name gives `None` (owner may overturn; alternative: a new store read that lists an entity's feature names). A step that adds a feature name to `derive` must list `crates/data/src/view.rs`.
+- Tie: among rows of equal `available_at` before the cut, the greater store `id` is returned, as `MemoryView` (R-673) (owner may overturn; alternative: greatest `computed_at`).
+- One new requirement row with step G55 in `data-view-pins`, Files `crates/data/tests/view_features_pins.rs`: the tie in both load modes; `sim_cosine` and `sestm_score` served; a stored row of a fourth name gives `None`.
