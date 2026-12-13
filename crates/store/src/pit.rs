@@ -181,6 +181,26 @@ pub struct DocumentQuery {
     pub known_by: Option<DateTime<Utc>>,
 }
 
+/// A point-in-time read of the documents of the records of one kind: `available_at` in
+/// `[available_from, cut)` and, when `known_by` is set, `computed_at` at or before it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DocumentScope<'a> {
+    pub kind: RecordKind,
+    pub entity: Option<&'a str>,
+    pub available_from: Option<DateTime<Utc>>,
+    pub cut: DateTime<Utc>,
+    pub known_by: Option<DateTime<Utc>>,
+}
+
+/// A stored document with the `entity`, `external_id` and `fields_json` of its record.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ScopedDocument {
+    pub document: DocumentRow,
+    pub entity: String,
+    pub external_id: String,
+    pub fields_json: String,
+}
+
 /// One symbol of the universe on a date; `kind` is the text `etf` or `stock`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UniverseMember {
@@ -321,6 +341,17 @@ fn document_row(row: &Row) -> Result<DocumentRow, StoreError> {
         stale: stale.map(|v| v != 0),
         available_at: text_instant(&available_at)?,
         computed_at: text_instant(&computed_at)?,
+    })
+}
+
+/// Decodes one row selected with the columns of [`DocumentRow`] in field order followed
+/// by the `entity`, `external_id` and `fields_json` of its record.
+fn scoped_document(row: &Row) -> Result<ScopedDocument, StoreError> {
+    Ok(ScopedDocument {
+        document: document_row(row)?,
+        entity: row.get(10)?,
+        external_id: row.get(11)?,
+        fields_json: row.get(12)?,
     })
 }
 
@@ -560,6 +591,37 @@ impl Store {
         let rows = stmt.query_and_then(
             params![instant_text(q.cut), q.known_by.map(instant_text)],
             document_row,
+        )?;
+        rows.collect()
+    }
+
+    /// The documents of the records of `q.kind`, of `q.entity` when set, with the
+    /// document's `available_at` strictly before `q.cut` and at or after `q.available_from`
+    /// and, when `q.known_by` is set, `computed_at` at or before it; every sanitiser version
+    /// and duplicate, ordered by `available_at` then `id`.
+    pub fn documents_of(&self, q: &DocumentScope) -> Result<Vec<ScopedDocument>, StoreError> {
+        let mut stmt = self.conn.prepare(
+            "SELECT d.id, d.record_id, d.sanitizer_version, d.text, d.text_sha256, d.truncated,
+                    d.duplicate_of, d.stale, d.available_at, d.computed_at,
+                    r.entity, r.external_id, r.fields_json
+             FROM documents AS d
+             JOIN records AS r ON d.record_id = r.id
+             WHERE r.kind = ?1
+               AND (?2 IS NULL OR r.entity = ?2)
+               AND d.available_at < ?3
+               AND (?4 IS NULL OR d.available_at >= ?4)
+               AND (?5 IS NULL OR d.computed_at <= ?5)
+             ORDER BY d.available_at, d.id",
+        )?;
+        let rows = stmt.query_and_then(
+            params![
+                q.kind.as_str(),
+                q.entity,
+                instant_text(q.cut),
+                q.available_from.map(instant_text),
+                q.known_by.map(instant_text)
+            ],
+            scoped_document,
         )?;
         rows.collect()
     }
