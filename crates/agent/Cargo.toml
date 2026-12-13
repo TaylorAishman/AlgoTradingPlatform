@@ -11,4 +11,6 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+rust_decimal.workspace = true
+sha2.workspace = true
 thiserror.workspace = true

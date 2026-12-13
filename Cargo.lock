@@ -710,6 +710,8 @@ dependencies = [
 name = "pt-agent"
 version = "0.1.0"
 dependencies = [
+ "rust_decimal",
+ "sha2",
  "thiserror",
 ]
 
