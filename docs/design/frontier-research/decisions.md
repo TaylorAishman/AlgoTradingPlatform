@@ -765,3 +765,14 @@ skeleton-cli R79 (R-767, Arch 6.10)
 - Alpaca keys: `trader ingest tick` and `trader ingest probe` load no Alpaca key while no configured source has `transport = "alpaca"`, as built. From R86, with such a source the keys and endpoints are loaded through `wiring::build_client`; a failure exits 1 before any request. R-875 and row R86 gain text only.
 - `auth_header` before R-874: an empty secrets map; such a source gives `<name> fetched=1 not_due=0 payloads=0 records=0 duplicates=0 rejected=0 errors=1`, no request, exit 1. R85 replaces the map by `load_source_secrets`. Pinned.
 - R-855 (unbuilt R83): after the tick of R-767 on the real clock both records are backfilled (Q-R10), so the line is `fred last_ok=<instant> records=2 backfilled=2`. Text only.
+
+### In-file unit tests of `crates/agent/src/proposal.rs` (recorded for the coordinator; no owner answer)
+
+Source: the coordinator's message to the architect during Revision 13, after the T2 mutation gate (GR-45) reported three surviving mutants of `crates/agent/src/proposal.rs` (U02, chain skeleton-agent). Fix-up `ce401a6`, squashed into U02; chain tip `102455c`, whose tree equals that of `ce401a6`. Not an owner answer: the owner may overturn it.
+
+- `crates/agent/src/proposal.rs` is the second source file allowed to hold a `#[cfg(test)] mod tests`, beside `crates/text/src/sestm.rs` (Revision 5, architecture D-207). The module holds two tests, `the_top_visitor_expects_a_json_object` and `the_entries_visitor_expects_a_json_object`: `serde_json::from_str::<Top>("1")` and `::<Entries>("1")` each fail with the text ``invalid type: integer `1`, expected a JSON object at line 1 column 1``.
+- Reason: the `expecting` text of the private visitors `TopVisitor` and `EntriesVisitor` cannot be observed through the public API, because `read` maps every `serde_json` error to the reason `not_json`; a public helper that only a test calls would break ST-15.
+- The third mutant (`||` to `&&` in `fraction`) is caught through the public API by the test `a_weight_above_one_is_refused_even_when_the_sum_is_one` of `crates/agent/tests/proposal_valid.rs`: `{"allocation":{"tsmom-v1":"1.5"},"cash":"-0.5"}` is refused with `out_of_range`.
+- The two texts are no interface: they are the text of `serde_json` 1.0.157 around the word group `a JSON object`. A `serde_json` upgrade that rewords them changes the two tests in the same commit.
+- No other source file gains an in-file test by this entry. The reviewer of chain skeleton-agent does not flag the module. The behaviour that Revision 11 and Revision 12 ratify is unchanged: `ce401a6` adds 29 lines to `proposal.rs`, all inside the test module, and 9 lines to `proposal_valid.rs`.
+- No step, no requirement ID and no plan row is added; R-747 gains text.
