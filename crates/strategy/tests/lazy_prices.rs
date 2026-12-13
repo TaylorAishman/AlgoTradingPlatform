@@ -162,7 +162,7 @@ fn report_released_a_minute_before_the_cut_is_eligible() {
 #[test]
 fn trade_month_is_that_of_the_next_session() {
     // R-819 edge: asof 2024-03-27, next session 2024-03-28 is in March, so the window is
-    // October to December 2023: a March report is `not_in_window`, a December one eligible.
+    // December 2023 to February 2024: a March report is `not_in_window`, a December one eligible.
     let mut v = MemoryView::new();
     let mut u = Vec::new();
     for i in 0..10 {
