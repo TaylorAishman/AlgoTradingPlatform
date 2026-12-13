@@ -537,3 +537,58 @@ data-view G54 (R-725, Arch 6.4), as built at 5b715d1
 - `StoreView::load` reads the rows of the three names of Arch 6.4 (`gpa`, `sim_cosine`, `sestm_score`), of every version; any other name gives `None` (owner may overturn; alternative: a new store read that lists an entity's feature names). A step that adds a feature name to `derive` must list `crates/data/src/view.rs`.
 - Tie: among rows of equal `available_at` before the cut, the greater store `id` is returned, as `MemoryView` (R-673) (owner may overturn; alternative: greatest `computed_at`).
 - One new requirement row with step G55 in `data-view-pins`, Files `crates/data/tests/view_features_pins.rs`: the tie in both load modes; `sim_cosine` and `sestm_score` served; a stored row of a fourth name gives `None`.
+
+## Revision 10: close the requirement gaps (2026-12-13)
+
+Source: the 15 gap lines of `.devteam/state/gaps/frontier-research.md` from chains validate-leak (V30) and skeleton-sources (S03, S04).
+
+### Q-R15: what do `fetches.request_key` and `payloads.request_key` hold once requests carry placeholders?
+
+Built (S04): the `request` text as written, unexpanded, in both tables. `Store::last_fetch_ok(source, request_key)` is the due check of R-781; `{from}` and `{to}` change at each New York date change (Arch 6.2).
+
+Answer: **the request with `{symbol}`, `{cik}`, `{series}` filled and `{from}`, `{to}` left as written.** One key per fan-out value, stable across days; `min_interval_minutes` holds for every source at every interval (R-781). The dates sent are not stored; they follow from `started_at` and `lookback_days` of the config in force. S16 builds the key apart from the sent request (a private function of `crates/sources/src/tick.rs`). A `once` source without a placeholder keeps the key as built; the key of a `for_each = "record"` request is the `document_url` text; a body already stored keeps the key of its first fetch (`ON CONFLICT DO NOTHING`). R-781, R-782, R-785, R-786 and Arch 6.3 / 6.4 gain the rule.
+
+### Q-R16: is the body of a reply with a status other than 200 stored in `payloads`?
+
+Answer: **not stored, as built.** S1-X13 is read as covering bodies that can yield records; the fetch row (status, `sha256` NULL, `error` `unexpected HTTP status <n>`) is the record of the reply. The append-only `payloads` table cannot grow from a failing source. No code change; pinned by a test-only step.
+
+### Q-R17: what does `tick` do when `put_records` fails after the fetch row and the payload are stored?
+
+Answer: **abort as built; the R-782 edge row is amended.** Any store failure (`log_fetch`, `put_payload`, `put_records`) ends the tick with `SourcesError::Store`, whose text reaches the caller. The reachable `put_records` failures are store-wide, so the next source would fail too. R-784 covers reply, transport and shape failures only. No code change; pinned by a test-only step that adds a raising `BEFORE INSERT ON records` trigger through the public `Store::execute_raw` (`crates/store/src/db.rs:59`).
+
+### Assumptions (ratified)
+
+Revision mechanics
+- New IDs continue at R-950, D-249, Q-R15, S24: the highest in use are R-949, D-248, Q-R14, S23.
+- No committed step is edited; no step is added to `skeleton-sources`, `validate-leak` or `store-document-scope`.
+- One new test-only chain `skeleton-sources-pins`, After `skeleton-sources`, no red phase, two steps in new files: S24 `crates/sources/tests/http_transport_pins.rs`, S25 `crates/sources/tests/tick_pins.rs`. Their dev-dependencies are already in `crates/sources/Cargo.toml`. No chain gains an After. Every S25 case uses a `once` source without a placeholder, so it holds before and after S13 to S17.
+- Rows of unbuilt steps gain text only: S09 (R-778), S13 (R-781), S15 (R-784), S16 (R-785), S17 (R-786). No chain for `validate-leak`: requirement text only.
+- No `conflicts.md` entry affects this revision (K1744 stays resolved by Q4). No new ST-13 exception, no new guardrail row.
+- The S04 gap line on the locked `tick_basic.rs` fixture without `[ingest] user_agent` is closed: the committed fixture holds `user_agent = "pt-test/1.0"`; the C23 rule behaved as specified.
+
+validate-leak V30 (R-823), as built at 9258a12
+- "The fourteen new IDs" are `registry::IDS` without `tsmom-v1` and `bh-volscaled-v1`: `tsmom-combo-v1`, `sma10-v1`, `trend-ema-v1`, `xsmom-v1`, `erc-v1`, `pairs-ggr-v1`, `alpha101-006-v1`, `alpha101-009-v1`, `alpha101-012-v1`, `alpha101-023-v1`, `alpha101-101-v1`, `gpa-v1`, `lazy-prices-v1`, `sestm-v1` (6 ETF, 8 stock). R-823 lists them.
+- The two landed IDs stay outside R-823: R-617 covers `Tsmom::signals` and `estimate_risk` (owner may overturn; alternative: a test-only step V38 in a new chain `validate-leak-pins`).
+- R-823 names the fixture as built: 300 weekday sessions from 2023-01-02; `RFR`, 4 ETFs, 12 stocks; `tsmom_lookbacks = [1, 3]`; `asof` at index 270 to 298; features `gpa`, `sim_cosine`, `sestm_score` per stock, 36 points before the cut and one at each session cut from `asof` on, all of period `asof`; signals compared by bits, with `asof` and `ineligible`; every ID gives a signal in at least one case; at least one case has a real replacement.
+- `trend_ema_months = 6`, outside the `[tools]` range 12 to 120: `ToolParams` holds no range check and the property does not depend on the window length (owner may overturn; alternative: a longer fixture with the config minimum 12).
+- `asof` is never the last session: `lazy-prices-v1` returns `StrategyError::Invalid` without a next session (Revision 7). The R-823 edge row gains both statements.
+
+skeleton-sources S03 (R-777), as built
+- Timeout: `SourcesError::Transport(<text of the ureq error>)`; the variant is pinned, the inner text is not an interface and holds no header value.
+- `Host(String)`: the refused base URL as given; text not an interface; a base URL is a test-hook value and holds no secret (owner may overturn; alternative: the source name, by the D-187 precedent).
+- "The expanded path": the URL sent is the base URL text followed by the request text, unchanged; the transport expands and encodes nothing. R-777 text only.
+- A request that does not start with `/`: `HttpTransport::get` returns `SourcesError::Path(<request>)` before the secret lookup and before any request, because `https://host` followed by `@other.example/x` addresses another host. Config already refuses such a `request`; the reachable case is a `document_url` of R-786 (S17), which then counts as a failed fetch. Arch 6.13 gains the second use of `Path`. Pinned by S24, the `@` form included.
+- A missing secret: `SourcesError::Secret(<sources[].secret>)`, the key name of the secrets file (Arch 6.13), not the source name; looked up at `get`, not at `new`, so one source without a key does not stop the others. Pinned by S24 with a source `macro` and `secret = "fred"`.
+- `sleeper`: `new` and `with_base_urls` accept it and drop it until S09 (R-778) stores it with the limiter of D-165.
+- Derives as built: `Fetched` `Debug, Clone, PartialEq, Eq`; `HttpTransport` `Debug` (key redacted by `Secret`).
+- One new requirement row (the `Path` refusal and the `Secret` key name) proven by S24, sourced to a new D-n.
+
+skeleton-sources S04 (R-782, R-784), as built
+- `SourceReport` derives `Debug, Clone, PartialEq, Eq`; `Transports` derives `Clone, Copy` with a `Debug` that prints presence only. Arch 6.4 gains both.
+- `fetched` counts every call of `Transport::get`, whatever its result, including the refusals `Secret` and `Path`. A source whose transport is `None`: `fetched 0, errors 1`. A transport `Err`: `fetched 1, errors 1`. Each writes a `fetches` row of status 0 with `sha256` NULL (owner may overturn; alternative: `fetched` counts replies only). Pinned by S25.
+- `fetches.error`: the Display text of the `SourcesError` for a transport `Err`; `unexpected HTTP status <n>` for a status other than 200; a text naming the transport kind for `None` (not an interface); NULL for status 200, also when `extract` fails.
+- Order as built: clock reading, `get`, `log_fetch`, `put_payload`, `extract`, `put_records`; `received_at` is the clock reading taken before the request.
+- `entity` passed to `extract` is the source name until S16 applies the `once` rule (R-785).
+- The shared edge row "R-782 to R-784" is split per requirement.
+- One new requirement row proven by S25: the key of a placeholder-free request in both tables; the `None` and `Err` transport counts and rows; the non-200 row (Q-R16); the failed `put_records` through an `execute_raw` trigger (Q-R17).
+- A fan-out source whose `request` lacks its fan-out placeholder sends identical requests that share one key; recorded, no config rule added.
