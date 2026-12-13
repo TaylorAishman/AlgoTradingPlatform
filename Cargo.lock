@@ -711,7 +711,11 @@ name = "pt-agent"
 version = "0.1.0"
 dependencies = [
  "chrono",
+ "pt-calendar",
+ "pt-config",
  "pt-model",
+ "pt-store",
+ "pt-text",
  "rust_decimal",
  "serde",
  "serde_json",

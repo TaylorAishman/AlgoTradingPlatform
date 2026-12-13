@@ -12,7 +12,11 @@ workspace = true
 
 [dependencies]
 chrono.workspace = true
+pt-calendar.workspace = true
+pt-config.workspace = true
 pt-model.workspace = true
+pt-store.workspace = true
+pt-text.workspace = true
 rust_decimal.workspace = true
 serde.workspace = true
 serde_json.workspace = true
