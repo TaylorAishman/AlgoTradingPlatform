@@ -27,6 +27,7 @@ pt-gate.workspace = true
 pt-live.workspace = true
 pt-ops.workspace = true
 pt-shadow.workspace = true
+pt-sources.workspace = true
 pt-store.workspace = true
 pt-strategy.workspace = true
 pt-validate.workspace = true

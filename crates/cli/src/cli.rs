@@ -85,6 +85,11 @@ pub enum Command {
         #[command(subcommand)]
         action: SignoffCmd,
     },
+    /// Data source ingestion commands
+    Ingest {
+        #[command(subcommand)]
+        action: IngestCmd,
+    },
 }
 
 #[derive(Debug, Args)]
@@ -177,4 +182,10 @@ pub enum HaltCmd {
 pub enum SignoffCmd {
     /// Write the sign-off report
     Report,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum IngestCmd {
+    /// Fetch every configured source once and print one line per source
+    Tick,
 }

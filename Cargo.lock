@@ -774,6 +774,7 @@ dependencies = [
  "pt-mock-alpaca",
  "pt-ops",
  "pt-shadow",
+ "pt-sources",
  "pt-store",
  "pt-strategy",
  "pt-validate",

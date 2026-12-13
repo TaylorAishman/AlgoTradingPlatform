@@ -5,6 +5,7 @@ mod cmd_backtest;
 mod cmd_capture;
 mod cmd_config;
 mod cmd_data;
+mod cmd_ingest;
 mod cmd_kill;
 mod cmd_ops;
 mod cmd_run;
@@ -17,7 +18,7 @@ use std::process::ExitCode;
 
 use clap::Parser;
 
-use cli::{CalendarCmd, Cli, Command, DataCmd, UniverseCmd};
+use cli::{CalendarCmd, Cli, Command, DataCmd, IngestCmd, UniverseCmd};
 use pt_gate::owner::Stage;
 
 /// Exit code for a command the operating stage forbids.
@@ -39,6 +40,9 @@ fn minimum_stage(command: &Command) -> Option<(&'static str, Stage)> {
         Command::Doctor => Some(("doctor", Stage::Ingest)),
         Command::Capture { .. } => Some(("capture", Stage::Ingest)),
         Command::Run(_) => Some(("run", Stage::Ingest)),
+        Command::Ingest {
+            action: IngestCmd::Tick,
+        } => Some(("ingest tick", Stage::Ingest)),
         _ => None,
     }
 }
@@ -57,8 +61,14 @@ fn dispatch(cli: &Cli) -> anyhow::Result<i32> {
         // the endpoint overrides: a refused override is reported before the
         // command module loads the config or opens the store. Each command
         // module loads the config once and builds its own client.
-        wiring::load_keys()?;
-        wiring::endpoints()?;
+        // `ingest tick` talks to the configured sources, not to Alpaca, so it
+        // needs no Alpaca key; its source overrides are checked in
+        // `cmd_ingest` before any request.
+        let alpaca_command = !matches!(cli.command, Command::Ingest { .. });
+        if alpaca_command {
+            wiring::load_keys()?;
+            wiring::endpoints()?;
+        }
     }
     match &cli.command {
         Command::Config { action } => cmd_config::config(action),
@@ -77,6 +87,7 @@ fn dispatch(cli: &Cli) -> anyhow::Result<i32> {
         Command::Report => cmd_ops::report(),
         Command::Status { max_age_hours } => cmd_ops::status(*max_age_hours),
         Command::Signoff { action } => cmd_ops::signoff(action),
+        Command::Ingest { action } => cmd_ingest::ingest(action),
     }
 }
 
