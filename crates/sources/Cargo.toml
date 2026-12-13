@@ -19,8 +19,10 @@ pt-config.workspace = true
 pt-core.workspace = true
 pt-store.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
 ureq.workspace = true
 
 [dev-dependencies]
-pt-alpaca.workspace = true
+rusqlite.workspace = true
+tempfile.workspace = true
 tiny_http.workspace = true
