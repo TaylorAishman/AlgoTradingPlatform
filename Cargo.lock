@@ -947,10 +947,14 @@ version = "0.1.0"
 dependencies = [
  "chrono",
  "chrono-tz",
+ "pt-alpaca",
  "pt-config",
+ "pt-core",
  "pt-store",
  "serde_json",
  "thiserror",
+ "tiny_http",
+ "ureq",
 ]
 
 [[package]]

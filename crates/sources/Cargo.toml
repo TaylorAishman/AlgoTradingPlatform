@@ -14,6 +14,13 @@ workspace = true
 thiserror.workspace = true
 chrono.workspace = true
 chrono-tz.workspace = true
+pt-alpaca.workspace = true
 pt-config.workspace = true
+pt-core.workspace = true
 pt-store.workspace = true
 serde_json.workspace = true
+ureq.workspace = true
+
+[dev-dependencies]
+pt-alpaca.workspace = true
+tiny_http.workspace = true
