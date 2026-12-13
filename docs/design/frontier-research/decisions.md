@@ -716,3 +716,52 @@ U06 (readings as committed at 1e287ac; R-751 gains text only)
 - A14: the bundle hash is `sha256_hex(build(&load_inputs(store, cfg, agent_id, allocatable, session, created_at), cfg.agent.max_bundle_bytes))`; `created_at` is the clock reading cut to whole seconds. `bundles.sha256`, `model_calls.bundle_sha256` and `proposals.bundle_sha256` hold that one hash.
 - A15: `created_at` of `model_calls` and `proposals` rows is one reading of the clock when the row is written, not truncated; `latency_ms` is `ChatReply.latency_ms`, never compared in a test. For the unbuilt U25 (R-753): a call that ends in a `ModelError` logs `latency_ms` 0.
 - As built by U06 and left to later steps: `tools: []` until U09; a model error or a refused reply returns `Err` and stops at that seed until U25; no reuse of a stored bundle `created_at` until U26; the allowlist is not applied until U27.
+
+## Revision 13: close the requirement gaps (2026-12-13)
+
+Source: the 22 gap lines of `.devteam/state/gaps/frontier-research.md` from chains agent-toolbox (U07 77e591b, U08 ac58777) and skeleton-cli (R79 7408ac4).
+
+### Q-R25: does `parse_call(name: &str, arguments_json: &str, limits: &ToolLimits)` get an ST-13 exception?
+
+Answer: **an exception row.** Standards 5.2 gains `ST-13 | pt_agent::toolspec::parse_call(name: &str, arguments_json: &str, limits: &ToolLimits) | crates/agent/src/toolspec.rs`, reason "a swap is refused": `arguments_json` is parsed first and no tool name is a JSON object, so swapped arguments always return `AgentError::Tool("arguments are not a JSON object")` (the criterion of Q-R5, `ModelClient::new`). No code step, no test change. `BlockLabel` (D-268) stays the rule where a swap is not refused. The row lands before the review of chain agent-toolbox.
+
+### Q-R26: where is the `[[stocks]]` rule of the `features` tool enforced?
+
+Answer: **`ToolLimits` gains `pub stocks: &'a BTreeSet<Symbol>`.** `parse_call` refuses `features` for a symbol outside it with the reason `symbol is not a stock`; every `ToolCall` stays inside the limits of Arch 6.6 (S157-X09). One code step with a red phase at the head of the unbuilt chain `agent-tools` (After agent-toolbox, before U21): Files toolspec.rs, run.rs, the committed tests/toolspec.rs (the one struct literal of its helper gains `stocks`), one new test file. No row of U08 or U09 changes: U09 builds `ToolLimits` with the two fields of Arch 6.6 and the new step adds the third.
+
+### Plan defect (no owner decision)
+
+`toolspec::definitions()` (Arch 6.6) is built by no step; U09 (R-752) needs it and its Files exclude toolspec.rs. One new step in agent-toolbox between U08 and U09, Files toolspec.rs and one new test file, with a new R row; U09 Uses gains `toolspec.rs#definitions`, `toolspec.rs#parse_call`, `toolspec.rs#ToolLimits`, `tools.rs#execute`. Revision 13 writes the eight entries exactly (order, description text, parameter schemas with the bounds of 6.6, the three feature names as an `enum`) and pins them by a known answer (D-266: the text reaches the model and is not in the agent ID).
+
+### Assumptions (ratified)
+
+Revision mechanics
+- New IDs continue at R-964, D-272, Q-R25, U41, R105, standards precedence row 48.
+- No committed step is edited (U07, U08, R79 stay as committed). No `conflicts.md` entry affects this revision. No new guardrail row.
+- Pins of `parse_call` go in a new test-only chain After agent-toolbox, placed after the Q-R26 step so no struct literal breaks later. Pins of `trader ingest tick` go in a new test-only chain `skeleton-cli-pins`, After skeleton-cli, in a new test file.
+
+agent-toolbox U07 (R-745, Arch 6.6)
+- Reason texts as built are a closed list written into Arch 6.6 and pinned: `arguments are not a JSON object`; `unknown tool`; `missing argument <key>`; `unknown argument`; `<key> must be a string`; `<key> must be an integer from 1 to <max>` (252, 365, 50); `id is not a configured strategy tool`; `symbol is not in the universe`; `kind is not a readable record kind`; `entity must be at most 32 characters of A-Z a-z 0-9 . _ -`; `name is not a known feature`; and, from Q-R26, `symbol is not a stock`. No reason repeats text taken from the call.
+- Precedence as built, pinned: arguments parse, then tool name, then missing key (in the listed order of required keys), then unknown key, then each argument in the order of the code. `("submit_order", "not json")` gives `arguments are not a JSON object`.
+- Numbers as built: read with `as_u64`; `5.0`, `1e1`, `"5"`, negative values and values above `u32::MAX` are refused (D-201).
+- Feature names: `gpa`, `sim_cosine`, `sestm_score` (Arch 6.4, D-246). The private copy in toolspec.rs stays beside the one in crates/data/src/view.rs (`pt-agent` may not depend on `pt-data`, D-185). D-246 gains "a step that adds a feature name lists toolspec.rs and view.rs". Pins: the three accepted; `close`, `GPA`, `sestm` and the empty text refused.
+- `"entity": null` is refused with `entity must be a string`; the schema of `definitions()` gives `entity` type `string`, not nullable.
+- Duplicate keys: the last value wins, as `serde_json` reads it; pinned `{"symbol":"QQQ","symbol":"SPY","sessions":5}` gives `Bars` for SPY. The proposal parser keeps `duplicate_key` (money path).
+- A non-ASCII entity is refused; an empty entity is accepted as `Some("")` and selects the records of the empty entity.
+- Derives as built: `ToolCall` `Debug, Clone, PartialEq`; `ToolLimits` `Debug, Clone, Copy`; public fields.
+
+agent-toolbox U08 (R-746, Arch 6.6), ratified as built
+- `UniverseList` calls `store_view::load_inputs` and writes its `universe` rows as `bundle::build` does, so the tool matches the bundle after U14. The cost (the unbounded observation read of R-961 per call; an unparsable observation record gives an error result) is accepted; R-961 measures it.
+- `ToolEnv` has a hand-written `Debug` that omits `view` (`dyn HistoryView` is not `Debug`); ST-22 holds.
+- Record field names are written as stored; field values, `entity` and `external_id` are cleaned (Revision 12 A6).
+- `days` gives `available_from = cut_at - days * 24 h`, inclusive, an exact duration; a clock change inside the window does not move it.
+- The `error` text of a tool message, for a refused parse (U09) and an `execute` failure (U08), is one rule: `{"error":"<Display of the AgentError>"}`. The exact texts are pinned by the pin chain.
+
+skeleton-cli R79 (R-767, Arch 6.10)
+- Status 500: the line is `fred fetched=1 not_due=0 payloads=0 records=0 duplicates=0 rejected=0 errors=1`, exit 1 (D-253, D-250). Pinned.
+- Second tick: `fred fetched=0 not_due=1 payloads=0 records=0 duplicates=0 rejected=0 errors=0`, exit 0, no request (R-781). R-767 gains the text; R104 keeps its row.
+- `<NAME>`: the source name in upper case and nothing else; a name holds only `a-z`, `0-9`, `_` (R-701). The variable of every configured source is read, whatever its transport. A refused value exits 1 with empty standard output before the store is opened (order: config, transport, store). Pinned with a source `fred_2`.
+- Not ratified as built: a set, empty `PT_SOURCE_URL_<NAME>` is refused with exit 1, as `PT_ALPACA_DATA_URL` is. One code step with a red phase on cmd_ingest.rs in the unbuilt chain cli-ingest.
+- Alpaca keys: `trader ingest tick` and `trader ingest probe` load no Alpaca key while no configured source has `transport = "alpaca"`, as built. From R86, with such a source the keys and endpoints are loaded through `wiring::build_client`; a failure exits 1 before any request. R-875 and row R86 gain text only.
+- `auth_header` before R-874: an empty secrets map; such a source gives `<name> fetched=1 not_due=0 payloads=0 records=0 duplicates=0 rejected=0 errors=1`, no request, exit 1. R85 replaces the map by `load_source_secrets`. Pinned.
+- R-855 (unbuilt R83): after the tick of R-767 on the real clock both records are backfilled (Q-R10), so the line is `fred last_ok=<instant> records=2 backfilled=2`. Text only.
