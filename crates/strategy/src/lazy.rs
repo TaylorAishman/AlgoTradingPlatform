@@ -99,16 +99,29 @@ impl Strategy for LazyPrices {
         let name = FeatureName::new(FEATURE)
             .map_err(|e| StrategyError::Invalid(format!("feature name {FEATURE}: {e}")))?;
 
-        // A missing or non-finite value is `no_feature`; a release outside the window is
-        // `not_in_window` (R-819).
+        // The report read is the newest one released before the trade month: a point of the
+        // trade month is skipped whatever its value (D-224, R-933). A missing or non-finite
+        // value is `no_feature`; a release outside the window, or no point before the trade
+        // month, is `not_in_window` (R-819, Arch 6.8 "`lazy-prices-v1`, reasons").
+        let trade_month = month_index(trade);
         let looked_up: Vec<(&Symbol, Result<f64, &str>)> = universe
             .iter()
             .map(|s| {
-                let outcome = match view.feature(s, &name, cut) {
+                let first = view.feature(s, &name, cut);
+                let had_point = first.is_some();
+                let mut point = first;
+                while let Some(p) = &point {
+                    if month_index(new_york_date(p.available_at)) != trade_month {
+                        break;
+                    }
+                    point = view.feature(s, &name, p.available_at);
+                }
+                let outcome = match point {
+                    None if had_point => Err(NOT_IN_WINDOW),
+                    None => Err(NO_FEATURE),
                     Some(p) if !p.value.is_finite() => Err(NO_FEATURE),
                     Some(p) if !in_window(p.available_at, trade) => Err(NOT_IN_WINDOW),
                     Some(p) => Ok(p.value),
-                    None => Err(NO_FEATURE),
                 };
                 (s, outcome)
             })
