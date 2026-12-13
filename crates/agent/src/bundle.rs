@@ -1,8 +1,9 @@
 //! The canonical JSON bundle of inputs given to the model.
 //!
 //! Arch 6.9 "Bundle, exact": keys in byte order, written by this file's own code, no white
-//! space outside a string. Step U03 writes the sixteen keys with the five identity values; the
-//! sections are written as empty values until steps U30 to U33 fill them.
+//! space outside a string. Step U03 writes the sixteen keys with the five identity values; step
+//! U30 writes `universe`, `strategies` and `macro`; the other sections are written as empty
+//! values until steps U31 to U33 fill them.
 
 use crate::proposal::Allocation;
 use chrono::{DateTime, NaiveDate, SecondsFormat, Utc};
@@ -95,7 +96,11 @@ pub struct HeadlineRow {
 /// The canonical JSON text of the bundle. No failure path. `max_bytes` is first read by the
 /// drop rule of step U15.
 pub fn build(inputs: &BundleInputs, _max_bytes: usize) -> String {
-    let backfilled: u64 = 0;
+    let backfilled = inputs
+        .macro_rows
+        .iter()
+        .filter(|row| row.backfilled)
+        .count();
     let truncated: u64 = 0;
     let mut text = String::from("{");
     push_key(&mut text, "agent_id");
@@ -123,7 +128,7 @@ pub fn build(inputs: &BundleInputs, _max_bytes: usize) -> String {
     text.push_str("[]");
     text.push(',');
     push_key(&mut text, "macro");
-    text.push_str("[]");
+    push_macro(&mut text, &inputs.macro_rows);
     text.push(',');
     push_key(&mut text, "previous_allocation");
     text.push_str("null");
@@ -135,13 +140,13 @@ pub fn build(inputs: &BundleInputs, _max_bytes: usize) -> String {
     push_string(&mut text, &inputs.session.format("%Y-%m-%d").to_string());
     text.push(',');
     push_key(&mut text, "strategies");
-    text.push_str("[]");
+    push_strategies(&mut text, &inputs.strategies);
     text.push(',');
     push_key(&mut text, "truncated");
     text.push_str(&truncated.to_string());
     text.push(',');
     push_key(&mut text, "universe");
-    text.push_str("[]");
+    push_universe(&mut text, &inputs.universe);
     text.push(',');
     push_key(&mut text, "version");
     text.push_str(&BUNDLE_VERSION.to_string());
@@ -159,6 +164,83 @@ pub fn sha256_hex(text: &str) -> String {
 /// that keep the value. The one writer of an instant in a bundle and in a tool result.
 pub fn instant_text(at: DateTime<Utc>) -> String {
     at.to_rfc3339_opts(SecondsFormat::AutoSi, true)
+}
+
+/// The `universe` array, ordered by `symbol` then `kind`.
+fn push_universe(text: &mut String, rows: &[UniverseRow]) {
+    let mut sorted: Vec<&UniverseRow> = rows.iter().collect();
+    sorted.sort_by(|a, b| a.symbol.cmp(&b.symbol).then_with(|| a.kind.cmp(&b.kind)));
+    text.push('[');
+    for (index, row) in sorted.iter().enumerate() {
+        if index > 0 {
+            text.push(',');
+        }
+        text.push('{');
+        push_key(text, "kind");
+        push_string(text, &row.kind);
+        text.push(',');
+        push_key(text, "symbol");
+        push_string(text, &row.symbol);
+        text.push('}');
+    }
+    text.push(']');
+}
+
+/// The `strategies` array, ordered by `id` then `allocatable`, `false` first.
+fn push_strategies(text: &mut String, rows: &[StrategyRow]) {
+    let mut sorted: Vec<&StrategyRow> = rows.iter().collect();
+    sorted.sort_by(|a, b| {
+        a.id.cmp(&b.id)
+            .then_with(|| a.allocatable.cmp(&b.allocatable))
+    });
+    text.push('[');
+    for (index, row) in sorted.iter().enumerate() {
+        if index > 0 {
+            text.push(',');
+        }
+        text.push('{');
+        push_key(text, "allocatable");
+        text.push_str(if row.allocatable { "true" } else { "false" });
+        text.push(',');
+        push_key(text, "id");
+        push_string(text, &row.id);
+        text.push('}');
+    }
+    text.push(']');
+}
+
+/// The `macro` array, ordered by `series`, `date`, then the remaining fields in declaration
+/// order. The `backfilled` flag orders rows and is not written.
+fn push_macro(text: &mut String, rows: &[MacroRow]) {
+    let mut sorted: Vec<&MacroRow> = rows.iter().collect();
+    sorted.sort_by(|a, b| {
+        a.series
+            .cmp(&b.series)
+            .then_with(|| a.date.cmp(&b.date))
+            .then_with(|| a.value.cmp(&b.value))
+            .then_with(|| a.available_at.cmp(&b.available_at))
+            .then_with(|| a.backfilled.cmp(&b.backfilled))
+    });
+    text.push('[');
+    for (index, row) in sorted.iter().enumerate() {
+        if index > 0 {
+            text.push(',');
+        }
+        text.push('{');
+        push_key(text, "available_at");
+        push_string(text, &instant_text(row.available_at));
+        text.push(',');
+        push_key(text, "date");
+        push_string(text, &row.date);
+        text.push(',');
+        push_key(text, "series");
+        push_string(text, &row.series);
+        text.push(',');
+        push_key(text, "value");
+        push_string(text, &row.value);
+        text.push('}');
+    }
+    text.push(']');
 }
 
 /// `"<key>":`; every key is a plain ASCII name that needs no escape.
