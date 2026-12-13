@@ -592,3 +592,81 @@ skeleton-sources S04 (R-782, R-784), as built
 - The shared edge row "R-782 to R-784" is split per requirement.
 - One new requirement row proven by S25: the key of a placeholder-free request in both tables; the `None` and `Err` transport counts and rows; the non-200 row (Q-R16); the failed `put_records` through an `execute_raw` trigger (Q-R17).
 - A fan-out source whose `request` lacks its fan-out placeholder sends identical requests that share one key; recorded, no config rule added.
+
+## Revision 11: close the requirement gaps (2026-12-13)
+
+Source: the 13 gap lines of `.devteam/state/gaps/frontier-research.md` from chain skeleton-agent (U01, U02, U03). skeleton-agent is parked at U03: Arch 6.6 / 6.9 give no Rust field list for `BundleInputs`.
+
+### Q-R18: how is "at most 4 decimal places" judged for a proposal value, and what decimal text does `to_json` store?
+
+Built (U02, `fraction` in `crates/agent/src/proposal.rs`): the scale as read is tested (`d.scale() > 4`); a JSON string is read by `Decimal::from_str`, then `Decimal::from_scientific`; a JSON number is read through serde_json's f64 print. String "0.60000" is refused, number 0.60000 is accepted; `to_json` keeps the scale read, so equal allocations can store unequal text.
+
+Answer: **value rule.** A value is accepted when, as read, it is a multiple of 0.0001: `fraction` returns `d.normalize()` and tests the scale after it. String "0.60000" and number 0.60000 are both 0.6; "0.33333" stays `too_many_decimals`. `Allocation` holds normalised decimals, so `to_json` text is canonical ("0.6", "1", "0") and equal allocations give equal `allocation_json` and equal `previous_allocation` bytes. A JSON number is still read as serde_json reads it. One code step with a red phase, U29, in chain `agent-proposal` before U10 (file `proposal.rs`, a new test file); no committed step is edited. The R-748 edge row "5 refused" becomes "5 significant places refused".
+
+### Q-R19: which type do bundle prices and scores have (`close`, `sim_cosine`, `gpa`, `sestm`)?
+
+Answer: **`f64`.** R-741 requires "a NaN price is written `null`", Arch 6.9 states floats, the `bars` tool (R-738) and `HistoryView` give `f64`, and standards section 4 row 15 allows floats outside money paths; `bundle.rs` is not in the money-file scan.
+
+### Q-R20: which reason refuses a proposal with no `allocation` key, or an `allocation` that is not an object?
+
+Answer: **`not_json`, as built.** The closed list of eight reasons of Arch 6.9 is kept.
+
+### Q-R21: where does U13 get the `backfilled` flag of a headline row?
+
+Answer: **from the record.** `ScopedDocument` carries no `backfilled`; U13 reads the flag of a headline from its record through `records_before` (kind `Headline`, the same window) matched on `document.record_id`. U13 Uses gains `crates/store/src/pit.rs#records_before`. The landed chain `store-document-scope` is not changed.
+
+### Assumptions (ratified)
+
+Revision mechanics
+- New IDs continue at R-952, D-256, Q-R18, U29: the highest in use are R-951, D-255, Q-R17, U28.
+- No committed step is edited (U01, U02 stay as committed); rows of the uncommitted U03, U05, U10, U11, U12, U13, U15 gain text or Uses only.
+- No `conflicts.md` entry affects this revision; Arch 2.3 gains one gap row; no new ST-13 exception; no new guardrail row.
+- Pins of ratified choices that no committed test asserts go in new test files: reason precedence and value cases in U10 (`proposal_invalid.rs`, R-748); one new test-only chain `agent-format-pins`, After `skeleton-agent`, with a known-answer test of `agent_id` and an exact-text test of `to_json` / `from_json`.
+- U03 is re-cut in design mode if its estimate exceeds STEP_TARGET (types with identity keys first, record sections second); the split keeps every field in the first step so no later step breaks a struct literal.
+
+U01, agent ID (R-740, Arch 6.6): ratified as built; the format is written into Arch 6.6
+- Canonical text: one line per component, each `<name>=<byte length of value>:<value>` and a line feed, in this order: `model_name`, `weights_sha256`, `prompt_sha256`, `bundle_version`, `tools` (the count), one `tool` line per tool in ascending byte order, `temperature` (`normalize().to_string()`, revision 1), `seeds` (the count), one `seed` line per seed in the given order, `max_tokens`, `max_tool_calls`. Integers in base 10. The ID is `agent-` and the first 8 digest bytes in lower-case hex.
+- `canonical` stays private; the format is an interface because stored proposals, bundles and the trial registry are keyed by the ID. R-740 gains one known-answer row, proven by the pin chain.
+- Text values are hashed as given (no case folding); a repeated tool is hashed twice (config refuses it when the agent is enabled).
+
+U02, proposal (R-747, R-748, Arch 6.9): ratified as built except Q-R18
+- A refusal is `AgentError::Proposal(<reason>)` with the bare reason name as the whole field; Display `proposal refused: not_json`; `proposals.reason` holds the bare name.
+- `parse` returns `weights` with one entry per allocatable ID, omitted IDs at 0; `from_json` returns the IDs written and applies every other rule of `parse`. `Allocation` derives `Debug, Clone, PartialEq`.
+- `to_json`: `{"allocation":{"<id>":"<decimal>",...},"cash":"<decimal>"}`, keys in byte order, no white space, every weight written, zeros included, decimals as JSON strings in the text of Q-R18.
+- `not_json` covers: text that is not one JSON object after `str::trim` (a byte-order mark is not white space); text before or after the object; no `allocation` key; an `allocation` that is not an object; a value that is not a string or a number; a string that neither `Decimal::from_str` nor `Decimal::from_scientific` reads.
+- Precedence: (1) `not_json` for the parse; (2) top-level keys in written order, per key `duplicate_key` then `unknown_key`; (3) no `allocation`: `not_json`; (4) a repeated ID inside `allocation`: `duplicate_key`; (5) no `cash`: `missing_cash`; (6) an ID that is not allocatable: `unknown_strategy`; (7) per value, allocation entries in written order then `cash`: `not_json`, `out_of_range`, `too_many_decimals`; (8) `sum_not_one`. The first failing test names the reason. R-748 gains one case per adjacent pair.
+- Exponent forms are read (`"6e-1"` is 0.6); `"-0"` is accepted as 0.
+- R-748 "`NaN`, `1e400` and a nested object give `out_of_range` or `not_json`" is fixed to `not_json` for all three.
+
+U03, bundle (R-741, R-743, Arch 6.6, 6.9): new specification
+- Field list in `crates/agent/src/bundle.rs`; every type derives `Debug, Clone, PartialEq`, has public fields and is built by struct literal; no constructor, no `Default`:
+
+      pub const BUNDLE_VERSION: u32 = 1;
+      pub struct BundleInputs { pub agent_id: String, pub session: NaiveDate, pub cut_at: DateTime<Utc>, pub created_at: DateTime<Utc>,
+          pub universe: Vec<UniverseRow>, pub strategies: Vec<StrategyRow>, pub previous_allocation: Option<Allocation>,
+          pub prices: Vec<PriceRow>, pub macro_rows: Vec<MacroRow>, pub events: Vec<EventRow>, pub filings: Vec<FilingRow>,
+          pub fundamentals: Vec<FundamentalRow>, pub headlines: Vec<HeadlineRow> }
+      pub struct UniverseRow    { pub symbol: String, pub kind: String }
+      pub struct StrategyRow    { pub id: String, pub allocatable: bool }
+      pub struct PriceRow       { pub symbol: String, pub date: NaiveDate, pub close: f64 }
+      pub struct MacroRow       { pub series: String, pub date: String, pub value: String, pub available_at: DateTime<Utc>, pub backfilled: bool }
+      pub struct EventRow       { pub name: String, pub scheduled_at: DateTime<Utc>, pub backfilled: bool }
+      pub struct FilingRow      { pub symbol: String, pub form: String, pub period_end: String, pub available_at: DateTime<Utc>, pub sim_cosine: Option<f64>, pub backfilled: bool }
+      pub struct FundamentalRow { pub symbol: String, pub gpa: f64, pub period_end: String }
+      pub struct HeadlineRow    { pub id: i64, pub symbol: String, pub available_at: DateTime<Utc>, pub text: String, pub stale: Option<bool>, pub sestm: Option<f64>, pub backfilled: bool }
+
+- `macro` is a reserved word of Rust: the field is `macro_rows`, the JSON key stays `macro`.
+- `Allocation` is `crate::proposal::Allocation`; bundle.rs reads it and never constructs it (ST-38). bundle.rs depends on no workspace crate. U03 adds `chrono` to `crates/agent/Cargo.toml`.
+- `version` is written from `BUNDLE_VERSION`, not an input.
+- `backfilled` is derived: `build` writes the count of rows with `backfilled == true` among the `macro`, `events`, `filings` and `headlines` rows it writes (after truncation, R-743, the kept rows). The row flag is not written inside a row. `fundamentals` rows carry no flag. R-736 is reworded to the row flags and the written count.
+- `macro.date`, `macro.value`, `filings.form`, `filings.period_end`, `fundamentals.period_end` are text as stored, cleaned by `load_inputs`; `build` cleans nothing.
+- JSON shapes (keys in byte order inside every object): `version` number; `agent_id` string; `session` `YYYY-MM-DD`; `universe` `[{"kind","symbol"}]`; `strategies` `[{"allocatable","id"}]`; `previous_allocation` `null` or the object `proposal::to_json` writes; `prices` one object keyed by symbol, each value an array of `{"close","date"}`, one key per symbol of `universe` or of a price row, `[]` for a universe symbol without a row; `macro` `[{"available_at","date","series","value"}]`; `events` `[{"name","scheduled_at"}]`; `filings` `[{"available_at","form","period_end","sim_cosine","symbol"}]`; `fundamentals` `[{"gpa","period_end","symbol"}]`; `headlines` `[{"available_at","sestm","stale","symbol","text"}]` (`id` orders and is not written); `backfilled`, `truncated` numbers. `None` and a non-finite float are `null`.
+- Instants are RFC 3339 UTC with `Z` and `SecondsFormat::AutoSi`; one writer in bundle.rs, reused by the tool results of U08.
+- Order: `build` sorts every section by the Order column of Arch 6.9; rows equal in that key are ordered by their remaining fields (floats by `total_cmp`), so shuffled inputs give equal bytes. Repeated rows are written as given.
+- `build` returns `String` and has no failure path. In U03 it writes `truncated` 0 and does not read `max_bytes`; U15 adds the drop rule of R-743.
+- `sha256_hex(text)` is the lower-case hex SHA-256 of the UTF-8 bytes; R-741 gains the known answer of the empty text.
+- Key byte order must not depend on a serde_json feature (`preserve_order` is not enabled); R-741 asserts nested key order.
+
+Effects on unbuilt steps of `agent-bundle` (text and Uses only)
+- U11: `prices` come from `Store::bars_asof(.., Adjustment::All, data.feed, .., Some(created_at))`; the close is converted with `to_f64`. `previous_allocation` is `proposal::from_json` of the stored `allocation_json`.
+- U13: see Q-R21.
