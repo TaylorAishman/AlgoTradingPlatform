@@ -713,6 +713,8 @@ dependencies = [
  "chrono",
  "pt-calendar",
  "pt-config",
+ "pt-core",
+ "pt-mock-model",
  "pt-model",
  "pt-store",
  "pt-text",
