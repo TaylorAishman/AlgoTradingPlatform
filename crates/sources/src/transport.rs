@@ -2,6 +2,8 @@
 
 use std::collections::BTreeMap;
 use std::fmt;
+use std::io::ErrorKind;
+use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -210,5 +212,67 @@ impl Transport for AlpacaTransport<'_> {
             }),
             Err(other) => Err(SourcesError::Transport(other.to_string())),
         }
+    }
+}
+
+/// Reads a request as a file path relative to `root` (R-780).
+#[derive(Debug, Clone)]
+pub struct FileTransport {
+    root: PathBuf,
+}
+
+impl FileTransport {
+    pub fn new(root: PathBuf) -> Self {
+        Self { root }
+    }
+}
+
+impl Transport for FileTransport {
+    /// An empty request, an absolute path or a `..` component is `Path` before any file is
+    /// touched. A symlink whose target is outside the root is `Path` too. A missing file is
+    /// `Fetched` with status 404 and an empty body; a file is status 200 with its bytes. Every
+    /// other failure, such as a directory, is `Transport`.
+    fn get(&self, _source: &SourceCfg, request: &str) -> Result<Fetched, SourcesError> {
+        if !stays_below_root(Path::new(request)) {
+            return Err(SourcesError::Path(request.to_string()));
+        }
+        let path = self.root.join(request);
+        let resolved = match path.canonicalize() {
+            Ok(resolved) => resolved,
+            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(not_found()),
+            Err(e) => return Err(SourcesError::Transport(e.to_string())),
+        };
+        let root = self
+            .root
+            .canonicalize()
+            .map_err(|e| SourcesError::Transport(e.to_string()))?;
+        if !resolved.starts_with(&root) {
+            return Err(SourcesError::Path(request.to_string()));
+        }
+        match std::fs::read(&resolved) {
+            Ok(body) => Ok(Fetched { status: 200, body }),
+            Err(e) if e.kind() == ErrorKind::NotFound => Ok(not_found()),
+            Err(e) => Err(SourcesError::Transport(e.to_string())),
+        }
+    }
+}
+
+/// True when `path` has at least one component and every component is a name or `.`.
+fn stays_below_root(path: &Path) -> bool {
+    let mut names = 0_usize;
+    for component in path.components() {
+        match component {
+            Component::Normal(_) => names += 1,
+            Component::CurDir => {}
+            Component::ParentDir | Component::RootDir | Component::Prefix(_) => return false,
+        }
+    }
+    names > 0
+}
+
+fn not_found() -> Fetched {
+    Fetched {
+        status: 404,
+        body: Vec::new(),
     }
 }
