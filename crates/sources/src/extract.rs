@@ -42,6 +42,11 @@ type Row = Result<BTreeMap<String, Value>, String>;
 /// `SourcesError::Shape`; so are a `csv` body that is not UTF-8, has no
 /// header or lacks a mapped column. A row that cannot be used is listed in
 /// `rejected` and the others are kept, in the order of the body.
+///
+/// A `fields` value that starts with `=` is a literal (D-307): the text after
+/// the first `=` is stored as that field of every kept row, and no pointer and
+/// no column is read for it. A literal `external_id` or `published_at` is
+/// `SourcesError::Shape`.
 pub fn extract(
     spec: &SourceCfg,
     entity: &str,
@@ -49,13 +54,36 @@ pub fn extract(
     payload_sha256: &str,
     received_at: DateTime<Utc>,
 ) -> Result<Extracted, SourcesError> {
+    let literals: BTreeMap<String, String> = spec
+        .fields
+        .iter()
+        .filter_map(|(name, mapped)| {
+            mapped
+                .strip_prefix('=')
+                .map(|text| (name.clone(), text.to_string()))
+        })
+        .collect();
+    let pointers: BTreeMap<String, String> = spec
+        .fields
+        .iter()
+        .filter(|(_, mapped)| !mapped.starts_with('='))
+        .map(|(name, mapped)| (name.clone(), mapped.clone()))
+        .collect();
+    let reserved_literal = [EXTERNAL_ID, PUBLISHED_AT]
+        .into_iter()
+        .find(|name| literals.contains_key(*name));
+    if let Some(name) = reserved_literal {
+        return Err(SourcesError::Shape(format!(
+            "field {name} cannot be a literal"
+        )));
+    }
     let rows = match spec.format {
         Format::JsonRows => json_rows(&spec.rows, body)?
             .iter()
-            .map(|row| row_values(&spec.fields, row))
+            .map(|row| row_values(&pointers, row))
             .collect(),
-        Format::JsonColumns => json_columns(spec, body)?,
-        Format::Csv => csv_rows(&spec.fields, body)?,
+        Format::JsonColumns => json_columns(&spec.rows, &pointers, body)?,
+        Format::Csv => csv_rows(&pointers, body)?,
         Format::Document => {
             return Err(SourcesError::Shape(format!(
                 "format {:?} is not read by extract",
@@ -69,7 +97,7 @@ pub fn extract(
     };
     for (index, row) in rows.iter().enumerate() {
         let checked = match row {
-            Ok(values) => read_row(spec, entity, payload_sha256, received_at, values),
+            Ok(values) => read_row(spec, entity, payload_sha256, received_at, values, &literals),
             Err(reason) => Err(reason.clone()),
         };
         match checked {
@@ -120,10 +148,13 @@ fn row_values(
 /// each mapped array, by field name. The `rows` pointer must find an object,
 /// every mapped pointer, read in that object, an array, and the mapped arrays
 /// must be of one length.
-fn json_columns(spec: &SourceCfg, body: &[u8]) -> Result<Vec<Row>, SourcesError> {
+fn json_columns(
+    rows: &str,
+    pointers: &BTreeMap<String, String>,
+    body: &[u8],
+) -> Result<Vec<Row>, SourcesError> {
     let value: Value = serde_json::from_slice(body)
         .map_err(|_| SourcesError::Shape("body is not JSON".to_string()))?;
-    let rows = &spec.rows;
     let object = match value.pointer(rows) {
         Some(found @ Value::Object(_)) => found,
         Some(other) => {
@@ -138,8 +169,7 @@ fn json_columns(spec: &SourceCfg, body: &[u8]) -> Result<Vec<Row>, SourcesError>
             )))
         }
     };
-    let columns = spec
-        .fields
+    let columns = pointers
         .iter()
         .map(|(name, pointer)| match object.pointer(pointer) {
             Some(Value::Array(items)) => Ok((name, items)),
@@ -228,14 +258,16 @@ fn csv_rows(columns: &BTreeMap<String, String>, body: &[u8]) -> Result<Vec<Row>,
         .collect()
 }
 
-/// The record of one row, given the value of each mapped field by name, or
-/// the name of the first mapped field that cannot be used.
+/// The record of one row, given the value of each mapped field by name and
+/// the literal fields, or the name of the first mapped field that cannot be
+/// used.
 fn read_row(
     spec: &SourceCfg,
     entity: &str,
     payload_sha256: &str,
     received_at: DateTime<Utc>,
     values: &BTreeMap<String, Value>,
+    literals: &BTreeMap<String, String>,
 ) -> Result<NewRecord, String> {
     let external_id = match values.get(EXTERNAL_ID).and_then(scalar_text) {
         Some(text) if !text.is_empty() => text,
@@ -258,6 +290,11 @@ fn read_row(
             None => return Err(name.clone()),
         };
     }
+    fields.extend(
+        literals
+            .iter()
+            .map(|(name, text)| (name.clone(), text.clone())),
+    );
     Ok(NewRecord {
         source: spec.name.clone(),
         kind: store_kind(spec.record_kind),
