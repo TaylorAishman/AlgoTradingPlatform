@@ -27,15 +27,21 @@ pub struct Rejected {
 
 const EXTERNAL_ID: &str = "external_id";
 const PUBLISHED_AT: &str = "published_at";
+const COLUMNS: &str = "columns";
+
+/// The value of each mapped field of one row by field name, or the reason
+/// the row is rejected before its fields are checked.
+type Row = Result<BTreeMap<String, Value>, String>;
 
 /// Reads the records of one fetched body through the pointers of `spec` (D-130).
 ///
-/// `json_rows` and `json_columns` are read; any other format is
+/// `json_rows`, `json_columns` and `csv` are read; any other format is
 /// `SourcesError::Shape`. A body that is not JSON, a `json_rows` pointer that
 /// finds no array, a `json_columns` pointer that finds no object, a mapped
 /// column that is no array and mapped columns of unequal length are
-/// `SourcesError::Shape`. A row that cannot be used is listed in `rejected`
-/// and the others are kept, in the order of the body.
+/// `SourcesError::Shape`; so are a `csv` body that is not UTF-8, has no
+/// header or lacks a mapped column. A row that cannot be used is listed in
+/// `rejected` and the others are kept, in the order of the body.
 pub fn extract(
     spec: &SourceCfg,
     entity: &str,
@@ -49,7 +55,8 @@ pub fn extract(
             .map(|row| row_values(&spec.fields, row))
             .collect(),
         Format::JsonColumns => json_columns(spec, body)?,
-        Format::Csv | Format::Document => {
+        Format::Csv => csv_rows(&spec.fields, body)?,
+        Format::Document => {
             return Err(SourcesError::Shape(format!(
                 "format {:?} is not read by extract",
                 spec.format
@@ -61,7 +68,11 @@ pub fn extract(
         rejected: Vec::new(),
     };
     for (index, row) in rows.iter().enumerate() {
-        match read_row(spec, entity, payload_sha256, received_at, row.as_ref()) {
+        let checked = match row {
+            Ok(values) => read_row(spec, entity, payload_sha256, received_at, values),
+            Err(reason) => Err(reason.clone()),
+        };
+        match checked {
             Ok(record) => out.rows.push(record),
             Err(reason) => out.rejected.push(Rejected { index, reason }),
         }
@@ -86,11 +97,14 @@ fn json_rows(rows: &str, body: &[u8]) -> Result<Vec<Value>, SourcesError> {
 }
 
 /// The value of each mapped field in a `json_rows` row, by field name, a
-/// pointer that finds nothing as `null`; `None` for a row that is not an
-/// object.
-fn row_values(pointers: &BTreeMap<String, String>, row: &Value) -> Option<BTreeMap<String, Value>> {
+/// pointer that finds nothing as `null`; a row that is not an object is
+/// rejected with the reason `external_id`.
+fn row_values(
+    pointers: &BTreeMap<String, String>,
+    row: &Value,
+) -> Result<BTreeMap<String, Value>, String> {
     if !row.is_object() {
-        return None;
+        return Err(EXTERNAL_ID.to_string());
     }
     let values = pointers
         .iter()
@@ -99,17 +113,14 @@ fn row_values(pointers: &BTreeMap<String, String>, row: &Value) -> Option<BTreeM
             (name.clone(), value)
         })
         .collect();
-    Some(values)
+    Ok(values)
 }
 
 /// The rows of a `json_columns` body: row `i` holds the `i`-th element of
 /// each mapped array, by field name. The `rows` pointer must find an object,
 /// every mapped pointer, read in that object, an array, and the mapped arrays
 /// must be of one length.
-fn json_columns(
-    spec: &SourceCfg,
-    body: &[u8],
-) -> Result<Vec<Option<BTreeMap<String, Value>>>, SourcesError> {
+fn json_columns(spec: &SourceCfg, body: &[u8]) -> Result<Vec<Row>, SourcesError> {
     let value: Value = serde_json::from_slice(body)
         .map_err(|_| SourcesError::Shape("body is not JSON".to_string()))?;
     let rows = &spec.rows;
@@ -155,24 +166,77 @@ fn json_columns(
                 (name.to_string(), value)
             })
             .collect();
-        Some(values)
+        Ok(values)
     };
     Ok((0..length).map(row_at).collect())
 }
 
+/// The rows of a `csv` body: each data record holds, by field name, the text
+/// of the cell in the mapped column (D-242). Lines that start with `#` before
+/// the header are skipped; after the header such a line is a record. A record
+/// whose cell count differs from the header's is rejected with the reason
+/// `columns`.
+fn csv_rows(columns: &BTreeMap<String, String>, body: &[u8]) -> Result<Vec<Row>, SourcesError> {
+    let text = std::str::from_utf8(body)
+        .map_err(|_| SourcesError::Shape("body is not UTF-8".to_string()))?;
+    let mut rest = text;
+    while rest.starts_with('#') {
+        rest = match rest.find('\n') {
+            Some(end) => &rest[end + 1..],
+            None => "",
+        };
+    }
+    let mut reader = csv::ReaderBuilder::new()
+        .has_headers(false)
+        .flexible(true)
+        .from_reader(rest.as_bytes());
+    let mut records = reader.records();
+    let header = match records.next() {
+        Some(Ok(header)) => header,
+        Some(Err(_)) => return Err(SourcesError::Shape("header is not CSV".to_string())),
+        None => return Err(SourcesError::Shape("body has no header".to_string())),
+    };
+    let positions = columns
+        .iter()
+        .map(
+            |(name, column)| match header.iter().position(|cell| cell == column) {
+                Some(position) => Ok((name, position)),
+                None => Err(SourcesError::Shape(format!(
+                    "header has no column {column:?}"
+                ))),
+            },
+        )
+        .collect::<Result<Vec<_>, _>>()?;
+    let read_record = |record: csv::StringRecord| {
+        if record.len() != header.len() {
+            return Err(COLUMNS.to_string());
+        }
+        let values = positions
+            .iter()
+            .map(|(name, position)| {
+                let cell = record.get(*position).unwrap_or_default();
+                (name.to_string(), Value::String(cell.to_string()))
+            })
+            .collect();
+        Ok(values)
+    };
+    records
+        .map(|record| match record {
+            Ok(record) => Ok(read_record(record)),
+            Err(_) => Err(SourcesError::Shape("record is not CSV".to_string())),
+        })
+        .collect()
+}
+
 /// The record of one row, given the value of each mapped field by name, or
-/// the name of the first mapped field that cannot be used. A row that is not
-/// an object (`None`) is rejected with the reason `external_id`.
+/// the name of the first mapped field that cannot be used.
 fn read_row(
     spec: &SourceCfg,
     entity: &str,
     payload_sha256: &str,
     received_at: DateTime<Utc>,
-    row: Option<&BTreeMap<String, Value>>,
+    values: &BTreeMap<String, Value>,
 ) -> Result<NewRecord, String> {
-    let Some(values) = row else {
-        return Err(EXTERNAL_ID.to_string());
-    };
     let external_id = match values.get(EXTERNAL_ID).and_then(scalar_text) {
         Some(text) if !text.is_empty() => text,
         _ => return Err(EXTERNAL_ID.to_string()),

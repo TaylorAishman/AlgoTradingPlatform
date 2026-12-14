@@ -963,6 +963,7 @@ version = "0.1.0"
 dependencies = [
  "chrono",
  "chrono-tz",
+ "csv",
  "pt-alpaca",
  "pt-config",
  "pt-core",
