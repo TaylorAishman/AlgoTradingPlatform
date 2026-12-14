@@ -59,11 +59,13 @@ pub fn load_inputs(
             limit: u32::MAX,
         })
         .map_err(|e| AgentError::Store(e.to_string()))?;
-    // `records_before` orders by `available_at` then `id`: read from the end, the first
-    // `MACRO_PER_ENTITY` rows of an entity are its latest.
+    // Order by `available_at`, then `published_at` with none first, then `id` (R-959, Q-R22):
+    // read from the end, the first `MACRO_PER_ENTITY` rows of an entity are its latest.
+    let mut ordered: Vec<&RecordRow> = observations.iter().collect();
+    ordered.sort_by_key(|record| (record.available_at, record.published_at, record.id));
     let mut listed: BTreeMap<&str, usize> = BTreeMap::new();
-    let macro_rows = observations
-        .iter()
+    let macro_rows = ordered
+        .into_iter()
         .rev()
         .filter(|record| {
             let count = listed.entry(record.entity.as_str()).or_insert(0);
