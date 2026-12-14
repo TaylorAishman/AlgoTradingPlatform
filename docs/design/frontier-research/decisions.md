@@ -798,3 +798,14 @@ All assumptions of the Revision 14 questions report are ratified as listed there
 - U09 as built: `tool_limit` returns `Ok`, outcome `(seed, "error")`, one proposal row `error`/`tool_limit`, allocation NULL, the limit-meeting reply is a `model_calls` row `ok`, the next seed runs; `max_tool_calls = 0` is the same with reason `tool_limit`; every request carries `tools = definitions()`; the assistant message and tool messages follow Arch 6.7 (content as replied or null, raw arguments, tool_call_id the call's id); call ids echoed as given; a reply with content and calls is a tool reply; `turn` from 0 per request; every call counts toward the limit; `ToolLimits.symbols` from the `[[universe]]` symbols of the config, without the risk-free symbol.
 - Pins: R108 in `skeleton-cli-pins` (new `crates/cli/tests/agent_propose_pins.rs`, R-971); one test-only step in `agent-toolbox-pins` for the U09 behaviour above.
 - Arch 6.10 row `trader agent propose`: Exit gains "2 on an argument error; 4 below stage `dry_run`".
+
+### Q-R27 placement: the hard cap is built by U09 (recorded for the coordinator; no owner answer)
+
+Source: the coordinator's message to the architect during Revision 14, after the review of chain agent-toolbox returned changes requested on U09 (`efeda6f`). Not an owner answer: the owner may overturn it.
+
+- Review finding: `propose` as built by U09 checks the limit once per reply, so a reply with several calls at the limit runs them all. That breaks D-156 ("at most `agent.max_tool_calls` per seed"), R-752 and `standards.md` section 4 row 52 (the `universe` read "at most `agent.max_tool_calls` times per seed").
+- The chain agent-toolbox is reopened for that finding. The hard cap of Q-R27 is built as a fix-up of U09, inside U09's Files: `crates/agent/src/run.rs` and `crates/agent/tests/propose_tools.rs`, which gains the tests of a reply with several calls at the limit.
+- This replaces the step placement of the Q-R27 answer ("one code step with a red phase on `crates/agent/src/run.rs` at the head of the unbuilt chain `agent-loop`, before U25, with one new R row and one new test file. U09 is not edited"). The behaviour of the answer is unchanged: a reply whose calls would take the count of the seed above `agent.max_tool_calls` ends the seed with status `error`, reason `tool_limit`, and none of its calls runs.
+- No step is added to `agent-loop`. No R row is added for the cap: R-752 is amended. The plan row of U09 is unchanged.
+- New IDs, in place of those of the assumptions above: R-970 (`help_flags.rs`), R-971 (R108), R-972 (the pins of the U09 behaviour); U45 is the test-only step of `agent-toolbox-pins`.
+- The same review finds the ST-14 loop of U08 in `crates/agent/src/tools.rs` (`for row in rows { push }`). It is fixed as a fix-up of U08 in the same reopening; the open-finding note of `standards.md` and `guardrails.md` "Revision 13" is closed.
