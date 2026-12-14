@@ -905,3 +905,67 @@ S09 (R-778), readings for unbuilt code
 - A37. The wait is the landed rule of `RateLimiter::acquire`; the name `with_clock` and the position of `clock` before `sleeper` (the order of `RateLimiter::new`) are the architect's reading.
 
 Documents changed in design mode: `standards.md` section 4 (A25, A29); `architecture.md` 6.4, 6.9, 8.3, new 6.29 "Revision 16", section 7 from D-293, 8.4, section 11; `requirements.md` R-773, R-776, R-750, R-870, R-778 and edge rows, new rows from R-979 (A11, A14, A28); `plan.md` chain `sources-io-pins` (S26, S27), U52 in `agent-bundle-pins`, row S09.
+
+## Revision 17: close the requirement gaps (2026-12-13)
+
+Source: the 10 gap lines of `.devteam/state/gaps/frontier-research.md` from chain sources-io (S10 4eccc44, S11 615e779), the three items of sources-io review round 2, and the Revision 17 questions report. The full assumption list of that report is recorded below, because the report itself is not stored.
+
+### Q-R33: is the refusal of `AlpacaTransport::get` ratified (a request that does not start with `/` returns `SourcesError::Path(<request>)` before `get_data`)?
+
+Answer: **ratify as built.** Arch 6.13 `Path(String)` gains a third use, with the request text as its field: the same rule and field as check (1) of `HttpTransport::get` (D-252). New Arch 6.4 table "`AlpacaTransport`, exact". R-779 gains the clause; R-786 reads "as `HttpTransport` and `AlpacaTransport` do". Pinned by the new test-only step S28. The refusal sends nothing and takes no slot of the client's limiter; `tick` counts it as `fetched` plus 1 and `errors` plus 1, with a `fetches` row of status 0 and `error` `invalid path: <text>` (D-253). No source file changes. No new `SourcesError` variant (GR-52 unchanged).
+
+### Q-R34: may a `for_each = "record"` source use `transport = "file"`?
+
+Answer: **no; `parse` refuses it.** `ConfigError::Invalid` naming `sources[<name>].transport`. No request text of a `file` source then comes from a fetched body. One new step in a new one-step chain on `pt-config` (step C40), one requirement row sourced D-n for the changed behaviour of the landed `parse`; Arch 6.2 row `sources[].transport` gains the rule. The landed tests `validate_sources.rs` and `validate_sources_keys.rs` parse a `record` source over `http` only and stay unedited. Accepted loss: local documents listed by a local index file.
+
+### Assumptions (ratified)
+
+Revision frame
+- A1. No row of a committed step changes. The committed tests `alpaca_transport.rs` (S10) and `file_transport.rs` (S11) stay unedited. R-779 and R-780 are amended to state the behaviour as built by S10 (4eccc44) and S11 (615e779). One committed test is edited by a review fix-up outside this design: `rate_limit.rs` of S09 (A38).
+- A2. Two new test-only steps join the unstarted chain `sources-io-pins` after S27: S28 (`crates/sources/tests/alpaca_transport_pins.rs`, new R-982) and S29 (`crates/sources/tests/file_transport_pins.rs`, new R-983). No red phase. No manifest edit (`pt-mock-alpaca`, `tiny_http`, `tempfile` are dev-dependencies since S10 and S11). The Scope of `sources-io-pins` gains the replies of the Alpaca transport and the paths of the file transport.
+- A3. New IDs start at R-982, D-300, S28; the questions are Q-R33 and Q-R34; Q-R34 takes C40.
+- A4. No `conflicts.md` entry affects this revision; no digest item newly used; no new ST rule and no new guardrail row (`SourcesError` gains no variant, GR-52). `standards.md` section 4 gains rows for A9, A12, A28 and A29.
+- A5. Arch 6.4 gains the tables "`AlpacaTransport`, exact" and "`FileTransport`, exact"; Arch 6.13 row `Path` is restated (A16, A24); Arch 6.2 row `sources[].request` gains A25; Arch 6.10 gains A35. The edge-case row "R-779, R-780" is split per requirement.
+
+S10, `AlpacaTransport` (R-779), as built at 4eccc44
+- A6. Key headers: the clause "the mock records one request carrying both key headers" is replaced. Against `MockAlpaca`: one recorded `GET` with the path and query of the request text. Against a `tiny_http` server of the test's own: `APCA-API-KEY-ID` equal to `loopback-key` and `APCA-API-SECRET-KEY` equal to `loopback-secret`. `pt_mock_alpaca::server::Recorded` gains no field.
+- A7. `MockAlpaca` answers a `reply_next` reply before its auth check, and the check tests only that both key headers are present and not empty. Unchanged; a test that must prove the header values uses its own server (A6). Residual, accepted.
+- A8. Reply mapping as built: `Ok(body)` (any 2xx) gives `Fetched { status: 200, body }`; `Rejected { status, message }` (every status that is not 2xx, 429 or 5xx: 3xx by D-195, 401, 403, 404, 422) gives `Fetched { status, body: message bytes }`, one request, not retried; `Server { status }` (a 5xx left after the retries of R-086) gives `Fetched { status, empty }`, five requests; `RateLimited` (a 429 left after the retries of R-085) gives `Fetched { 429, empty }`, five requests; every other `AlpacaError` gives `SourcesError::Transport(<Display text>)`.
+- A9. Any 2xx is reported as status 200 (`get_data` returns the body alone); a 201 or 204 is a status-200 fetch for `tick`. Residual, accepted.
+- A10. The body of a `Server` and of a `RateLimited` reply is empty in `Fetched`; `tick` stores no body of a non-200 reply (D-250); `probe` returns `SourcesError::Status(n)` (R-788).
+- A11. Retries and waits are those of the landed `HttpClient` (Arch 6.11): a 429 again after 15, 30, 45, 60 s; a 5xx after 1, 2, 4, 8 s; each attempt takes one slot of the client's limiter. Tests use `loopback_client`, whose sleeper returns at once and whose limiter never waits (ST-26).
+- A12. Not read by `AlpacaTransport`: `ingest.user_agent`, `ingest.timeout_secs`, `ingest.max_body_bytes`. The timeout is the client's 30 s `REQUEST_TIMEOUT` per attempt; the body bound is ureq's 10 MiB default; a larger body is `Transport`, not `TooLarge`. Arch 6.2 states that `ingest.max_body_bytes` bounds an `http` body only.
+- A13. The `source` argument is not read: `auth_header`, `secret`, `max_requests_per_minute` and `name` have no effect; no `Secret` error; no slot of R-778 (D-294).
+- A14. The URL sent is the data base URL followed by the request text, unchanged.
+- A15. Body bytes: the text `get_data` returns, as bytes; a reply that is not UTF-8 is lossy for `text/*` and `Transport` otherwise; not an interface.
+- A16. The leading-`/` refusal per Q-R33; the empty request is refused too; field: the request text as given.
+- A17. Inner text of `Transport`: the Display text of the `AlpacaError`; not an interface; holds no header value.
+- A18. `AlpacaTransport<'a>` holds `&'a HttpClient` and derives `Debug`; the mock import path is `pt_mock_alpaca::server::MockAlpaca`.
+- A19. `tick` over an Alpaca source, by D-250 and D-253, unchanged: a status other than 200 gives `errors` plus 1 and a `fetches` row with that status and `error` `unexpected HTTP status <n>`; `Err` gives a row of status 0 with the Display text.
+- A20. R-875 (step R86, unbuilt) is amended like A6: the mock records one `GET` of the path; the two key headers are asserted in a second case against a loopback `TcpListener` of the test's own named by `PT_ALPACA_DATA_URL`. R86 keeps its Files.
+- A21. R-786 (step S17, unbuilt): a `document_url` that its transport refuses with `Path`, as `HttpTransport`, `AlpacaTransport` and `FileTransport` do, is a `document_url` that fails.
+- A22. New R-982, test-only, step S28, every case passes on the code of S10: (1) `reply_next` 422 with `{"message":"bad"}` gives `Fetched { 422, those bytes }`, one request; (2) 401, 404 and 302 with body `moved` give `Fetched` with that status and body, one request each; (3) 201 gives status 200 with the body; (4) `fail_next(5, 500)` gives `Fetched { 500, empty }` after five requests, `fail_next(5, 429)` gives `Fetched { 429, empty }` after five; (5) `fail_next(2, 500)` then a 200 reply gives status 200 after three requests; (6) `v1beta1/x`, `""` and `@127.0.0.1:<port of a second listener kept bound>/x` each give `Path(<request>)`, the mock records nothing and the listener accepts nothing; (7) a client whose base URL is a kept-bound listener that closes each connection without a byte gives `Transport(_)`, holding neither fake key; (8) a `SourceCfg` with `auth_header`, `secret` and `max_requests_per_minute = 1`: three calls give three 200 replies.
+
+S11, `FileTransport` (R-780), as built at 615e779
+- A23. Request text: a path relative to the root, read by `std::path::Path`; no decoding and no query part (`?`, `%`, `#` are file-name characters); `.` components and repeated `/` are ignored.
+- A24. `Path(<request as given>)` before any file is touched: the empty request; a request of `.` components only; a leading `/`; any `..` component, also one that stays inside the root. After resolution: a path that resolves outside the canonical root through a symlink, to a file or through a linked directory.
+- A25. `parse` gains no rule on `request` (C22 and C32 landed; R-891 accepts a `file` source with `request = "/tmp/x.csv"`): such a source parses and fails at each fetch with `Path`.
+- A26. Other results as built: a file below the root, an empty one included, gives status 200 with its bytes unchanged; a symlink resolving inside the root is followed; a missing file, a missing directory on the way, a symlink whose target does not exist, and a root that does not exist give `Fetched { 404, empty }`; a directory, a file used as a directory, a NUL byte, and any other read error give `Transport(<io error text>)`.
+- A27. Correction of a gap line: a root that does not exist gives 404 for every request; `Transport` from the root is reached only by the empty root path. Step R86 passes `.` when the config path has no directory part (A35).
+- A28. A dangling symlink is a missing file (404), also when its link text points outside the root; no byte outside the root is read. Pinned as built, not changed; R-780 is the rule, not the doc comment. A comment-only correction fits a review fix-up of S11.
+- A29. No body size limit and no timeout: `FileTransport::new(root: PathBuf)` keeps its signature and reads the whole file. Residuals, accepted: a file larger than the SQLite value limit makes `put_payload` fail each tick (D-251); a FIFO below the root blocks the read.
+- A30. The `source` argument is not read; no slot of R-778 (D-294). `FileTransport` derives `Debug, Clone`; nothing is cached.
+- A31. Residual, accepted: a symlink swapped between resolution and read by a process that can write below the root is not caught.
+- A32. Symlink cases are `#[cfg(unix)]` tests using `std::os::unix::fs::symlink`; a read error other than not-found is pinned by the directory and file-as-directory cases, not by permissions.
+- A33. New R-983, test-only, step S29, every case passes on the code of S11: (1) `./events.csv` and `sub/x.csv` give 200 with the bytes; an empty file gives 200, empty; bytes `0xFF 0x00` come back unchanged; (2) `""`, `.`, `./`, `..` give `Path`; (3) `sub/../events.csv` gives `Path`; (4) `sub` and `events.csv/x` give `Transport(_)`; (5) Unix: a link to a file outside gives `Path(<link name>)`, a link to a directory outside requested as `<link>/outside.csv` gives `Path`, a link to `events.csv` gives 200, a link to a missing path outside gives 404; (6) a missing root gives 404, `absent/x.csv` gives 404; (7) a file named `a?b=1` is read by `a?b=1`, and `events.csv?x=1` and `events%2Ecsv` give 404; (8) two calls return equal values, and after the file is rewritten the next call returns the new bytes.
+- A34. R-780 keeps its three committed cases and gains A23 to A28 as text; the further cases are R-983.
+- A35. R-875 and Arch 6.10 (step R86, unbuilt): the root is the directory part of the config path, or `.` when it has none; a `file` request is relative to it.
+- A36. Under Q-R34 a `record` source never reaches `FileTransport`.
+
+Review round 2 items
+- A37. No test of the leading-`/` refusal: closed by R-982 case (6) in S28.
+- A38. R-778 (6): the clause "a base URL whose port no listener holds (a `TcpListener` bound to port 0 whose port is read before it is dropped)" is replaced by: a base URL of a `TcpListener` bound to `127.0.0.1:0` that the test keeps bound until its last assertion, a thread of which accepts every connection and closes it without writing a byte. Two `get` calls at 0 s return `Transport(_)` twice, and the waits are `[60 s]`. No test frees a port for a later connection. Built by the S09 review fix-up (fixup 5652237, `rate_limit.rs` only).
+- A39. Recorded, outside this revision: the landed test `closed_port_is_transport_error` of `crates/model/tests/client.rs` (R-838) frees a port the same way; R-838 and R-763 say "a closed port". Not changed here.
+- A40. Symlink outside the root untested, and the dangling link: closed by A28 and R-983 case (5).
+
+Documents changed in design mode: `standards.md` section 4 (A9, A12, A28, A29); `architecture.md` 6.2, 6.4 (two new tables), 6.10, 6.13, new 6.30 "Revision 17", section 7 from D-300, section 11; `requirements.md` R-778 (6), R-779, R-780, R-786, R-875, the split edge row, new R-982, R-983 and the C40 row; `plan.md` chain `sources-io-pins` (S28, S29), a new one-step chain for C40; `guardrails.md` a revision note only.
