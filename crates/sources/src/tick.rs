@@ -59,7 +59,11 @@ impl SourceReport {
     }
 }
 
-/// Fetches every source of `cfg` once, in config order (R-782, D-130).
+/// Fetches every due source of `cfg` once, in config order (R-782, D-130).
+///
+/// A request is due when its last status 200 fetch is at least
+/// `min_interval_minutes` before the clock reading, or when it has none
+/// (R-781); a request that is not due counts one `not_due` and sends nothing.
 ///
 /// Each reply is logged in `fetches` and its body stored in `payloads` before
 /// it is extracted (S1-X13); the extracted records are stored with
@@ -88,6 +92,10 @@ fn tick_source(
     let mut report = SourceReport::new(&source.name);
     let request = source.request.as_str();
     let started_at = clock.now_utc();
+    if !is_due(store, source, request, started_at)? {
+        report.not_due += 1;
+        return Ok(report);
+    }
     let transport = match source.transport {
         TransportKind::Http => transports.http,
         TransportKind::Alpaca => transports.alpaca,
@@ -149,6 +157,24 @@ fn tick_source(
     report.duplicates += count(stats.duplicates);
     report.rejected += count(extracted.rejected.len());
     Ok(report)
+}
+
+/// Whether `request` of `source` is due at `now`: no status 200 fetch of its
+/// request key, or the latest one at least `min_interval_minutes` before `now`.
+fn is_due(
+    store: &Store,
+    source: &SourceCfg,
+    request_key: &str,
+    now: chrono::DateTime<chrono::Utc>,
+) -> Result<bool, SourcesError> {
+    let last_ok = store
+        .last_fetch_ok(&source.name, request_key)
+        .map_err(store_error)?;
+    let Some(last_ok) = last_ok else {
+        return Ok(true);
+    };
+    let interval = chrono::Duration::minutes(i64::from(source.min_interval_minutes));
+    Ok(now - last_ok >= interval)
 }
 
 /// Logs a request that gave no usable reply: `status` 0 for a transport failure.
