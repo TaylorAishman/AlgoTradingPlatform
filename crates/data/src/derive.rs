@@ -57,6 +57,10 @@ const PRIOR_YEAR_MAX_DAYS: i64 = 380;
 /// The latest value of each concept of one period, with its `available_at`.
 type PeriodInputs = BTreeMap<String, (Decimal, DateTime<Utc>)>;
 
+/// The `form` and `period_end` of the filing records of one stock, by
+/// `external_id`.
+type FilingForms = BTreeMap<String, (String, NaiveDate)>;
+
 /// How one fundamental record enters the feature `gpa`.
 enum AnnualInput {
     /// An annual record of one of the three concepts with a decimal value.
@@ -146,39 +150,46 @@ pub fn derive(store: &Store, cfg: &Config, now: DateTime<Utc>) -> Result<DeriveR
 
 /// Stores the feature `gpa` of each `[[stocks]]` symbol and `period_end`
 /// from the annual fundamentals available before `now` (Arch 6.8 "Feature
-/// gpa"). Each concept is the record of the greatest `available_at`; the
-/// value is `(revenue - cost_of_revenue) / assets`; `assets <= 0` or a
-/// missing concept gives no row. Stored rows count in `features`; an annual
-/// record of a concept without a decimal value counts in `skipped`.
+/// gpa"). A record's entity is mapped to its stock by `stock_symbol` (R-734).
+/// Each concept is the record of the greatest `available_at`; the value is
+/// `(revenue - cost_of_revenue) / assets`; `assets <= 0` or a missing concept
+/// gives no row. Stored rows count in `features`; a record whose entity maps
+/// to no stock, and an annual record of a concept without a decimal value,
+/// count in `skipped`.
 fn derive_gpa(
     store: &Store,
     cfg: &Config,
     now: DateTime<Utc>,
     report: &mut DeriveReport,
 ) -> Result<(), DataError> {
-    for stock in &cfg.stocks {
-        let query = RecordQuery {
-            kind: RecordKind::Fundamental,
-            entity: Some(&stock.symbol),
-            cut: now,
-            available_from: None,
-            limit: u32::MAX,
+    let query = RecordQuery {
+        kind: RecordKind::Fundamental,
+        entity: None,
+        cut: now,
+        available_from: None,
+        limit: u32::MAX,
+    };
+    let mut stocks: BTreeMap<&str, BTreeMap<String, PeriodInputs>> = BTreeMap::new();
+    for record in store.records_before(&query)? {
+        let Some(symbol) = stock_symbol(cfg, &record.entity) else {
+            report.skipped += 1;
+            continue;
         };
-        let mut periods: BTreeMap<String, PeriodInputs> = BTreeMap::new();
-        for record in store.records_before(&query)? {
-            match annual_input(&record) {
-                AnnualInput::Used {
-                    period_end,
-                    concept,
-                    value,
-                } => {
-                    let inputs = periods.entry(period_end).or_default();
-                    inputs.insert(concept, (value, record.available_at));
-                }
-                AnnualInput::Unused => {}
-                AnnualInput::Invalid => report.skipped += 1,
+        match annual_input(&record) {
+            AnnualInput::Used {
+                period_end,
+                concept,
+                value,
+            } => {
+                let periods = stocks.entry(symbol).or_default();
+                let inputs = periods.entry(period_end).or_default();
+                inputs.insert(concept, (value, record.available_at));
             }
+            AnnualInput::Unused => {}
+            AnnualInput::Invalid => report.skipped += 1,
         }
+    }
+    for (symbol, periods) in &stocks {
         let computed: Vec<_> = periods
             .iter()
             .filter_map(|(period_end, inputs)| {
@@ -190,7 +201,7 @@ fn derive_gpa(
             .iter()
             .map(
                 |(period_end, value, available_at, inputs_sha256)| NewFeature {
-                    entity: &stock.symbol,
+                    entity: symbol,
                     name: GPA_NAME,
                     version: GPA_VERSION,
                     period: period_end,
@@ -210,8 +221,10 @@ fn derive_gpa(
 /// Stores the feature `sim_cosine` of each filing document of a
 /// `[[stocks]]` symbol available before `now` whose filing has the form
 /// `10-K` or `10-Q` (Arch 6.8 "Feature sim_cosine" and "Document readers,
-/// exact"). The value is the cosine of the term counts of its text and of the
-/// text of the last earlier document of the same form whose `period_end` lies
+/// exact"). The entity of a filing or document record is mapped to its stock
+/// by `stock_symbol` (R-734); a record that maps to no stock is not read. The
+/// value is the cosine of the term counts of its text and of the text of the
+/// last earlier document of the same stock and form whose `period_end` lies
 /// 350 to 380 days earlier; no such document gives no row. Stored rows count
 /// in `features`.
 fn derive_sim_cosine(
@@ -220,43 +233,46 @@ fn derive_sim_cosine(
     now: DateTime<Utc>,
     report: &mut DeriveReport,
 ) -> Result<(), DataError> {
-    for stock in &cfg.stocks {
-        let filings = filing_forms(store, &stock.symbol, now)?;
-        let scope = DocumentScope {
-            kind: RecordKind::Document,
-            entity: Some(&stock.symbol),
-            available_from: None,
-            cut: now,
-            known_by: None,
-        };
-        let documents = latest_versions(store.documents_of(&scope)?);
-        let mut computed = Vec::new();
-        for current in &documents {
-            let Some((form, period_end)) = filings.get(&current.external_id) else {
-                continue;
-            };
-            if !SIM_COSINE_FORMS.contains(&form.as_str()) {
-                continue;
-            }
-            let Some(prior) = prior_year_document(store, current, form, *period_end, &filings)?
-            else {
-                continue;
-            };
-            let d1 = term_counts(&words(&current.document.text));
-            let d2 = term_counts(&words(&prior.document.text));
-            let Some(value) = cosine(&d1, &d2) else {
-                continue;
-            };
-            let text = format!(
-                "{}\n{}",
-                current.document.text_sha256, prior.document.text_sha256
-            );
-            computed.push((current, value, hex_sha256(text.as_bytes())));
-        }
+    let forms = filing_forms(store, cfg, now)?;
+    let scope = DocumentScope {
+        kind: RecordKind::Document,
+        entity: None,
+        available_from: None,
+        cut: now,
+        known_by: None,
+    };
+    let stocks: BTreeMap<&str, Vec<ScopedDocument>> = latest_versions(store.documents_of(&scope)?)
+        .into_iter()
+        .filter_map(|row| Some((stock_symbol(cfg, &row.entity)?, row)))
+        .fold(BTreeMap::new(), |mut stocks, (symbol, row)| {
+            stocks.entry(symbol).or_default().push(row);
+            stocks
+        });
+    let no_filings = BTreeMap::new();
+    for (symbol, documents) in &stocks {
+        let filings = forms.get(symbol).unwrap_or(&no_filings);
+        let computed: Vec<_> = documents
+            .iter()
+            .filter_map(|current| {
+                let (form, period_end) = filings.get(&current.external_id)?;
+                if !SIM_COSINE_FORMS.contains(&form.as_str()) {
+                    return None;
+                }
+                let prior = prior_year_document(documents, current, form, *period_end, filings)?;
+                let d1 = term_counts(&words(&current.document.text));
+                let d2 = term_counts(&words(&prior.document.text));
+                let value = cosine(&d1, &d2)?;
+                let text = format!(
+                    "{}\n{}",
+                    current.document.text_sha256, prior.document.text_sha256
+                );
+                Some((current, value, hex_sha256(text.as_bytes())))
+            })
+            .collect();
         let rows: Vec<NewFeature> = computed
             .iter()
             .map(|(current, value, inputs_sha256)| NewFeature {
-                entity: &stock.symbol,
+                entity: symbol,
                 name: SIM_COSINE_NAME,
                 version: SIM_COSINE_VERSION,
                 period: &current.external_id,
@@ -272,76 +288,108 @@ fn derive_sim_cosine(
     Ok(())
 }
 
-/// The fields `form` and `period_end` of the filing records of `entity`
-/// available before `now`, by `external_id`. First, of the records of one
+/// The fields `form` and `period_end` of the filing records available
+/// before `now`, by stock symbol, then by `external_id`. A record whose
+/// entity maps to no stock is left out. Then, of the records of one stock and
 /// `external_id`, only the later is kept. Then a kept record without `form`,
 /// without `period_end`, or with a `period_end` that is not exactly a
 /// `YYYY-MM-DD` date is left out; an earlier version of it is not used
 /// instead.
-fn filing_forms(
+fn filing_forms<'a>(
     store: &Store,
-    entity: &str,
+    cfg: &'a Config,
     now: DateTime<Utc>,
-) -> Result<BTreeMap<String, (String, NaiveDate)>, DataError> {
+) -> Result<BTreeMap<&'a str, FilingForms>, DataError> {
     let query = RecordQuery {
         kind: RecordKind::Filing,
-        entity: Some(entity),
+        entity: None,
         cut: now,
         available_from: None,
         limit: u32::MAX,
     };
     // `records_before` returns records in `available_at` order, so collecting
-    // by `external_id` keeps the later version.
-    let latest: BTreeMap<String, String> = store
+    // by stock and `external_id` keeps the later version.
+    let latest = store
         .records_before(&query)?
         .into_iter()
-        .map(|record| (record.external_id, record.fields_json))
-        .collect();
-    let filings = latest
+        .filter_map(|record| Some((stock_symbol(cfg, &record.entity)?, record)))
+        .fold(
+            BTreeMap::new(),
+            |mut stocks: BTreeMap<&str, BTreeMap<String, String>>, (symbol, record)| {
+                let filings = stocks.entry(symbol).or_default();
+                filings.insert(record.external_id, record.fields_json);
+                stocks
+            },
+        );
+    let stocks = latest
         .into_iter()
-        .filter_map(|(external_id, fields_json)| {
-            let parsed: Result<BTreeMap<String, String>, _> = serde_json::from_str(&fields_json);
-            let mut fields = parsed.ok()?;
-            let form = fields.remove("form")?;
-            let period_end = fields.remove("period_end")?;
-            let date = NaiveDate::parse_from_str(&period_end, "%Y-%m-%d").ok()?;
-            // `%Y-%m-%d` alone also reads `2024-3-31`, `+2024-03-31` and
-            // `24-03-31`; only ten characters that format back unchanged pass.
-            if period_end.len() != 10 || date.format("%Y-%m-%d").to_string() != period_end {
-                return None;
-            }
-            Some((external_id, (form, date)))
+        .map(|(symbol, filings)| {
+            let forms: FilingForms = filings
+                .into_iter()
+                .filter_map(|(external_id, fields_json)| {
+                    let parsed: Result<BTreeMap<String, String>, _> =
+                        serde_json::from_str(&fields_json);
+                    let mut fields = parsed.ok()?;
+                    let form = fields.remove("form")?;
+                    let period_end = fields.remove("period_end")?;
+                    let date = NaiveDate::parse_from_str(&period_end, "%Y-%m-%d").ok()?;
+                    // `%Y-%m-%d` alone also reads `2024-3-31`, `+2024-03-31` and
+                    // `24-03-31`; only ten characters that format back unchanged pass.
+                    if period_end.len() != 10 || date.format("%Y-%m-%d").to_string() != period_end {
+                        return None;
+                    }
+                    Some((external_id, (form, date)))
+                })
+                .collect();
+            (symbol, forms)
         })
         .collect();
-    Ok(filings)
+    Ok(stocks)
 }
 
-/// The document `D_2` of `current`: of the documents of the same entity
-/// available strictly before it, the last whose filing has `form` and a
-/// `period_end` 350 to 380 days before `period_end`.
-fn prior_year_document(
-    store: &Store,
+/// The document `D_2` of `current`: of `documents`, the documents of the
+/// same stock in the order of `available_at` then id, the last available
+/// strictly before `current` whose filing has `form` and a `period_end` 350
+/// to 380 days before `period_end`.
+fn prior_year_document<'a>(
+    documents: &'a [ScopedDocument],
     current: &ScopedDocument,
     form: &str,
     period_end: NaiveDate,
-    filings: &BTreeMap<String, (String, NaiveDate)>,
-) -> Result<Option<ScopedDocument>, DataError> {
-    let scope = DocumentScope {
-        kind: RecordKind::Document,
-        entity: Some(&current.entity),
-        available_from: None,
-        cut: current.document.available_at,
-        known_by: None,
-    };
-    let candidates = latest_versions(store.documents_of(&scope)?);
-    let found = candidates.into_iter().rfind(|candidate| {
+    filings: &FilingForms,
+) -> Option<&'a ScopedDocument> {
+    documents.iter().rfind(|candidate| {
+        if candidate.document.available_at >= current.document.available_at {
+            return false;
+        }
         let Some((prior_form, prior_end)) = filings.get(&candidate.external_id) else {
             return false;
         };
         let days = (period_end - *prior_end).num_days();
         prior_form == form && (PRIOR_YEAR_MIN_DAYS..=PRIOR_YEAR_MAX_DAYS).contains(&days)
-    });
-    Ok(found)
+    })
+}
+
+/// The `[[stocks]]` symbol of a record entity (R-734, D-138): the stock
+/// whose symbol equals `entity`, else, when `entity` is a text of ASCII
+/// digits, the stock whose `cik` equals it once leading zeros are removed
+/// from both. `None` when no stock matches.
+fn stock_symbol<'a>(cfg: &'a Config, entity: &str) -> Option<&'a str> {
+    for stock in &cfg.stocks {
+        if stock.symbol == entity {
+            return Some(&stock.symbol);
+        }
+    }
+    if entity.is_empty() || !entity.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let number = entity.trim_start_matches('0');
+    for stock in &cfg.stocks {
+        if stock.cik.trim_start_matches('0') == number {
+            return Some(&stock.symbol);
+        }
+    }
+    None
 }
 
 /// Reads the fields `fiscal_period`, `concept`, `value` and `period_end` of
