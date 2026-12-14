@@ -7,12 +7,14 @@ use pt_calendar::cut::session_cut;
 use pt_config::config::Config;
 use pt_core::types::{Adjustment, Symbol};
 use pt_store::db::Store;
-use pt_store::pit::{RecordKind, RecordQuery, RecordRow};
+use pt_store::error::StoreError;
+use pt_store::pit::{DocumentScope, RecordKind, RecordQuery, RecordRow, ScopedDocument};
 use pt_text::normalize::clean;
 use rust_decimal::prelude::ToPrimitive;
 
 use crate::bundle::{
-    BundleInputs, EventRow, FilingRow, FundamentalRow, MacroRow, PriceRow, StrategyRow, UniverseRow,
+    BundleInputs, EventRow, FilingRow, FundamentalRow, HeadlineRow, MacroRow, PriceRow,
+    StrategyRow, UniverseRow,
 };
 use crate::error::AgentError;
 use crate::proposal::{from_json, Allocation};
@@ -32,7 +34,8 @@ const FIRST_PRICE_DATE: Option<NaiveDate> = NaiveDate::from_ymd_opt(1, 1, 1);
 /// Fills the identity, the universe, the strategies and `macro` of a bundle, reading records
 /// strictly before `session_cut(session)` (R-759), and `prices` as of `created_at` with the
 /// previous allocation (R-742), and `events`, `filings` and `fundamentals` from rows available
-/// before the cut and computed at or before `created_at` (R-736). `headlines` is empty.
+/// before the cut and computed at or before `created_at` (R-736), and `headlines` from the
+/// non-duplicate documents of the counting session `session` known at `created_at` (R-827).
 pub fn load_inputs(
     store: &Store,
     cfg: &Config,
@@ -157,6 +160,8 @@ pub fn load_inputs(
         .filter_map(Result::transpose)
         .collect::<Result<Vec<FundamentalRow>, AgentError>>()?;
 
+    let headlines = headline_rows(store, session, cut_at, max_chars, created_at)?;
+
     Ok(BundleInputs {
         agent_id: agent_id.to_string(),
         session,
@@ -170,8 +175,85 @@ pub fn load_inputs(
         events,
         filings,
         fundamentals,
-        headlines: vec![],
+        headlines,
     })
+}
+
+/// `cut(t')` of the session `t'` before `session` in the stored calendar, `None` when the
+/// calendar holds no session or none before `session` (Arch 6.8, window of a counting session).
+fn window_start(store: &Store, session: NaiveDate) -> Result<Option<DateTime<Utc>>, AgentError> {
+    let calendar = match store.calendar() {
+        Ok(calendar) => calendar,
+        Err(StoreError::NotFound(_)) => return Ok(None),
+        Err(e) => return Err(AgentError::Store(e.to_string())),
+    };
+    let Some(before) = calendar.prev_session(session) else {
+        return Ok(None);
+    };
+    let cut = session_cut(before)
+        .ok_or_else(|| AgentError::Invalid(format!("no session cut on {before}")))?;
+    Ok(Some(cut))
+}
+
+/// The `headlines` rows: per record the document of the greatest sanitiser version known at
+/// `created_at` in the window of the counting session, without `duplicate_of` (Arch 6.8, D-237);
+/// `backfilled` from the record of the document (D-262); `sestm` the `sestm_score` feature of
+/// the entity for period `session`, known at `created_at` and available before the cut (R-827).
+fn headline_rows(
+    store: &Store,
+    session: NaiveDate,
+    cut_at: DateTime<Utc>,
+    max_chars: usize,
+    created_at: DateTime<Utc>,
+) -> Result<Vec<HeadlineRow>, AgentError> {
+    let available_from = window_start(store, session)?;
+    let mut documents = store
+        .documents_of(&DocumentScope {
+            kind: RecordKind::Headline,
+            entity: None,
+            available_from,
+            cut: cut_at,
+            known_by: Some(created_at),
+        })
+        .map_err(|e| AgentError::Store(e.to_string()))?;
+    // Collected in version order, the map keeps the last, greatest, version of each record.
+    documents.sort_by_key(|d| d.document.sanitizer_version);
+    let latest: BTreeMap<i64, ScopedDocument> = documents
+        .into_iter()
+        .map(|d| (d.document.record_id, d))
+        .collect();
+    let backfilled: BTreeMap<i64, bool> =
+        records_of(store, RecordKind::Headline, cut_at, available_from)?
+            .iter()
+            .map(|record| (record.id, record.backfilled))
+            .collect();
+    let period = session.to_string();
+    latest
+        .into_values()
+        .filter(|d| d.document.duplicate_of.is_none())
+        .map(|d| {
+            let known = store
+                .features_known(&d.entity, "sestm_score", Some(created_at))
+                .map_err(|e| AgentError::Store(e.to_string()))?;
+            let sestm = known
+                .iter()
+                .rev()
+                .find(|f| f.period == period && f.available_at < cut_at)
+                .map(|f| f.value);
+            Ok(HeadlineRow {
+                id: d.document.id,
+                symbol: clean(d.entity.as_bytes(), max_chars).text,
+                available_at: d.document.available_at,
+                text: clean(d.document.text.as_bytes(), max_chars).text,
+                stale: d.document.stale,
+                sestm,
+                backfilled: backfilled
+                    .get(&d.document.record_id)
+                    .copied()
+                    .unwrap_or(false),
+            })
+        })
+        .collect()
 }
 
 /// One `macro` row from an `observation` record: its entity as `series` and its fields `date`
