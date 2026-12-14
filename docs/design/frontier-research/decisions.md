@@ -844,3 +844,64 @@ All assumptions of the Revision 15 questions report are ratified as listed there
 - U13 (R-827) as built: `sestm` is the `sestm_score` row of the stored entity with `period` the session, `available_at < cut_at`, `computed_at <= created_at`, last by `available_at` then id; the window start inclusive and the cut exclusive.
 - Not ratified as built: `FundamentalRow.period_end` is cleaned with `agent.max_text_chars` (6.6 rule, D-158, Revision 12 A6 precedent): one code step with a red phase in agent-bundle after U13, one new test file. The unbuilt `features` tool cleans its `period` likewise.
 - The `universe` tool's per-call cost (it calls `load_inputs`) is accepted without a measure.
+
+## Revision 16: close the requirement gaps (2026-12-13)
+
+Source: the 14 gap lines of `.devteam/state/gaps/frontier-research.md` from chains sources-io (S06 c5af824, S07 057fcd9, S08 46384b2, S09 held) and agent-bundle (U16, U17), and the Revision 16 questions report. The full assumption list of that report is recorded below, because the report itself is not stored.
+
+### Q-R32: how does a test of R-778 control the clock of the per-source limiters of `HttpTransport`?
+
+Answer: **a third constructor; the two existing ones unchanged.** `pub fn with_clock(cfg: &IngestCfg, secrets: BTreeMap<String, Secret>, clock: Arc<dyn MonoClock>, sleeper: Arc<dyn Sleeper>, base_urls: BTreeMap<String, String>) -> Result<Self>`. `new` and `with_base_urls` keep their signatures and pass one `pt_alpaca::limiter::SystemClock::new()`. No landed caller and no locked test is edited. S09 keeps its Files; its Uses gain `crates/alpaca/src/limiter.rs#MonoClock` and `#SystemClock`. The test uses one fake that is both clock and sleeper, the sleeper advancing the clock, as `crates/alpaca/tests/limiter.rs` does. The wait is exact: 60 s less the limiter-clock time since the oldest of the last `max_requests_per_minute` requests of the source (`RateLimiter::acquire` as landed). R-778 states: limit 2, three requests of one source at one clock instant record one wait of exactly 60 s and all three are served; requests at 0 s, 10 s, 25 s record one wait of exactly 35 s; three sources record none; a full window of one source records no wait for another. The uncommitted `rate_limit.rs` is rewritten by the tester.
+
+### Assumptions (ratified)
+
+Revision frame
+- A1. No row of a committed step is changed; committed tests stay unedited; the requirement text of S06, S08, U16 and U17 is amended to state behaviour as built.
+- A2. New test-only chain `sources-io-pins`, After `sources-io`, two steps: S26 (`crates/sources/tests/shape_pins.rs`) and S27 (`crates/sources/tests/extract_order_pins.rs`). No red phase: a failing case is a defect of built code to report.
+- A3. One new test-only step U52 at the end of the unstarted chain `agent-bundle-pins` (after U51), file `crates/agent/tests/replay_known_pins.rs`.
+- A4. New IDs start at R-979, D-293, S26, U52; the question is Q-R32.
+- A5. S09 stays in `sources-io` with its ID; its row gains text only (Uses per Q-R32).
+
+S06 (R-773), ratified as built
+- A6. "Arrays of unequal length" means the arrays the mapped pointers find; an array no pointer maps is not read, whatever its length or element type (already asserted by `an_unmapped_fourth_array_changes_nothing`). No step.
+- A7. Length is compared against the first mapped array in field-name order; which array the inner text of `Shape` names is not an interface.
+- A8. A `fields` pointer of a `json_columns` source is read by `serde_json::Value::pointer` in the object that `rows` finds (Arch 6.4 row `json_columns`).
+- A9. Pinned by S27: a pointer written from the body root (`/recent/acc` with `rows = "/recent"`) finds nothing and returns `Shape`; a nested pointer (`/cols/acc`) reads a nested array; `rows = ""` makes the root object the rows object; an empty field pointer finds the object, no array, and returns `Shape`.
+- A10. `json_columns` and `csv` rows pass through the same `read_row` as `json_rows`: the first failing check in the order `external_id`, `published_at`, then the other mapped fields in name order; one reject per row. For `csv`, `columns` comes before all three.
+- A11. New requirement row, proven by S27: `acc` `[null,"x2"]` with `accepted` `["soon",<valid>]` gives `[(0, "external_id")]`; `accepted` `["soon",<valid>]` with `form` `[{"a":1},"10-Q"]` gives `[(0, "published_at")]`; a `csv` record with an empty `id` cell and the `published` cell `soon` gives `(i, "external_id")`. S27 also holds the cases of A9.
+
+U16 (R-750), ratified as built, plus one pin
+- A12. The replay check of R-750 is the cut axis (D-153): the random documents and features of U16 have `available_at >= cut` and `computed_at <= created_at`, so the cut alone must exclude them. R-750 gains that wording; the committed test is unedited.
+- A13. The knowledge axis is already stated per reader: features and documents computed at or before `created_at` (Arch 6.9; R-736, R-827); bars fetched at or before `created_at` (R-742, R-975); proposals bound by `created_at + 1 s` (R-973, D-285).
+- A14. New requirement row, proven by U52 (architect's reading): on the seeded store of R-750, three fixed seeds insert documents (a newer `sanitizer_version` of a stored headline included) and features of the three names with `available_at` before the cut and `computed_at` after `created_at`, and `valid` proposals of earlier sessions with a row `created_at` at or after `created_at + 1 s`; `load_inputs` and `build` give the same bytes each time. Control: one `sestm_score` row available before the cut and computed at `created_at` changes the bytes.
+- A15. Stated in R-750, no step: `records` hold no stored-at instant; `available_at` is the later of `published_at` and `received_at` (`put_records`), and `tick` writes the clock reading as `received_at`, so no tick stores a record available before a cut already passed. A record put by hand with an earlier `received_at` changes a rebuild; residual, accepted.
+- A16. No clause for universe snapshots: `universe_snapshots` holds no stored-at instant; by R-732 a snapshot holds the configured symbols with the kinds of `[[stocks]]`, the fallback rows of `load_inputs` (D-287), and `build` orders `universe` by symbol.
+
+U17 (R-870), ratified as built
+- A17. The measure of Arch 8.3 and R-870: `bundle::build` from 500 `HeadlineRow` values of 100 ASCII characters, one minute apart, over 40 symbols (`index mod 40`), with 40 `UniverseRow` values of kind `stock` and one `PriceRow` per symbol; every other list empty; no previous allocation. The test also asserts that the parsed text holds 500 headlines. No step.
+- A18. `max_bytes = 1,000,000`, the upper bound of `agent.max_bundle_bytes` (6.2), so no headline is dropped. The truncation path is not timed: `build` finds the drop count by bisection, at most 11 writes of the bundle for 500 headlines.
+
+S08 (R-776, `shape`), ratified as built
+- A19. R-776 says "the five lines".
+- A20. Result: the lines joined by `\n`, no line end after the last; no line gives the empty text.
+- A21. Line: `<pointer>: <type>`; types `string`, `number`, `bool`, `null`, `array[<n>]` with `n` the element count.
+- A22. Pointer: RFC 6901 from the body root. The root is the empty text: a scalar root gives `: number` (or its type); an array root gives `: array[n]`, then the lines of its first element under `/0`.
+- A23. Object: no line of its own, at the root or nested; its members follow in byte order of the key. An empty object gives no line, so `{"a":{}}` gives the empty text.
+- A24. Array: its own line, then the lines of its first element under `<pointer>/0`, whatever the element: an array (`/a/0: array[n]`, then `/a/0/0`), a scalar (`/a/0: string`), an object (its members). An empty array gives `<pointer>: array[0]` alone.
+- A25. Key order is byte order, not document order: `serde_json` without `preserve_order`. S26 pins it with unsorted keys, so a workspace build that turns `preserve_order` on fails the full check. The committed test name `describes_keys_and_types_in_document_order` is a misnomer and stays.
+- A26. Key escaping: `~` as `~0`, `/` as `~1` (RFC 6901), nothing else. The empty key gives the pointer `/`. A repeated key shows its last value, as `serde_json` reads it.
+- A27. `Shape` for any body `serde_json::from_slice` refuses: not UTF-8, empty, trailing text.
+- A28. New requirement row, proven by S26, one case per rule of A20 to A27: `5`; `[]`; `[1,2]`; `{"a":{"b":1}}`; `{"a":{}}`; `{"a":[[1]]}`; `{"a":["x"]}`; `{"b":1,"a":{"d":true,"c":"x"},"B":null}` giving `/B: null`, `/a/c: string`, `/a/d: bool`, `/b: number`; `{"a/b":1,"m~n":2}` giving `/a~1b: number`, `/m~0n: number`; `{"":1}`; the whole text of the R-776 example with `\n` separators and no final line end. The edge row "R-776, R-788" gains the cases.
+- A29. Residual, accepted, not pinned: a key is written as parsed, so a key holding a line feed or another control character reaches the output of `probe` unescaped.
+
+S09 (R-778), readings for unbuilt code
+- A30. One `RateLimiter` per source name, created at the first `get` for that name with `source.max_requests_per_minute` and kept for the life of the transport.
+- A31. The slot is taken after checks (1) to (3) of Arch 6.4 "`HttpTransport`, exact" and before the request is sent. A request refused with `Path` or `Secret` takes no slot; a reply of any status and a transport error have taken one.
+- A32. The lock on the limiter map is released before a limiter waits, so a full window of one source delays no other.
+- A33. `max_requests_per_minute = 0` in a hand-built `SourceCfg` (which `parse` refuses): `get` returns `SourcesError::Transport(<Display text of the AlpacaError>)` and sends nothing; the inner text is not an interface. R-778 gains the case.
+- A34. `HttpTransport` keeps `Debug`, written by hand in `transport.rs`; it prints no secret value and no limiter state.
+- A35. `AlpacaTransport` (S10) and `FileTransport` (S11) take no slot of R-778: the Alpaca client carries the limiter of `data.max_requests_per_minute`.
+- A36. The landed transport tests pass unedited under S09: each source there has a limit of 60 and sends fewer requests.
+- A37. The wait is the landed rule of `RateLimiter::acquire`; the name `with_clock` and the position of `clock` before `sleeper` (the order of `RateLimiter::new`) are the architect's reading.
+
+Documents changed in design mode: `standards.md` section 4 (A25, A29); `architecture.md` 6.4, 6.9, 8.3, new 6.29 "Revision 16", section 7 from D-293, 8.4, section 11; `requirements.md` R-773, R-776, R-750, R-870, R-778 and edge rows, new rows from R-979 (A11, A14, A28); `plan.md` chain `sources-io-pins` (S26, S27), U52 in `agent-bundle-pins`, row S09.
