@@ -2,6 +2,7 @@
 
 use std::path::PathBuf;
 
+use chrono::NaiveDate;
 use clap::{Args, Parser, Subcommand};
 
 use crate::cmd_backtest::BacktestCmd;
@@ -89,6 +90,11 @@ pub enum Command {
     Ingest {
         #[command(subcommand)]
         action: IngestCmd,
+    },
+    /// Local-model agent commands
+    Agent {
+        #[command(subcommand)]
+        action: AgentCmd,
     },
 }
 
@@ -188,4 +194,14 @@ pub enum SignoffCmd {
 pub enum IngestCmd {
     /// Fetch every configured source once and print one line per source
     Tick,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum AgentCmd {
+    /// Record the proposals of one session and print one line per seed
+    Propose {
+        /// The session to propose for (YYYY-MM-DD)
+        #[arg(long, value_name = "DATE")]
+        session: NaiveDate,
+    },
 }

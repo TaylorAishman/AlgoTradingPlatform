@@ -4,7 +4,7 @@ mod common;
 
 use common::{stdout, trader};
 
-const DESIGNED: [&str; 21] = [
+const DESIGNED: [&str; 22] = [
     "--config",
     "--help",
     "--version",
@@ -26,6 +26,7 @@ const DESIGNED: [&str; 21] = [
     "--max-age-hours",
     "--if-due",
     "--out",
+    "--session",
 ];
 
 /// Every token matching `--[a-z][a-z-]*`.
@@ -120,4 +121,11 @@ fn backtest_run_help_offers_capital() {
     // R-550
     let text = stdout(&trader(&["backtest", "run", "--help"]));
     assert!(text.contains("--capital"), "{text}");
+}
+
+#[test]
+fn agent_propose_help_offers_session() {
+    // R-970
+    let text = stdout(&trader(&["agent", "propose", "--help"]));
+    assert!(text.contains("--session"), "{text}");
 }

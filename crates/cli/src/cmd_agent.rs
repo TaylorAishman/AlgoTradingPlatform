@@ -1,0 +1,110 @@
+//! `agent` commands: the proposals of the local-model agent.
+
+use std::time::Duration;
+
+use anyhow::{anyhow, Context};
+use chrono::{DateTime, NaiveDate, Utc};
+use pt_agent::error::AgentError;
+use pt_agent::run::propose;
+use pt_calendar::cut::session_cut;
+use pt_config::config::Config;
+use pt_core::clock::{Clock, SystemClock};
+use pt_core::types::{PriceBasis, Symbol};
+use pt_core::view::HistoryView;
+use pt_data::view::StoreView;
+use pt_model::client::ModelClient;
+use pt_store::db::Store;
+
+use crate::cli::AgentCmd;
+use crate::wiring;
+
+/// Run an `agent` command. The minimum stage is checked by `dispatch`.
+pub fn agent(action: &AgentCmd) -> anyhow::Result<i32> {
+    match action {
+        AgentCmd::Propose { session } => agent_propose(*session),
+    }
+}
+
+/// Record the proposals of `session` and print one line per seed, in the
+/// order `propose` returns them. Exits 1 when the primary seed (the first of
+/// `model.seeds`) is not `valid`, else 0 (D-129).
+fn agent_propose(session: NaiveDate) -> anyhow::Result<i32> {
+    let cfg = wiring::load_config()?;
+    if !cfg.agent.enabled {
+        return Err(anyhow!("agent is not enabled: set agent.enabled = true"));
+    }
+    let timeout = Duration::from_secs(u64::from(cfg.model.timeout_secs));
+    let model = ModelClient::new(&cfg.model.endpoint, &cfg.model.path, timeout)
+        .context("model.endpoint")?;
+    let owner = wiring::load_owner()?;
+    let store = wiring::open_store(&cfg.run.db_path)?;
+    let clock = SystemClock;
+    check_session(&store, session, clock.now_utc())?;
+    let views = view_loader(&store, &cfg);
+    let report = propose(
+        &store,
+        &cfg,
+        &model,
+        &views,
+        &owner.strategy_allowlist,
+        session,
+        &clock,
+    )?;
+    for (seed, status) in &report.outcomes {
+        println!(
+            "proposal {} {} seed={seed} {status}",
+            report.agent_id, report.session
+        );
+    }
+    let primary = cfg.model.seeds.first().and_then(|s| i64::try_from(*s).ok());
+    let primary_valid = report
+        .outcomes
+        .iter()
+        .any(|(seed, status)| Some(*seed) == primary && status == "valid");
+    if primary_valid {
+        Ok(0)
+    } else {
+        Ok(1)
+    }
+}
+
+/// Refuse a date that is not a stored session, or a session whose cut lies
+/// after `now`.
+fn check_session(store: &Store, session: NaiveDate, now: DateTime<Utc>) -> anyhow::Result<()> {
+    let calendar = store.calendar().context("calendar")?;
+    if !calendar.is_session(session) {
+        return Err(anyhow!("{session} is not a stored session"));
+    }
+    let complete = session_cut(session).is_some_and(|cut| cut <= now);
+    if !complete {
+        return Err(anyhow!("session not complete: {session}"));
+    }
+    Ok(())
+}
+
+/// The view loader of D-185: loads the adjusted bars of the `[[universe]]`
+/// symbols plus `strategy.risk_free_symbol` from `data.feed`, as of the
+/// bundle's `created_at`.
+pub fn view_loader<'a>(
+    store: &'a Store,
+    cfg: &'a Config,
+) -> impl Fn(DateTime<Utc>) -> Result<Box<dyn HistoryView>, AgentError> + 'a {
+    move |created_at| {
+        let symbols = cfg
+            .universe
+            .iter()
+            .map(|i| i.symbol.as_str())
+            .chain(std::iter::once(cfg.strategy.risk_free_symbol.as_str()))
+            .map(|s| Symbol::new(s).map_err(|e| AgentError::Invalid(format!("symbol {s}: {e}"))))
+            .collect::<Result<Vec<Symbol>, AgentError>>()?;
+        let view = StoreView::load(
+            store,
+            &symbols,
+            &cfg.data.feed,
+            PriceBasis::Adjusted,
+            Some(created_at),
+        )
+        .map_err(|e| AgentError::Store(e.to_string()))?;
+        Ok(Box::new(view))
+    }
+}
