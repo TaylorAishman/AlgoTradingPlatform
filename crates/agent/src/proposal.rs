@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::str::FromStr;
 
-/// At most this many decimal places in a weight or in `cash` (6.9).
+/// At most this many decimal places in a normalised weight or `cash` (6.9, R-952).
 const MAX_DECIMALS: u32 = 4;
 
 /// A proposed allocation: a weight for every allocatable strategy ID and the cash fraction.
@@ -176,8 +176,9 @@ fn read(text: &str, allocatable: Option<&BTreeSet<String>>) -> Result<Allocation
     Ok(Allocation { weights, cash })
 }
 
-/// A weight or cash value: a JSON string or number holding a decimal in [0, 1] with at most
-/// four decimal places.
+/// A weight or cash value: a JSON string or number holding a decimal in [0, 1] that is a
+/// multiple of 0.0001. The places are counted on the value read, so trailing zeros are not
+/// counted, and the value is returned normalised (`0.60000` gives `0.6`, `-0.0` gives `0`).
 fn fraction(value: &Value) -> Result<Decimal, ProposalError> {
     let text = match value {
         Value::String(s) => s.clone(),
@@ -188,6 +189,7 @@ fn fraction(value: &Value) -> Result<Decimal, ProposalError> {
         Ok(d) => d,
         Err(_) => Decimal::from_scientific(&text).map_err(|_| refuse("not_json"))?,
     };
+    let d = d.normalize();
     if d < Decimal::ZERO || d > Decimal::ONE {
         return Err(refuse("out_of_range"));
     }
