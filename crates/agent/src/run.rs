@@ -5,19 +5,22 @@ use std::collections::BTreeSet;
 use chrono::{DateTime, NaiveDate, SubsecRound, Utc};
 use pt_config::config::Config;
 use pt_core::clock::Clock;
+use pt_core::types::Symbol;
 use pt_core::view::HistoryView;
 use pt_model::client::ModelClient;
-use pt_model::wire::{request_json, ChatRequest};
+use pt_model::wire::{request_json, ChatRequest, Message, Role};
 use pt_store::agent::{NewBundle, NewModelCall, NewProposal};
 use pt_store::db::Store;
-use serde_json::Value;
+use serde_json::{json, Value};
 
 use crate::agent_id::{agent_id, AgentSpec};
 use crate::bundle::{build, sha256_hex, BUNDLE_VERSION};
 use crate::error::AgentError;
-use crate::prompt::{initial_messages, SYSTEM_PROMPT};
+use crate::prompt::{data_block, initial_messages, BlockLabel, SYSTEM_PROMPT};
 use crate::proposal::{parse, to_json};
 use crate::store_view::load_inputs;
+use crate::tools::{execute, ToolEnv};
+use crate::toolspec::{definitions, parse_call, ToolLimits};
 
 /// The outcome of one `propose` call: the status of each seed, in `model.seeds` order.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -30,8 +33,10 @@ pub struct ProposeReport {
 /// Loads the market view of one decision. The argument is the bundle's `created_at` (D-185).
 pub type ViewLoader<'a> = dyn Fn(DateTime<Utc>) -> Result<Box<dyn HistoryView>, AgentError> + 'a;
 
-/// Stores the bundle of `session`, then one model call and one proposal per seed (R-751). The
-/// view is loaded once, before any row is written or any request is sent (R-894).
+/// Stores the bundle of `session`, then per seed one model call per turn and one proposal
+/// (R-751). A reply with tool calls is answered with one `tool` message per call, in order; a
+/// reply that would take the seed past `agent.max_tool_calls` runs none and ends it `tool_limit`
+/// (R-752). The view is loaded once, before any row is written or any request is sent (R-894).
 pub fn propose(
     store: &Store,
     cfg: &Config,
@@ -62,7 +67,7 @@ pub fn propose(
     let allocatable: BTreeSet<String> = cfg.agent.tools.iter().cloned().collect();
     let allocatable_json = Value::from(Vec::from_iter(allocatable.iter().cloned())).to_string();
     let created_at = clock.now_utc().trunc_subsecs(0);
-    let _view = views(created_at)?;
+    let view = views(created_at)?;
     let max_bytes = usize::try_from(cfg.agent.max_bundle_bytes)
         .map_err(|_| AgentError::Invalid("max_bundle_bytes exceeds usize".to_string()))?;
     let inputs = load_inputs(store, cfg, &id, &allocatable, session, created_at)?;
@@ -79,53 +84,108 @@ pub fn propose(
             body: body.as_bytes(),
         })
         .map_err(|e| AgentError::Store(e.to_string()))?;
-    let messages = initial_messages(&body, &allocatable);
+    let initial = initial_messages(&body, &allocatable);
+    let tools = definitions();
+    let symbols = cfg
+        .universe
+        .iter()
+        .map(|inst| Symbol::new(&inst.symbol))
+        .collect::<Result<BTreeSet<Symbol>, _>>()
+        .map_err(|e| AgentError::Invalid(e.to_string()))?;
+    let limits = ToolLimits {
+        tools: &cfg.agent.tools,
+        symbols: &symbols,
+    };
+    let env = ToolEnv {
+        store,
+        cfg,
+        view: view.as_ref(),
+        allocatable: &allocatable,
+        session,
+        cut_at: inputs.cut_at,
+        created_at,
+    };
+    let max_tool_calls = usize::try_from(cfg.agent.max_tool_calls)
+        .map_err(|_| AgentError::Invalid("max_tool_calls exceeds usize".to_string()))?;
     let mut outcomes = Vec::new();
     for seed in seeds {
-        let req = ChatRequest {
-            model: &cfg.model.name,
-            messages: &messages,
-            tools: &Value::Array(Vec::new()),
-            temperature: cfg.model.temperature,
-            seed,
-            max_tokens: cfg.model.max_tokens,
-        };
-        let reply = model
-            .chat(&req)
-            .map_err(|e| AgentError::Model(e.to_string()))?;
-        store
-            .log_model_call(&NewModelCall {
-                agent_id: &id,
-                session,
+        let mut messages = initial.clone();
+        let mut executed: usize = 0;
+        let mut turn: u32 = 0;
+        // Each reply with tool calls adds one turn; the seed ends at a final reply or the limit.
+        let (status, reason, allocation_json) = loop {
+            let req = ChatRequest {
+                model: &cfg.model.name,
+                messages: &messages,
+                tools: &tools,
+                temperature: cfg.model.temperature,
                 seed,
-                turn: 0,
-                bundle_sha256: &bundle_sha256,
-                prompt_sha256: &prompt_sha256,
-                request_json: &request_json(&req),
-                response_json: Some(&reply.raw),
-                status: "ok",
-                prompt_tokens: reply.prompt_tokens,
-                completion_tokens: reply.completion_tokens,
-                latency_ms: reply.latency_ms,
-                created_at: clock.now_utc(),
-            })
-            .map_err(|e| AgentError::Store(e.to_string()))?;
-        let text = reply.message.content.unwrap_or_default();
-        let allocation_json = to_json(&parse(&text, &allocatable)?);
+                max_tokens: cfg.model.max_tokens,
+            };
+            let reply = model
+                .chat(&req)
+                .map_err(|e| AgentError::Model(e.to_string()))?;
+            store
+                .log_model_call(&NewModelCall {
+                    agent_id: &id,
+                    session,
+                    seed,
+                    turn,
+                    bundle_sha256: &bundle_sha256,
+                    prompt_sha256: &prompt_sha256,
+                    request_json: &request_json(&req),
+                    response_json: Some(&reply.raw),
+                    status: "ok",
+                    prompt_tokens: reply.prompt_tokens,
+                    completion_tokens: reply.completion_tokens,
+                    latency_ms: reply.latency_ms,
+                    created_at: clock.now_utc(),
+                })
+                .map_err(|e| AgentError::Store(e.to_string()))?;
+            if reply.message.tool_calls.is_empty() {
+                let text = reply.message.content.unwrap_or_default();
+                let allocation_json = to_json(&parse(&text, &allocatable)?);
+                break ("valid", None, Some(allocation_json));
+            }
+            if executed + reply.message.tool_calls.len() > max_tool_calls {
+                break ("error", Some("tool_limit"), None);
+            }
+            let results: Vec<Message> = reply
+                .message
+                .tool_calls
+                .iter()
+                .map(|call| {
+                    let result = match parse_call(&call.name, &call.arguments, &limits) {
+                        Ok(parsed) => execute(&parsed, &env),
+                        Err(e) => json!({ "error": e.to_string() }).to_string(),
+                    };
+                    Message {
+                        role: Role::Tool,
+                        content: Some(data_block(BlockLabel("tool"), &result)),
+                        tool_calls: Vec::new(),
+                        tool_call_id: Some(call.id.clone()),
+                    }
+                })
+                .collect();
+            executed += results.len();
+            messages.push(reply.message);
+            messages.extend(results);
+            turn += 1;
+        };
         store
             .put_proposal(&NewProposal {
                 agent_id: &id,
                 session,
                 seed,
                 bundle_sha256: &bundle_sha256,
-                status: "valid",
-                reason: None,
-                allocation_json: Some(&allocation_json),
+                status,
+                reason,
+                allocation_json: allocation_json.as_deref(),
                 allocatable_json: &allocatable_json,
                 created_at: clock.now_utc(),
             })
             .map_err(|e| AgentError::Store(e.to_string()))?;
-        outcomes.push((seed, "valid".to_string()));
+        outcomes.push((seed, status.to_string()));
     }
     Ok(ProposeReport {
         agent_id: id,
