@@ -203,6 +203,13 @@ pub(crate) fn validate(cfg: &Config) -> Result<(), ConfigError> {
                 "must name another source of the file when for_each is \"record\"",
             );
         }
+        // D-302: a document_url of a record must not reach FileTransport.
+        if src.for_each == ForEach::Record && src.transport == Transport::File {
+            return invalid(
+                "transport",
+                "must not be \"file\" when for_each is \"record\"",
+            );
+        }
         if !src.rows.is_empty() && !src.rows.starts_with('/') {
             return invalid("rows", "must be empty or start with /");
         }
