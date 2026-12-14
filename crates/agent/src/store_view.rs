@@ -19,6 +19,11 @@ use crate::bundle::{
 use crate::error::AgentError;
 use crate::proposal::{from_json, Allocation};
 
+/// The `universe` kind of a stock, whose rows get `fundamentals` (D-287).
+const STOCK_KIND: &str = "stock";
+/// The `universe` kind of a configured symbol that `[[stocks]]` does not name (D-269).
+const ETF_KIND: &str = "etf";
+
 /// Observations listed per entity under `macro` (Arch 6.9).
 const MACRO_PER_ENTITY: usize = 3;
 
@@ -48,14 +53,7 @@ pub fn load_inputs(
         .ok_or_else(|| AgentError::Invalid(format!("no session cut on {session}")))?;
     let max_chars = cfg.agent.max_text_chars as usize;
 
-    let mut universe: Vec<UniverseRow> = cfg
-        .universe
-        .iter()
-        .map(|i| UniverseRow {
-            symbol: i.symbol.clone(),
-            kind: "etf".to_string(),
-        })
-        .collect();
+    let mut universe = universe_rows(store, cfg, session)?;
     universe.sort_by(|a, b| a.symbol.cmp(&b.symbol));
 
     let mut strategies: Vec<StrategyRow> = cfg
@@ -95,10 +93,9 @@ pub fn load_inputs(
         .map(|record| macro_row(record, max_chars))
         .collect::<Result<Vec<MacroRow>, AgentError>>()?;
 
-    let prices = cfg
-        .universe
+    let prices = universe
         .iter()
-        .map(|i| price_rows(store, cfg, &i.symbol, session, created_at))
+        .map(|row| price_rows(store, cfg, &row.symbol, session, created_at))
         .collect::<Result<Vec<Vec<PriceRow>>, AgentError>>()?
         .into_iter()
         .flatten()
@@ -143,9 +140,9 @@ pub fn load_inputs(
         })
         .collect::<Result<Vec<FilingRow>, AgentError>>()?;
 
-    let fundamentals = cfg
-        .stocks
+    let fundamentals = universe
         .iter()
+        .filter(|row| row.kind == STOCK_KIND)
         .map(|stock| {
             let known = store
                 .features_known(&stock.symbol, "gpa", Some(created_at))
@@ -177,6 +174,50 @@ pub fn load_inputs(
         fundamentals,
         headlines,
     })
+}
+
+/// The `universe` of the bundle (R-828, D-287): the rows of the stored snapshot of `session`
+/// when one is stored, each symbol checked by `Symbol::new`; else the `[[universe]]` symbols,
+/// of kind `stock` when `[[stocks]]` names them and `etf` otherwise (D-269).
+fn universe_rows(
+    store: &Store,
+    cfg: &Config,
+    session: NaiveDate,
+) -> Result<Vec<UniverseRow>, AgentError> {
+    let snapshot = store
+        .universe_on(session)
+        .map_err(|e| AgentError::Store(e.to_string()))?;
+    if !snapshot.is_empty() {
+        return snapshot
+            .into_iter()
+            .map(|member| {
+                Symbol::new(&member.symbol).map_err(|e| {
+                    AgentError::Invalid(format!("universe snapshot {}: {e}", member.symbol))
+                })?;
+                Ok(UniverseRow {
+                    symbol: member.symbol,
+                    kind: member.kind,
+                })
+            })
+            .collect();
+    }
+    let stocks: BTreeSet<&str> = cfg.stocks.iter().map(|s| s.symbol.as_str()).collect();
+    let rows = cfg
+        .universe
+        .iter()
+        .map(|i| {
+            let kind = if stocks.contains(i.symbol.as_str()) {
+                STOCK_KIND
+            } else {
+                ETF_KIND
+            };
+            UniverseRow {
+                symbol: i.symbol.clone(),
+                kind: kind.to_string(),
+            }
+        })
+        .collect();
+    Ok(rows)
 }
 
 /// `cut(t')` of the session `t'` before `session` in the stored calendar, `None` when the
