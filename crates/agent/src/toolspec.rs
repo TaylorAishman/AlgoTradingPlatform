@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use pt_core::types::Symbol;
 use pt_core::view::FeatureName;
 use pt_store::pit::RecordKind;
-use serde_json::{Map, Value};
+use serde_json::{json, Map, Value};
 
 use crate::error::{AgentError, ToolError};
 
@@ -50,6 +50,91 @@ pub enum ToolCall {
 pub struct ToolLimits<'a> {
     pub tools: &'a [String],
     pub symbols: &'a BTreeSet<Symbol>,
+}
+
+/// The eight tool definitions offered to the model, in the order of architecture 6.6.
+pub fn definitions() -> Value {
+    Value::Array(vec![
+        tool(
+            "list_strategies",
+            "List the strategy tools of this agent: the id, the kind and whether the tool is allocatable.",
+            json!({}),
+            json!([]),
+        ),
+        tool(
+            "strategy_signals",
+            "Signals of one strategy tool at the decision session. id is an id that list_strategies returns.",
+            json!({"id": {"type": "string"}}),
+            json!(["id"]),
+        ),
+        tool(
+            "bars",
+            "The latest adjusted daily bars of one symbol that universe returns, ending at the decision session. sessions is the number of bars.",
+            json!({
+                "symbol": {"type": "string"},
+                "sessions": {"type": "integer", "minimum": 1, "maximum": 252}
+            }),
+            json!(["symbol", "sessions"]),
+        ),
+        tool(
+            "records",
+            "Stored records of one kind that were available before the decision cut, oldest first. days is the number of days before the cut that the window covers; limit keeps the latest records; entity keeps the records of one entity.",
+            json!({
+                "kind": {
+                    "type": "string",
+                    "enum": ["observation", "filing", "fundamental", "headline", "event"]
+                },
+                "entity": {"type": "string", "maxLength": 32, "pattern": "^[A-Za-z0-9._-]*$"},
+                "days": {"type": "integer", "minimum": 1, "maximum": 365},
+                "limit": {"type": "integer", "minimum": 1, "maximum": 50}
+            }),
+            json!(["kind", "days", "limit"]),
+        ),
+        tool(
+            "features",
+            "Stored values of one feature of one stock that were available before the decision cut, oldest first. symbol is a symbol of kind stock that universe returns.",
+            json!({
+                "symbol": {"type": "string"},
+                "name": {"type": "string", "enum": ["gpa", "sim_cosine", "sestm_score"]}
+            }),
+            json!(["symbol", "name"]),
+        ),
+        tool(
+            "regime",
+            "Run-length summary of the last 504 daily returns of one symbol that universe returns.",
+            json!({"symbol": {"type": "string"}}),
+            json!(["symbol"]),
+        ),
+        tool(
+            "vol_state",
+            "Volatility estimates and volatility scales of one symbol that universe returns, at the decision session.",
+            json!({"symbol": {"type": "string"}}),
+            json!(["symbol"]),
+        ),
+        tool(
+            "universe",
+            "List the symbols of the universe with the kind of each.",
+            json!({}),
+            json!([]),
+        ),
+    ])
+}
+
+/// One entry of `definitions`: a function with a closed parameter object.
+fn tool(name: &str, description: &str, properties: Value, required: Value) -> Value {
+    json!({
+        "type": "function",
+        "function": {
+            "name": name,
+            "description": description,
+            "parameters": {
+                "type": "object",
+                "properties": properties,
+                "required": required,
+                "additionalProperties": false
+            }
+        }
+    })
 }
 
 /// Parse one tool call; a call outside the tools and limits of architecture 6.6 is `AgentError::Tool`.
