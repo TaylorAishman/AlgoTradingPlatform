@@ -1,14 +1,16 @@
 //! The ingestion tick over every due source, and the source probe.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use chrono_tz::America::New_York;
 use pt_config::config::Config;
-use pt_config::sources::{ForEach, SourceCfg, Transport as TransportKind};
+use pt_config::sources::{
+    ForEach, RecordKind as SourceKind, SourceCfg, Transport as TransportKind,
+};
 use pt_core::clock::Clock;
 use pt_store::db::Store;
 use pt_store::error::StoreError;
-use pt_store::pit::{FetchLog, NewPayload};
+use pt_store::pit::{FetchLog, NewPayload, NewRecord, RecordKind, RecordQuery, RecordRow};
 use sha2::{Digest, Sha256};
 
 use crate::error::SourcesError;
@@ -67,7 +69,9 @@ impl SourceReport {
 ///
 /// A source sends one request per series, universe symbol or stock, as its
 /// `for_each` states, or one for `once` (R-785). Its request key keeps each
-/// `{from}` and `{to}` as written (D-249).
+/// `{from}` and `{to}` as written (D-249). A `record` source sends one request
+/// per record of the source named by `of` that has no stored document: the
+/// record's `document_url`, which is also the request key (R-786).
 ///
 /// A request is due when its last status 200 fetch is at least
 /// `min_interval_minutes` before the clock reading, or when it has none
@@ -99,6 +103,10 @@ fn tick_source(
     clock: &dyn Clock,
 ) -> Result<SourceReport, SourcesError> {
     let mut report = SourceReport::new(&source.name);
+    if source.for_each == ForEach::Record {
+        tick_documents(store, cfg, source, transports, clock, &mut report)?;
+        return Ok(report);
+    }
     for (entity, vars) in fan_out(cfg, source) {
         tick_request(store, source, transports, clock, &entity, vars, &mut report)?;
     }
@@ -107,12 +115,14 @@ fn tick_source(
 
 /// The entity and the fan-out placeholders of each request of `source`, in
 /// order: one per series, universe symbol or stock, or one for `once` (R-785).
+/// A `record` source has none here: `tick_documents` sends its requests.
 fn fan_out(cfg: &Config, source: &SourceCfg) -> Vec<(String, BTreeMap<String, String>)> {
     let mut requests = Vec::new();
     match source.for_each {
-        ForEach::Once | ForEach::Record => {
+        ForEach::Once => {
             requests.push((source.name.clone(), BTreeMap::new()));
         }
+        ForEach::Record => {}
         ForEach::Series => {
             for series in &source.series {
                 let mut vars = BTreeMap::new();
@@ -167,11 +177,134 @@ fn tick_request(
             return Ok(());
         }
     };
-    let request = request.as_str();
-    let key = key.as_str();
+    let fetched = fetch_and_store(
+        store, source, transports, started_at, &request, &key, report,
+    )?;
+    let Some((body, sha256)) = fetched else {
+        return Ok(());
+    };
+    let mut extracted = match extract(source, entity, &body, &sha256, started_at) {
+        Ok(extracted) => extracted,
+        Err(_) => {
+            report.errors += 1;
+            return Ok(());
+        }
+    };
+    // R-785: a `once` source that maps `entity` takes each record's entity from it.
+    if source.for_each == ForEach::Once && source.fields.contains_key("entity") {
+        for row in &mut extracted.rows {
+            if let Some(value) = row.fields.get("entity") {
+                row.entity = value.clone();
+            }
+        }
+    }
+    let stats = store.put_records(&extracted.rows).map_err(store_error)?;
+    report.records_new += count(stats.inserted);
+    report.duplicates += count(stats.duplicates);
+    report.rejected += count(extracted.rejected.len());
+    Ok(())
+}
+
+/// Fetches one document per record of the source named by `source.of` that
+/// has no `document` record of `source` with its `external_id` (R-786). The
+/// request and the request key are the record's `document_url` (D-249); a
+/// record without one counts one `rejected` and sends nothing. The document
+/// takes the `external_id`, the entity and the `published_at` of its record.
+fn tick_documents(
+    store: &Store,
+    cfg: &Config,
+    source: &SourceCfg,
+    transports: &Transports,
+    clock: &dyn Clock,
+    report: &mut SourceReport,
+) -> Result<(), SourcesError> {
+    // `parse` refuses an `of` that names no other source; a hand-built config may not.
+    let Some(of) = cfg.sources.iter().find(|s| s.name == source.of) else {
+        report.errors += 1;
+        return Ok(());
+    };
+    // Every record received up to this reading, those of this tick included.
+    let cut = clock.now_utc() + chrono::Duration::nanoseconds(1);
+    let documented: BTreeSet<String> = records_of(store, &source.name, RecordKind::Document, cut)?
+        .into_iter()
+        .map(|document| document.external_id)
+        .collect();
+    // One request per external_id: the latest stored version of the record.
+    // Collecting into a map keeps the last value of a repeated key, as `insert` does.
+    let latest: BTreeMap<String, _> = records_of(store, &of.name, store_kind(of.record_kind), cut)?
+        .into_iter()
+        .map(|record| (record.external_id.clone(), record))
+        .collect();
+    for (external_id, record) in latest {
+        if documented.contains(&external_id) {
+            continue;
+        }
+        let fields: BTreeMap<String, String> = match serde_json::from_str(&record.fields_json) {
+            Ok(fields) => fields,
+            Err(_) => {
+                report.errors += 1;
+                continue;
+            }
+        };
+        let Some(url) = fields.get("document_url") else {
+            report.rejected += 1;
+            continue;
+        };
+        let started_at = clock.now_utc();
+        let fetched = fetch_and_store(store, source, transports, started_at, url, url, report)?;
+        let Some((_, sha256)) = fetched else {
+            continue;
+        };
+        let document = NewRecord {
+            source: source.name.clone(),
+            kind: RecordKind::Document,
+            external_id,
+            entity: record.entity,
+            published_at: record.published_at,
+            received_at: started_at,
+            payload_sha256: sha256,
+            fields: BTreeMap::new(),
+        };
+        let stats = store.put_records(&[document]).map_err(store_error)?;
+        report.records_new += count(stats.inserted);
+        report.duplicates += count(stats.duplicates);
+    }
+    Ok(())
+}
+
+/// The stored records of `kind` from `source` available before `cut`.
+fn records_of(
+    store: &Store,
+    source: &str,
+    kind: RecordKind,
+    cut: chrono::DateTime<chrono::Utc>,
+) -> Result<Vec<RecordRow>, SourcesError> {
+    let query = RecordQuery {
+        kind,
+        entity: None,
+        cut,
+        available_from: None,
+        limit: u32::MAX,
+    };
+    let rows = store.records_before(&query).map_err(store_error)?;
+    Ok(rows.into_iter().filter(|r| r.source == source).collect())
+}
+
+/// Sends `request` when `key` is due, logs the reply in `fetches` and stores a
+/// status 200 body in `payloads` (S1-X13). Returns the body and its hash, or
+/// `None` after counting a request that is not due or that failed.
+fn fetch_and_store(
+    store: &Store,
+    source: &SourceCfg,
+    transports: &Transports,
+    started_at: chrono::DateTime<chrono::Utc>,
+    request: &str,
+    key: &str,
+    report: &mut SourceReport,
+) -> Result<Option<(Vec<u8>, String)>, SourcesError> {
     if !is_due(store, source, key, started_at)? {
         report.not_due += 1;
-        return Ok(());
+        return Ok(None);
     }
     let transport = match source.transport {
         TransportKind::Http => transports.http,
@@ -182,7 +315,7 @@ fn tick_request(
         let error = format!("no {:?} transport for this tick", source.transport);
         log_failure(store, source, key, started_at, 0, &error)?;
         report.errors += 1;
-        return Ok(());
+        return Ok(None);
     };
     report.fetched += 1;
     let fetched = match transport.get(source, request) {
@@ -190,14 +323,14 @@ fn tick_request(
         Err(e) => {
             log_failure(store, source, key, started_at, 0, &e.to_string())?;
             report.errors += 1;
-            return Ok(());
+            return Ok(None);
         }
     };
     if fetched.status != 200 {
         let error = SourcesError::Status(fetched.status).to_string();
         log_failure(store, source, key, started_at, fetched.status, &error)?;
         report.errors += 1;
-        return Ok(());
+        return Ok(None);
     }
     let sha256 = hex_sha256(&fetched.body);
     store
@@ -222,26 +355,7 @@ fn tick_request(
     if payload_new {
         report.payloads_new += 1;
     }
-    let mut extracted = match extract(source, entity, &fetched.body, &sha256, started_at) {
-        Ok(extracted) => extracted,
-        Err(_) => {
-            report.errors += 1;
-            return Ok(());
-        }
-    };
-    // R-785: a `once` source that maps `entity` takes each record's entity from it.
-    if source.for_each == ForEach::Once && source.fields.contains_key("entity") {
-        for row in &mut extracted.rows {
-            if let Some(value) = row.fields.get("entity") {
-                row.entity = value.clone();
-            }
-        }
-    }
-    let stats = store.put_records(&extracted.rows).map_err(store_error)?;
-    report.records_new += count(stats.inserted);
-    report.duplicates += count(stats.duplicates);
-    report.rejected += count(extracted.rejected.len());
-    Ok(())
+    Ok(Some((fetched.body, sha256)))
 }
 
 /// The request key of `template` (Arch 6.4 "Request key, exact"): the fan-out
@@ -300,6 +414,18 @@ fn log_failure(
         })
         .map_err(store_error)?;
     Ok(())
+}
+
+/// The store kind of a configured record kind.
+fn store_kind(kind: SourceKind) -> RecordKind {
+    match kind {
+        SourceKind::Observation => RecordKind::Observation,
+        SourceKind::Filing => RecordKind::Filing,
+        SourceKind::Fundamental => RecordKind::Fundamental,
+        SourceKind::Headline => RecordKind::Headline,
+        SourceKind::Event => RecordKind::Event,
+        SourceKind::Document => RecordKind::Document,
+    }
 }
 
 fn hex_sha256(body: &[u8]) -> String {
