@@ -776,3 +776,25 @@ Source: the coordinator's message to the architect during Revision 13, after the
 - The two texts are no interface: they are the text of `serde_json` 1.0.157 around the word group `a JSON object`. A `serde_json` upgrade that rewords them changes the two tests in the same commit.
 - No other source file gains an in-file test by this entry. The reviewer of chain skeleton-agent does not flag the module. The behaviour that Revision 11 and Revision 12 ratify is unchanged: `ce401a6` adds 29 lines to `proposal.rs`, all inside the test module, and 9 lines to `proposal_valid.rs`.
 - No step, no requirement ID and no plan row is added; R-747 gains text.
+
+## Revision 14: close the requirement gaps (2026-12-13)
+
+Source: the 14 gap lines of `.devteam/state/gaps/frontier-research.md` from chains skeleton-cli (R80, uncommitted; R79 b5da60a) and agent-toolbox (U09 efeda6f).
+
+### Q-R27: what does `propose` do with a reply that asks for more tool calls than `agent.max_tool_calls` has left?
+
+Answer: **hard cap, whole reply refused.** A reply whose calls would take the count of the seed above `agent.max_tool_calls` ends the seed with status `error`, reason `tool_limit`; none of its calls runs. D-156 ("at most `agent.max_tool_calls` per seed") holds exactly. One code step with a red phase on `crates/agent/src/run.rs` at the head of the unbuilt chain `agent-loop`, before U25, with one new R row and one new test file. U09 is not edited. No new text reaches the model.
+
+### Plan defect (no owner decision): help_flags.rs
+
+R80's Files gain `crates/cli/tests/help_flags.rs`; R80 adds `--session` to `DESIGNED` (21 to 22 entries) in its own commit, as R67 (39eeabb) did with `--out`; R80's Proof gains `--test help_flags`. New row R-970 (D-280): the allowed flags are the 21 of `DESIGNED` at be771c0 plus `--session`. Standing rule in Arch 10: a step that adds a flag lists help_flags.rs and adds the flag in the same commit. `docs/design/paper-trader-fixes/` is not edited.
+
+### Assumptions (ratified)
+
+All assumptions of the Revision 14 questions report are ratified as listed there, in particular:
+- Revision mechanics: new IDs from R-970, D-280, Q-R27, U45, R108; no committed step is edited (U07, U08, U41, U09, R79); rows of uncommitted R80, R90, R107 gain text, Files or Proof only; no new guardrail row, no new ST-13 exception.
+- `trader agent propose` (R80): check order stage (exit 4), config, `agent.enabled`, `ModelClient::new`, owner file, store, session checks, `propose`; every refusal exits 1 with empty standard output and one JSON `error` log line on standard error, no request and no row; interface texts `agent is not enabled`, `<date> is not a stored session`, `session not complete: <date>`, `model.endpoint`; not a stored session is tested before completeness; complete means `session_cut(session) <= now` (D-125 kept); `--session` required until R90 (missing or malformed exits 2); no `agent` command loads an Alpaca key; exit 1 when the primary seed is not `valid`; until U25 a refused final reply makes `propose` return `Err` (no line, exit 1). R-859 gains the two session checks; R-876 keeps the default session and `no completed session`.
+- Gap 6: a second `propose` prints the stored statuses and applies the same exit rule, no request; proven by R107. Gap 7: closed by replan 8.
+- U09 as built: `tool_limit` returns `Ok`, outcome `(seed, "error")`, one proposal row `error`/`tool_limit`, allocation NULL, the limit-meeting reply is a `model_calls` row `ok`, the next seed runs; `max_tool_calls = 0` is the same with reason `tool_limit`; every request carries `tools = definitions()`; the assistant message and tool messages follow Arch 6.7 (content as replied or null, raw arguments, tool_call_id the call's id); call ids echoed as given; a reply with content and calls is a tool reply; `turn` from 0 per request; every call counts toward the limit; `ToolLimits.symbols` from the `[[universe]]` symbols of the config, without the risk-free symbol.
+- Pins: R108 in `skeleton-cli-pins` (new `crates/cli/tests/agent_propose_pins.rs`, R-971); one test-only step in `agent-toolbox-pins` for the U09 behaviour above.
+- Arch 6.10 row `trader agent propose`: Exit gains "2 on an argument error; 4 below stage `dry_run`".
