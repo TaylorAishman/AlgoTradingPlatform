@@ -3,8 +3,7 @@
 //! Arch 6.9 "Bundle, exact": keys in byte order, written by this file's own code, no white
 //! space outside a string. Step U03 writes the sixteen keys with the five identity values; step
 //! U30 writes `universe`, `strategies` and `macro`; U31 writes `previous_allocation` and
-//! `prices`; U32 writes `events`, `filings` and `fundamentals`; `headlines` is written as an
-//! empty array until step U33 fills it.
+//! `prices`; U32 writes `events`, `filings` and `fundamentals`; U33 writes `headlines`.
 
 use crate::proposal::{to_json, Allocation};
 use chrono::{DateTime, NaiveDate, SecondsFormat, Utc};
@@ -124,7 +123,7 @@ pub fn build(inputs: &BundleInputs, _max_bytes: usize) -> String {
     push_fundamentals(&mut text, &inputs.fundamentals);
     text.push(',');
     push_key(&mut text, "headlines");
-    text.push_str("[]");
+    push_headlines(&mut text, &inputs.headlines);
     text.push(',');
     push_key(&mut text, "macro");
     push_macro(&mut text, &inputs.macro_rows);
@@ -242,7 +241,8 @@ fn push_macro(text: &mut String, rows: &[MacroRow]) {
     text.push(']');
 }
 
-/// How many rows written under `macro`, `events` and `filings` have their `backfilled` flag set.
+/// How many rows written under `macro`, `events`, `filings` and `headlines` have their
+/// `backfilled` flag set.
 fn backfilled_count(inputs: &BundleInputs) -> usize {
     let macro_count = inputs
         .macro_rows
@@ -251,7 +251,8 @@ fn backfilled_count(inputs: &BundleInputs) -> usize {
         .count();
     let event_count = inputs.events.iter().filter(|row| row.backfilled).count();
     let filing_count = inputs.filings.iter().filter(|row| row.backfilled).count();
-    macro_count + event_count + filing_count
+    let headline_count = inputs.headlines.iter().filter(|row| row.backfilled).count();
+    macro_count + event_count + filing_count + headline_count
 }
 
 /// The `events` array, ordered by `scheduled_at`, `name`, then `backfilled`, `false` first.
@@ -291,12 +292,7 @@ fn push_filings(text: &mut String, rows: &[FilingRow]) {
             .then_with(|| a.symbol.cmp(&b.symbol))
             .then_with(|| a.form.cmp(&b.form))
             .then_with(|| a.period_end.cmp(&b.period_end))
-            .then_with(|| match (a.sim_cosine, b.sim_cosine) {
-                (None, None) => Ordering::Equal,
-                (None, Some(_)) => Ordering::Less,
-                (Some(_), None) => Ordering::Greater,
-                (Some(x), Some(y)) => x.total_cmp(&y),
-            })
+            .then_with(|| compare_optional_floats(a.sim_cosine, b.sim_cosine))
             .then_with(|| a.backfilled.cmp(&b.backfilled))
     });
     text.push('[');
@@ -325,6 +321,63 @@ fn push_filings(text: &mut String, rows: &[FilingRow]) {
         text.push('}');
     }
     text.push(']');
+}
+
+/// The `headlines` array, ordered by `available_at`, `id`, then the remaining fields in
+/// declaration order: `None` before `Some`, `false` before `true`, a float by
+/// `f64::total_cmp`. The `id` and the `backfilled` flag order rows and are not written.
+fn push_headlines(text: &mut String, rows: &[HeadlineRow]) {
+    let mut sorted: Vec<&HeadlineRow> = rows.iter().collect();
+    sorted.sort_by(|a, b| {
+        a.available_at
+            .cmp(&b.available_at)
+            .then_with(|| a.id.cmp(&b.id))
+            .then_with(|| a.symbol.cmp(&b.symbol))
+            .then_with(|| a.text.cmp(&b.text))
+            .then_with(|| a.stale.cmp(&b.stale))
+            .then_with(|| compare_optional_floats(a.sestm, b.sestm))
+            .then_with(|| a.backfilled.cmp(&b.backfilled))
+    });
+    text.push('[');
+    for (index, row) in sorted.iter().enumerate() {
+        if index > 0 {
+            text.push(',');
+        }
+        text.push('{');
+        push_key(text, "available_at");
+        push_string(text, &instant_text(row.available_at));
+        text.push(',');
+        push_key(text, "sestm");
+        match row.sestm {
+            Some(value) => push_float(text, value),
+            None => text.push_str("null"),
+        }
+        text.push(',');
+        push_key(text, "stale");
+        match row.stale {
+            Some(true) => text.push_str("true"),
+            Some(false) => text.push_str("false"),
+            None => text.push_str("null"),
+        }
+        text.push(',');
+        push_key(text, "symbol");
+        push_string(text, &row.symbol);
+        text.push(',');
+        push_key(text, "text");
+        push_string(text, &row.text);
+        text.push('}');
+    }
+    text.push(']');
+}
+
+/// `None` before `Some`; two values by `f64::total_cmp`.
+fn compare_optional_floats(left: Option<f64>, right: Option<f64>) -> Ordering {
+    match (left, right) {
+        (None, None) => Ordering::Equal,
+        (None, Some(_)) => Ordering::Less,
+        (Some(_), None) => Ordering::Greater,
+        (Some(x), Some(y)) => x.total_cmp(&y),
+    }
 }
 
 /// The `fundamentals` array, ordered by `symbol`, then `gpa` by `f64::total_cmp`, then
