@@ -5,18 +5,26 @@ use std::collections::{BTreeMap, BTreeSet};
 use chrono::{DateTime, NaiveDate, Utc};
 use pt_calendar::cut::session_cut;
 use pt_config::config::Config;
+use pt_core::types::{Adjustment, Symbol};
 use pt_store::db::Store;
 use pt_store::pit::{RecordKind, RecordQuery, RecordRow};
 use pt_text::normalize::clean;
+use rust_decimal::prelude::ToPrimitive;
 
-use crate::bundle::{BundleInputs, MacroRow, StrategyRow, UniverseRow};
+use crate::bundle::{BundleInputs, MacroRow, PriceRow, StrategyRow, UniverseRow};
 use crate::error::AgentError;
+use crate::proposal::{from_json, Allocation};
 
 /// Observations listed per entity under `macro` (Arch 6.9).
 const MACRO_PER_ENTITY: usize = 3;
 
+/// The first date read for `prices`: dates are stored as ISO text, so the bound keeps a
+/// four-digit year (`NaiveDate::MIN` renders with a sign).
+const FIRST_PRICE_DATE: Option<NaiveDate> = NaiveDate::from_ymd_opt(1, 1, 1);
+
 /// Fills the identity, the universe, the strategies and `macro` of a bundle, reading records
-/// strictly before `session_cut(session)` (R-759). The other sections are empty.
+/// strictly before `session_cut(session)` (R-759), and `prices` as of `created_at` with the
+/// previous allocation (R-742). The other sections are empty.
 pub fn load_inputs(
     store: &Store,
     cfg: &Config,
@@ -76,6 +84,16 @@ pub fn load_inputs(
         .map(|record| macro_row(record, max_chars))
         .collect::<Result<Vec<MacroRow>, AgentError>>()?;
 
+    let prices = cfg
+        .universe
+        .iter()
+        .map(|i| price_rows(store, cfg, &i.symbol, session, created_at))
+        .collect::<Result<Vec<Vec<PriceRow>>, AgentError>>()?
+        .into_iter()
+        .flatten()
+        .collect();
+    let previous_allocation = previous_allocation(store, cfg, agent_id, session)?;
+
     Ok(BundleInputs {
         agent_id: agent_id.to_string(),
         session,
@@ -83,8 +101,8 @@ pub fn load_inputs(
         created_at,
         universe,
         strategies,
-        previous_allocation: None,
-        prices: vec![],
+        previous_allocation,
+        prices,
         macro_rows,
         events: vec![],
         filings: vec![],
@@ -109,4 +127,69 @@ fn macro_row(record: &RecordRow, max_chars: usize) -> Result<MacroRow, AgentErro
         available_at: record.available_at,
         backfilled: record.backfilled,
     })
+}
+
+/// The last `agent.price_sessions` adjusted bars of `symbol` through `session`, each version
+/// fetched at or before `created_at` (R-742, D-263).
+fn price_rows(
+    store: &Store,
+    cfg: &Config,
+    symbol: &str,
+    session: NaiveDate,
+    created_at: DateTime<Utc>,
+) -> Result<Vec<PriceRow>, AgentError> {
+    let parsed = Symbol::new(symbol).map_err(|e| AgentError::Invalid(format!("{symbol}: {e}")))?;
+    let first =
+        FIRST_PRICE_DATE.ok_or_else(|| AgentError::Invalid("no first price date".to_string()))?;
+    let count = usize::try_from(cfg.agent.price_sessions)
+        .map_err(|e| AgentError::Invalid(format!("agent.price_sessions: {e}")))?;
+    let bars = store
+        .bars_asof(
+            &parsed,
+            Adjustment::All,
+            &cfg.data.feed,
+            first,
+            session,
+            Some(created_at),
+        )
+        .map_err(|e| AgentError::Store(e.to_string()))?;
+    let skipped = bars.len().saturating_sub(count);
+    bars.iter()
+        .skip(skipped)
+        .map(|bar| {
+            let close = bar.close.value().to_f64().ok_or_else(|| {
+                AgentError::Invalid(format!("close of {symbol} on {} has no f64", bar.date))
+            })?;
+            Ok(PriceRow {
+                symbol: symbol.to_string(),
+                date: bar.date,
+                close,
+            })
+        })
+        .collect()
+}
+
+/// `from_json` of the allocation that `effective_allocation` returns for the primary seed (the
+/// first of `model.seeds`, D-169) at the day before `session`; `None` without a stored row.
+fn previous_allocation(
+    store: &Store,
+    cfg: &Config,
+    agent_id: &str,
+    session: NaiveDate,
+) -> Result<Option<Allocation>, AgentError> {
+    let Some(&primary) = cfg.model.seeds.first() else {
+        return Ok(None);
+    };
+    let seed = i64::try_from(primary)
+        .map_err(|e| AgentError::Invalid(format!("model.seeds {primary}: {e}")))?;
+    let before = session
+        .pred_opt()
+        .ok_or_else(|| AgentError::Invalid(format!("no day before {session}")))?;
+    let row = store
+        .effective_allocation(agent_id, seed, before)
+        .map_err(|e| AgentError::Store(e.to_string()))?;
+    match row.and_then(|r| r.allocation_json) {
+        Some(json) => from_json(&json).map(Some),
+        None => Ok(None),
+    }
 }
