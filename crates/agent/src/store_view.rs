@@ -103,7 +103,7 @@ pub fn load_inputs(
         .into_iter()
         .flatten()
         .collect();
-    let previous_allocation = previous_allocation(store, cfg, agent_id, session)?;
+    let previous_allocation = previous_allocation(store, cfg, agent_id, session, created_at)?;
 
     let horizon = cut_at
         .checked_add_signed(TimeDelta::days(EVENT_DAYS))
@@ -361,25 +361,31 @@ fn price_rows(
         .collect()
 }
 
-/// `from_json` of the allocation that `effective_allocation` returns for the primary seed (the
-/// first of `model.seeds`, D-169) at the day before `session`; `None` without a stored row.
+/// `from_json` of the allocation of the `valid` proposal of the primary seed (the first of
+/// `model.seeds`, D-169) with the latest session before `session`, among the rows stored before
+/// `created_at` plus one second (R-973, D-285); `None` without such a row.
 fn previous_allocation(
     store: &Store,
     cfg: &Config,
     agent_id: &str,
     session: NaiveDate,
+    created_at: DateTime<Utc>,
 ) -> Result<Option<Allocation>, AgentError> {
     let Some(&primary) = cfg.model.seeds.first() else {
         return Ok(None);
     };
     let seed = i64::try_from(primary)
         .map_err(|e| AgentError::Invalid(format!("model.seeds {primary}: {e}")))?;
-    let before = session
-        .pred_opt()
-        .ok_or_else(|| AgentError::Invalid(format!("no day before {session}")))?;
-    let row = store
-        .effective_allocation(agent_id, seed, before)
+    let bound = created_at
+        .checked_add_signed(TimeDelta::seconds(1))
+        .ok_or_else(|| AgentError::Invalid(format!("no bound one second after {created_at}")))?;
+    let rows = store
+        .proposals(agent_id)
         .map_err(|e| AgentError::Store(e.to_string()))?;
+    // `proposals` is ordered by session: read from the end, the first match is the latest.
+    let row = rows.into_iter().rev().find(|r| {
+        r.seed == seed && r.status == "valid" && r.session < session && r.created_at < bound
+    });
     match row.and_then(|r| r.allocation_json) {
         Some(json) => from_json(&json).map(Some),
         None => Ok(None),
