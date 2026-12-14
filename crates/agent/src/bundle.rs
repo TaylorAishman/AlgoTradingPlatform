@@ -3,11 +3,13 @@
 //! Arch 6.9 "Bundle, exact": keys in byte order, written by this file's own code, no white
 //! space outside a string. Step U03 writes the sixteen keys with the five identity values; step
 //! U30 writes `universe`, `strategies` and `macro`; U31 writes `previous_allocation` and
-//! `prices`; the other sections are written as empty values until steps U32 and U33 fill them.
+//! `prices`; U32 writes `events`, `filings` and `fundamentals`; `headlines` is written as an
+//! empty array until step U33 fills it.
 
 use crate::proposal::{to_json, Allocation};
 use chrono::{DateTime, NaiveDate, SecondsFormat, Utc};
 use sha2::{Digest, Sha256};
+use std::cmp::Ordering;
 use std::collections::BTreeSet;
 
 /// The bundle format version, written as the JSON number `version`.
@@ -97,11 +99,7 @@ pub struct HeadlineRow {
 /// The canonical JSON text of the bundle. No failure path. `max_bytes` is first read by the
 /// drop rule of step U15.
 pub fn build(inputs: &BundleInputs, _max_bytes: usize) -> String {
-    let backfilled = inputs
-        .macro_rows
-        .iter()
-        .filter(|row| row.backfilled)
-        .count();
+    let backfilled = backfilled_count(inputs);
     let truncated: u64 = 0;
     let mut text = String::from("{");
     push_key(&mut text, "agent_id");
@@ -117,13 +115,13 @@ pub fn build(inputs: &BundleInputs, _max_bytes: usize) -> String {
     push_string(&mut text, &instant_text(inputs.cut_at));
     text.push(',');
     push_key(&mut text, "events");
-    text.push_str("[]");
+    push_events(&mut text, &inputs.events);
     text.push(',');
     push_key(&mut text, "filings");
-    text.push_str("[]");
+    push_filings(&mut text, &inputs.filings);
     text.push(',');
     push_key(&mut text, "fundamentals");
-    text.push_str("[]");
+    push_fundamentals(&mut text, &inputs.fundamentals);
     text.push(',');
     push_key(&mut text, "headlines");
     text.push_str("[]");
@@ -239,6 +237,120 @@ fn push_macro(text: &mut String, rows: &[MacroRow]) {
         text.push(',');
         push_key(text, "value");
         push_string(text, &row.value);
+        text.push('}');
+    }
+    text.push(']');
+}
+
+/// How many rows written under `macro`, `events` and `filings` have their `backfilled` flag set.
+fn backfilled_count(inputs: &BundleInputs) -> usize {
+    let macro_count = inputs
+        .macro_rows
+        .iter()
+        .filter(|row| row.backfilled)
+        .count();
+    let event_count = inputs.events.iter().filter(|row| row.backfilled).count();
+    let filing_count = inputs.filings.iter().filter(|row| row.backfilled).count();
+    macro_count + event_count + filing_count
+}
+
+/// The `events` array, ordered by `scheduled_at`, `name`, then `backfilled`, `false` first.
+/// The `backfilled` flag orders rows and is not written.
+fn push_events(text: &mut String, rows: &[EventRow]) {
+    let mut sorted: Vec<&EventRow> = rows.iter().collect();
+    sorted.sort_by(|a, b| {
+        a.scheduled_at
+            .cmp(&b.scheduled_at)
+            .then_with(|| a.name.cmp(&b.name))
+            .then_with(|| a.backfilled.cmp(&b.backfilled))
+    });
+    text.push('[');
+    for (index, row) in sorted.iter().enumerate() {
+        if index > 0 {
+            text.push(',');
+        }
+        text.push('{');
+        push_key(text, "name");
+        push_string(text, &row.name);
+        text.push(',');
+        push_key(text, "scheduled_at");
+        push_string(text, &instant_text(row.scheduled_at));
+        text.push('}');
+    }
+    text.push(']');
+}
+
+/// The `filings` array, ordered by `available_at`, `symbol`, then the remaining fields in
+/// declaration order: `None` before `Some`, a float by `f64::total_cmp`. The `backfilled` flag
+/// orders rows and is not written.
+fn push_filings(text: &mut String, rows: &[FilingRow]) {
+    let mut sorted: Vec<&FilingRow> = rows.iter().collect();
+    sorted.sort_by(|a, b| {
+        a.available_at
+            .cmp(&b.available_at)
+            .then_with(|| a.symbol.cmp(&b.symbol))
+            .then_with(|| a.form.cmp(&b.form))
+            .then_with(|| a.period_end.cmp(&b.period_end))
+            .then_with(|| match (a.sim_cosine, b.sim_cosine) {
+                (None, None) => Ordering::Equal,
+                (None, Some(_)) => Ordering::Less,
+                (Some(_), None) => Ordering::Greater,
+                (Some(x), Some(y)) => x.total_cmp(&y),
+            })
+            .then_with(|| a.backfilled.cmp(&b.backfilled))
+    });
+    text.push('[');
+    for (index, row) in sorted.iter().enumerate() {
+        if index > 0 {
+            text.push(',');
+        }
+        text.push('{');
+        push_key(text, "available_at");
+        push_string(text, &instant_text(row.available_at));
+        text.push(',');
+        push_key(text, "form");
+        push_string(text, &row.form);
+        text.push(',');
+        push_key(text, "period_end");
+        push_string(text, &row.period_end);
+        text.push(',');
+        push_key(text, "sim_cosine");
+        match row.sim_cosine {
+            Some(value) => push_float(text, value),
+            None => text.push_str("null"),
+        }
+        text.push(',');
+        push_key(text, "symbol");
+        push_string(text, &row.symbol);
+        text.push('}');
+    }
+    text.push(']');
+}
+
+/// The `fundamentals` array, ordered by `symbol`, then `gpa` by `f64::total_cmp`, then
+/// `period_end`.
+fn push_fundamentals(text: &mut String, rows: &[FundamentalRow]) {
+    let mut sorted: Vec<&FundamentalRow> = rows.iter().collect();
+    sorted.sort_by(|a, b| {
+        a.symbol
+            .cmp(&b.symbol)
+            .then_with(|| a.gpa.total_cmp(&b.gpa))
+            .then_with(|| a.period_end.cmp(&b.period_end))
+    });
+    text.push('[');
+    for (index, row) in sorted.iter().enumerate() {
+        if index > 0 {
+            text.push(',');
+        }
+        text.push('{');
+        push_key(text, "gpa");
+        push_float(text, row.gpa);
+        text.push(',');
+        push_key(text, "period_end");
+        push_string(text, &row.period_end);
+        text.push(',');
+        push_key(text, "symbol");
+        push_string(text, &row.symbol);
         text.push('}');
     }
     text.push(']');
