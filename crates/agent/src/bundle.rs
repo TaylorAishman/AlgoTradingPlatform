@@ -2,12 +2,13 @@
 //!
 //! Arch 6.9 "Bundle, exact": keys in byte order, written by this file's own code, no white
 //! space outside a string. Step U03 writes the sixteen keys with the five identity values; step
-//! U30 writes `universe`, `strategies` and `macro`; the other sections are written as empty
-//! values until steps U31 to U33 fill them.
+//! U30 writes `universe`, `strategies` and `macro`; U31 writes `previous_allocation` and
+//! `prices`; the other sections are written as empty values until steps U32 and U33 fill them.
 
-use crate::proposal::Allocation;
+use crate::proposal::{to_json, Allocation};
 use chrono::{DateTime, NaiveDate, SecondsFormat, Utc};
 use sha2::{Digest, Sha256};
+use std::collections::BTreeSet;
 
 /// The bundle format version, written as the JSON number `version`.
 pub const BUNDLE_VERSION: u32 = 1;
@@ -131,10 +132,10 @@ pub fn build(inputs: &BundleInputs, _max_bytes: usize) -> String {
     push_macro(&mut text, &inputs.macro_rows);
     text.push(',');
     push_key(&mut text, "previous_allocation");
-    text.push_str("null");
+    push_previous_allocation(&mut text, inputs.previous_allocation.as_ref());
     text.push(',');
     push_key(&mut text, "prices");
-    text.push_str("{}");
+    push_prices(&mut text, &inputs.universe, &inputs.prices);
     text.push(',');
     push_key(&mut text, "session");
     push_string(&mut text, &inputs.session.format("%Y-%m-%d").to_string());
@@ -241,6 +242,70 @@ fn push_macro(text: &mut String, rows: &[MacroRow]) {
         text.push('}');
     }
     text.push(']');
+}
+
+/// `null` for `None`, else the object that `proposal::to_json` writes, byte for byte.
+fn push_previous_allocation(text: &mut String, allocation: Option<&Allocation>) {
+    match allocation {
+        Some(a) => text.push_str(&to_json(a)),
+        None => text.push_str("null"),
+    }
+}
+
+/// The `prices` object: one key per symbol of a universe row or a price row, in byte order;
+/// each value the `{"close","date"}` rows of that symbol ordered by `date`, then `close` by
+/// `f64::total_cmp`. A universe symbol without a price row gets `[]`.
+fn push_prices(text: &mut String, universe: &[UniverseRow], rows: &[PriceRow]) {
+    let symbols: BTreeSet<&str> = universe
+        .iter()
+        .map(|row| row.symbol.as_str())
+        .chain(rows.iter().map(|row| row.symbol.as_str()))
+        .collect();
+    let mut sorted: Vec<&PriceRow> = rows.iter().collect();
+    sorted.sort_by(|a, b| {
+        a.symbol
+            .cmp(&b.symbol)
+            .then_with(|| a.date.cmp(&b.date))
+            .then_with(|| a.close.total_cmp(&b.close))
+    });
+    text.push('{');
+    for (index, symbol) in symbols.iter().enumerate() {
+        if index > 0 {
+            text.push(',');
+        }
+        push_string(text, symbol);
+        text.push(':');
+        let of_symbol: Vec<&PriceRow> = sorted
+            .iter()
+            .copied()
+            .filter(|row| row.symbol == *symbol)
+            .collect();
+        push_price_rows(text, &of_symbol);
+    }
+    text.push('}');
+}
+
+/// One array of `{"close","date"}`, in the order given.
+fn push_price_rows(text: &mut String, rows: &[&PriceRow]) {
+    text.push('[');
+    for (index, row) in rows.iter().enumerate() {
+        if index > 0 {
+            text.push(',');
+        }
+        text.push('{');
+        push_key(text, "close");
+        push_float(text, row.close);
+        text.push(',');
+        push_key(text, "date");
+        push_string(text, &row.date.format("%Y-%m-%d").to_string());
+        text.push('}');
+    }
+    text.push(']');
+}
+
+/// An `f64` as `serde_json` prints one; NaN and an infinity are `null`.
+fn push_float(text: &mut String, value: f64) {
+    text.push_str(&serde_json::Value::from(value).to_string());
 }
 
 /// `"<key>":`; every key is a plain ASCII name that needs no escape.
