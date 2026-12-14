@@ -6,6 +6,7 @@ use chrono::{DateTime, Utc};
 use pt_config::config::Config;
 use pt_store::db::Store;
 use pt_store::pit::{NewDocument, RecordKind, RecordRow};
+use pt_text::markup::strip_markup;
 use pt_text::normalize::{clean, SANITIZER_VERSION};
 use sha2::{Digest, Sha256};
 
@@ -24,10 +25,12 @@ pub struct DeriveReport {
 }
 
 /// Stores one cleaned document of the current sanitiser version for each
-/// headline record that has none. A headline record without a field `text`
-/// counts in `skipped`.
+/// headline or document record that has none. A headline record without a
+/// field `text`, and a document record whose payload is not stored, count in
+/// `skipped`.
 pub fn derive(store: &Store, cfg: &Config, now: DateTime<Utc>) -> Result<DeriveReport, DataError> {
     let headline_cap = headline_cap(cfg)?;
+    let doc_cap = doc_cap(cfg)?;
     let mut report = DeriveReport {
         documents: 0,
         duplicates: 0,
@@ -38,7 +41,18 @@ pub fn derive(store: &Store, cfg: &Config, now: DateTime<Utc>) -> Result<DeriveR
         if record.kind == RecordKind::Headline {
             match headline_text(&record) {
                 Some(raw) => {
-                    if put_headline_document(store, &record, &raw, headline_cap, now)? {
+                    if put_cleaned_document(store, &record, raw.as_bytes(), headline_cap, now)? {
+                        report.documents += 1;
+                    }
+                }
+                None => report.skipped += 1,
+            }
+        }
+        if record.kind == RecordKind::Document {
+            match store.payload(&record.payload_sha256)? {
+                Some(body) => {
+                    let text = strip_markup(&String::from_utf8_lossy(&body));
+                    if put_cleaned_document(store, &record, text.as_bytes(), doc_cap, now)? {
                         report.documents += 1;
                     }
                 }
@@ -47,6 +61,12 @@ pub fn derive(store: &Store, cfg: &Config, now: DateTime<Utc>) -> Result<DeriveR
         }
     }
     Ok(report)
+}
+
+/// `tools.doc_max_chars`, the length cap of a filing document.
+fn doc_cap(cfg: &Config) -> Result<usize, DataError> {
+    usize::try_from(cfg.tools.doc_max_chars)
+        .map_err(|_| DataError::Invalid("tools.doc_max_chars does not fit usize".to_string()))
 }
 
 /// `agent.max_text_chars * 10`, the length cap of a headline document.
@@ -70,14 +90,14 @@ fn headline_text(record: &RecordRow) -> Option<String> {
 
 /// Cleans `raw` and stores it as the document of `record`; true when a row
 /// was added.
-fn put_headline_document(
+fn put_cleaned_document(
     store: &Store,
     record: &RecordRow,
-    raw: &str,
+    raw: &[u8],
     cap: usize,
     now: DateTime<Utc>,
 ) -> Result<bool, DataError> {
-    let cleaned = clean(raw.as_bytes(), cap);
+    let cleaned = clean(raw, cap);
     let text_sha256 = hex_sha256(cleaned.text.as_bytes());
     let document = NewDocument {
         record_id: record.id,
