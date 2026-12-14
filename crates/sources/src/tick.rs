@@ -14,7 +14,7 @@ use pt_store::pit::{FetchLog, NewPayload, NewRecord, RecordKind, RecordQuery, Re
 use sha2::{Digest, Sha256};
 
 use crate::error::SourcesError;
-use crate::extract::extract;
+use crate::extract::{extract, shape};
 use crate::template::expand;
 use crate::transport::Transport;
 
@@ -159,14 +159,10 @@ fn tick_request(
     report: &mut SourceReport,
 ) -> Result<(), SourcesError> {
     let started_at = clock.now_utc();
-    let to = started_at.with_timezone(&New_York).date_naive();
-    let days = chrono::Days::new(u64::from(source.lookback_days));
-    let Some(from) = to.checked_sub_days(days) else {
+    if !insert_window(source, started_at, &mut vars) {
         report.errors += 1;
         return Ok(());
-    };
-    vars.insert("from".to_string(), from.format("%Y-%m-%d").to_string());
-    vars.insert("to".to_string(), to.format("%Y-%m-%d").to_string());
+    }
     let (request, key) = match (
         expand(&source.request, &vars),
         request_key(&source.request, &vars),
@@ -203,6 +199,73 @@ fn tick_request(
     report.duplicates += count(stats.duplicates);
     report.rejected += count(extracted.rejected.len());
     Ok(())
+}
+
+/// Inserts `{from}` and `{to}` of `source` at `now` into `vars`: `to` is the
+/// New York date of `now` and `from` is `lookback_days` before it. Returns
+/// `false` when `from` falls before the first representable date.
+fn insert_window(
+    source: &SourceCfg,
+    now: chrono::DateTime<chrono::Utc>,
+    vars: &mut BTreeMap<String, String>,
+) -> bool {
+    let to = now.with_timezone(&New_York).date_naive();
+    let days = chrono::Days::new(u64::from(source.lookback_days));
+    let Some(from) = to.checked_sub_days(days) else {
+        return false;
+    };
+    vars.insert("from".to_string(), from.format("%Y-%m-%d").to_string());
+    vars.insert("to".to_string(), to.format("%Y-%m-%d").to_string());
+    true
+}
+
+/// The `shape` of the first response of the source named `source` (R-788,
+/// D-130). The first request is the first of `fan_out`, with `{from}` and
+/// `{to}` filled as `tick` fills them; it is sent whether or not it is due.
+/// Nothing is written: `probe` takes no store.
+///
+/// An unknown name is `SourcesError::UnknownSource`. A source with no first
+/// request (a `record` source, or an empty fan-out list) and a window that
+/// cannot be computed are `SourcesError::Template`. A source whose transport
+/// is not in `transports` is `SourcesError::Transport`. A failed request is
+/// the transport's error, a status other than 200 is `SourcesError::Status`,
+/// and a body that is not JSON is `SourcesError::Shape`.
+pub fn probe(
+    cfg: &Config,
+    transports: &Transports,
+    source: &str,
+    clock: &dyn Clock,
+) -> Result<String, SourcesError> {
+    let Some(source_cfg) = cfg.sources.iter().find(|s| s.name == source) else {
+        return Err(SourcesError::UnknownSource(source.to_string()));
+    };
+    let Some((_, mut vars)) = fan_out(cfg, source_cfg).into_iter().next() else {
+        return Err(SourcesError::Template(format!(
+            "source {source} has no first request"
+        )));
+    };
+    if !insert_window(source_cfg, clock.now_utc(), &mut vars) {
+        return Err(SourcesError::Template(format!(
+            "source {source} has no request window"
+        )));
+    }
+    let request = expand(&source_cfg.request, &vars)?;
+    let transport = match source_cfg.transport {
+        TransportKind::Http => transports.http,
+        TransportKind::Alpaca => transports.alpaca,
+        TransportKind::File => transports.file,
+    };
+    let Some(transport) = transport else {
+        return Err(SourcesError::Transport(format!(
+            "no {:?} transport for this probe",
+            source_cfg.transport
+        )));
+    };
+    let fetched = transport.get(source_cfg, &request)?;
+    if fetched.status != 200 {
+        return Err(SourcesError::Status(fetched.status));
+    }
+    shape(&fetched.body)
 }
 
 /// Fetches one document per record of the source named by `source.of` that
