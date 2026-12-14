@@ -90,7 +90,8 @@ pub struct DeriveReport {
 /// field `text`, and a document record whose payload is not stored, count in
 /// `skipped`. A headline document is marked as the duplicate of an earlier
 /// headline document of the same entity and text, and as stale when its
-/// novelty against the prior of five sessions is below 0.75.
+/// novelty against the prior of five sessions is below 0.75. A headline with
+/// no counting session gets no stale mark.
 pub fn derive(store: &Store, cfg: &Config, now: DateTime<Utc>) -> Result<DeriveReport, DataError> {
     let headline_cap = headline_cap(cfg)?;
     let doc_cap = doc_cap(cfg)?;
@@ -116,7 +117,7 @@ pub fn derive(store: &Store, cfg: &Config, now: DateTime<Utc>) -> Result<DeriveR
                         &cleaned,
                         &text_sha256,
                         duplicate_of,
-                        Some(stale),
+                        stale,
                         now,
                     )?;
                     if added {
@@ -518,34 +519,31 @@ fn duplicate_of(earlier: &[ScopedDocument], text_sha256: &str) -> Option<i64> {
     None
 }
 
-/// True when the novelty of `text` against its prior is below 0.75. The
+/// Whether the novelty of `text` against its prior is below 0.75. The
 /// prior is the earlier documents without `duplicate_of` whose counting
 /// session is one of the five sessions before the counting session of
-/// `record`. Without a calendar or a counting session the prior is empty.
+/// `record`. `None` when there is no calendar or `record` has no counting
+/// session (R-996).
 fn is_stale(
     calendar: Option<&TradingCalendar>,
     record: &RecordRow,
     text: &str,
     earlier: &[ScopedDocument],
-) -> bool {
-    let session = calendar.and_then(|calendar| counting_session(calendar, record.available_at));
-    let prior: Vec<TermCounts> = match (calendar, session) {
-        (Some(calendar), Some(session)) => {
-            let sessions = sessions_before(calendar, session);
-            earlier
-                .iter()
-                .filter(|row| row.document.duplicate_of.is_none())
-                .filter(|row| {
-                    let counted = counting_session(calendar, row.document.available_at);
-                    counted.is_some_and(|day| sessions.contains(&day))
-                })
-                .map(|row| term_counts(&content_words(&row.document.text)))
-                .collect()
-        }
-        _ => Vec::new(),
-    };
+) -> Option<bool> {
+    let calendar = calendar?;
+    let session = counting_session(calendar, record.available_at)?;
+    let sessions = sessions_before(calendar, session);
+    let prior: Vec<TermCounts> = earlier
+        .iter()
+        .filter(|row| row.document.duplicate_of.is_none())
+        .filter(|row| {
+            let counted = counting_session(calendar, row.document.available_at);
+            counted.is_some_and(|day| sessions.contains(&day))
+        })
+        .map(|row| term_counts(&content_words(&row.document.text)))
+        .collect();
     let doc = term_counts(&content_words(text));
-    novelty(&doc, &prior) < STALE_NOVELTY
+    Some(novelty(&doc, &prior) < STALE_NOVELTY)
 }
 
 /// The up to five stored sessions before `session`, latest first.
