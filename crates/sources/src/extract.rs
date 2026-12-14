@@ -105,7 +105,11 @@ fn read_row(
         .iter()
         .filter(|(name, _)| name.as_str() != EXTERNAL_ID && name.as_str() != PUBLISHED_AT);
     for (name, pointer) in others {
-        match row.pointer(pointer).and_then(scalar_text) {
+        let value = match row.pointer(pointer) {
+            None | Some(Value::Null) => continue,
+            Some(value) => value,
+        };
+        match field_text(value) {
             Some(text) => fields.insert(name.clone(), text),
             None => return Err(name.clone()),
         };
@@ -126,6 +130,19 @@ fn read_row(
 fn mapped_text(pointers: &BTreeMap<String, String>, name: &str, row: &Value) -> Option<String> {
     let pointer = pointers.get(name)?;
     row.pointer(pointer).and_then(scalar_text)
+}
+
+/// The stored text of a field other than the two reserved: a scalar as its
+/// text, an array of scalars as their texts joined with `,` (Q-R14); `None`
+/// for an object, or an array that holds an object, an array or a `null`.
+fn field_text(value: &Value) -> Option<String> {
+    match value {
+        Value::Array(items) => {
+            let texts: Option<Vec<String>> = items.iter().map(scalar_text).collect();
+            texts.map(|texts| texts.join(","))
+        }
+        other => scalar_text(other),
+    }
 }
 
 /// A string verbatim, a number as the text of the parsed number, a boolean as
