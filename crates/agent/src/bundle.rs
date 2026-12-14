@@ -3,7 +3,8 @@
 //! Arch 6.9 "Bundle, exact": keys in byte order, written by this file's own code, no white
 //! space outside a string. Step U03 writes the sixteen keys with the five identity values; step
 //! U30 writes `universe`, `strategies` and `macro`; U31 writes `previous_allocation` and
-//! `prices`; U32 writes `events`, `filings` and `fundamentals`; U33 writes `headlines`.
+//! `prices`; U32 writes `events`, `filings` and `fundamentals`; U33 writes `headlines`; U15
+//! drops the oldest headlines to fit `max_bytes` (R-743).
 
 use crate::proposal::{to_json, Allocation};
 use chrono::{DateTime, NaiveDate, SecondsFormat, Utc};
@@ -95,11 +96,39 @@ pub struct HeadlineRow {
     pub backfilled: bool,
 }
 
-/// The canonical JSON text of the bundle. No failure path. `max_bytes` is first read by the
-/// drop rule of step U15.
-pub fn build(inputs: &BundleInputs, _max_bytes: usize) -> String {
-    let backfilled = backfilled_count(inputs);
-    let truncated: u64 = 0;
+/// The canonical JSON text of the bundle. No failure path.
+///
+/// R-743: when the text is over `max_bytes`, the fewest oldest headlines (order `available_at`,
+/// then `id`) are dropped that bring it within the limit, and `truncated` counts them. When the
+/// text without any headline is still over the limit, every headline is dropped and that text
+/// is returned. `backfilled` counts the kept headlines only.
+pub fn build(inputs: &BundleInputs, max_bytes: usize) -> String {
+    let sorted = sorted_headlines(&inputs.headlines);
+    let whole = write_bundle(inputs, &sorted, 0);
+    if whole.len() <= max_bytes || sorted.is_empty() {
+        return whole;
+    }
+    // Each dropped headline removes a whole row and adds at most one digit to `truncated`, so
+    // the length falls strictly as the drop count grows: the least count that fits is found by
+    // bisection. Dropping none is over the limit; dropping all is taken even when over it.
+    let mut low = 1;
+    let mut high = sorted.len();
+    while low < high {
+        let middle = low + (high - low) / 2;
+        let candidate = write_bundle(inputs, &sorted[middle..], middle);
+        if candidate.len() <= max_bytes {
+            high = middle;
+        } else {
+            low = middle + 1;
+        }
+    }
+    write_bundle(inputs, &sorted[high..], high)
+}
+
+/// The bundle text with the given kept headlines, already in their order, and the count of
+/// dropped ones.
+fn write_bundle(inputs: &BundleInputs, kept: &[&HeadlineRow], truncated: usize) -> String {
+    let backfilled = backfilled_count(inputs, kept);
     let mut text = String::from("{");
     push_key(&mut text, "agent_id");
     push_string(&mut text, &inputs.agent_id);
@@ -123,7 +152,7 @@ pub fn build(inputs: &BundleInputs, _max_bytes: usize) -> String {
     push_fundamentals(&mut text, &inputs.fundamentals);
     text.push(',');
     push_key(&mut text, "headlines");
-    push_headlines(&mut text, &inputs.headlines);
+    push_headlines(&mut text, kept);
     text.push(',');
     push_key(&mut text, "macro");
     push_macro(&mut text, &inputs.macro_rows);
@@ -242,8 +271,8 @@ fn push_macro(text: &mut String, rows: &[MacroRow]) {
 }
 
 /// How many rows written under `macro`, `events`, `filings` and `headlines` have their
-/// `backfilled` flag set.
-fn backfilled_count(inputs: &BundleInputs) -> usize {
+/// `backfilled` flag set; of the headlines, the kept ones only.
+fn backfilled_count(inputs: &BundleInputs, kept: &[&HeadlineRow]) -> usize {
     let macro_count = inputs
         .macro_rows
         .iter()
@@ -251,7 +280,7 @@ fn backfilled_count(inputs: &BundleInputs) -> usize {
         .count();
     let event_count = inputs.events.iter().filter(|row| row.backfilled).count();
     let filing_count = inputs.filings.iter().filter(|row| row.backfilled).count();
-    let headline_count = inputs.headlines.iter().filter(|row| row.backfilled).count();
+    let headline_count = kept.iter().filter(|row| row.backfilled).count();
     macro_count + event_count + filing_count + headline_count
 }
 
@@ -323,10 +352,9 @@ fn push_filings(text: &mut String, rows: &[FilingRow]) {
     text.push(']');
 }
 
-/// The `headlines` array, ordered by `available_at`, `id`, then the remaining fields in
-/// declaration order: `None` before `Some`, `false` before `true`, a float by
-/// `f64::total_cmp`. The `id` and the `backfilled` flag order rows and are not written.
-fn push_headlines(text: &mut String, rows: &[HeadlineRow]) {
+/// The headlines ordered by `available_at`, `id`, then the remaining fields in declaration
+/// order: `None` before `Some`, `false` before `true`, a float by `f64::total_cmp`.
+fn sorted_headlines(rows: &[HeadlineRow]) -> Vec<&HeadlineRow> {
     let mut sorted: Vec<&HeadlineRow> = rows.iter().collect();
     sorted.sort_by(|a, b| {
         a.available_at
@@ -338,8 +366,14 @@ fn push_headlines(text: &mut String, rows: &[HeadlineRow]) {
             .then_with(|| compare_optional_floats(a.sestm, b.sestm))
             .then_with(|| a.backfilled.cmp(&b.backfilled))
     });
+    sorted
+}
+
+/// The `headlines` array of rows already in the order of `sorted_headlines`. The `id` and the
+/// `backfilled` flag order rows and are not written.
+fn push_headlines(text: &mut String, rows: &[&HeadlineRow]) {
     text.push('[');
-    for (index, row) in sorted.iter().enumerate() {
+    for (index, row) in rows.iter().enumerate() {
         if index > 0 {
             text.push(',');
         }
