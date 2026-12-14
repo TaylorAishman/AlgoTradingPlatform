@@ -354,3 +354,38 @@ fn new_york_late(local: NaiveDateTime) -> Option<DateTime<Utc>> {
     };
     Some(instant.with_timezone(&Utc))
 }
+
+/// Describes a JSON body by keys and types only, one line per leaf, joined
+/// with `\n`. A line is a JSON pointer, `: ` and the type: `string`, `number`,
+/// `bool`, `null`, or `array[n]` with `n` its length. Only the first element
+/// of an array is described; an object gives no line of its own. No value of
+/// the body is written. A body that is not JSON is `SourcesError::Shape`.
+pub fn shape(body: &[u8]) -> Result<String, SourcesError> {
+    let value: Value = serde_json::from_slice(body)
+        .map_err(|_| SourcesError::Shape("body is not JSON".to_string()))?;
+    let mut lines = Vec::new();
+    describe("", &value, &mut lines);
+    Ok(lines.join("\n"))
+}
+
+/// Appends the lines of `value`, found at `pointer`, to `lines`.
+fn describe(pointer: &str, value: &Value, lines: &mut Vec<String>) {
+    match value {
+        Value::Object(map) => {
+            for (key, child) in map {
+                let escaped = key.replace('~', "~0").replace('/', "~1");
+                describe(&format!("{pointer}/{escaped}"), child, lines);
+            }
+        }
+        Value::Array(items) => {
+            lines.push(format!("{pointer}: array[{}]", items.len()));
+            if let Some(first) = items.first() {
+                describe(&format!("{pointer}/0"), first, lines);
+            }
+        }
+        Value::String(_) => lines.push(format!("{pointer}: string")),
+        Value::Number(_) => lines.push(format!("{pointer}: number")),
+        Value::Bool(_) => lines.push(format!("{pointer}: bool")),
+        Value::Null => lines.push(format!("{pointer}: null")),
+    }
+}
