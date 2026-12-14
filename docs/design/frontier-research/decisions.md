@@ -969,3 +969,108 @@ Review round 2 items
 - A40. Symlink outside the root untested, and the dangling link: closed by A28 and R-983 case (5).
 
 Documents changed in design mode: `standards.md` section 4 (A9, A12, A28, A29); `architecture.md` 6.2, 6.4 (two new tables), 6.10, 6.13, new 6.30 "Revision 17", section 7 from D-300, section 11; `requirements.md` R-778 (6), R-779, R-780, R-786, R-875, the split edge row, new R-982, R-983 and the C40 row; `plan.md` chain `sources-io-pins` (S28, S29), a new one-step chain for C40; `guardrails.md` a revision note only.
+
+## Revision 18: close the requirement gaps (2026-12-13)
+
+Source: the 29 gap lines of `.devteam/state/gaps/frontier-research.md` from chains sources-tick (S12 to S19) and data-derive (G44 to G48), the sources-tick review round 1, and the Revision 18 questions report with its addendum. The full assumption list is recorded below, because the report is not stored. Code read: sources-tick at 3cb501f (S12 1b3fe11, S13 e2914dc, S14 b23f3b6, S15 1d164d6, S16 fad51d0, S17 6abbc0d, S18 d9bf5e4, S19 3cb501f; rebased onto main 75b0abf with the review fixups squashed); data-derive at 8773ad0 (G44 to G47), G48 e7685c2 built after the report.
+
+### Q-R35: is the record read of `tick_documents` (S17) ratified as built?
+
+As built: `Store::records_before` with cut = clock reading + 1 ns, the whole kind, `limit = u32::MAX`, filtered by source in Rust.
+
+Answer: **ratify as built, with a T3 measure.** No source file changes. standards.md section 4 gains a precedence row: the read is an ingestion worklist, not a decision read; the store compares strictly and the caller passes reading + 1 ns; ST-36 applies to decision reads. One new non-functional requirement and one new guardrail row (GR-59, precedent Q-R24 and GR-58), built by a test-only `#[ignore]` step in `sources-tick-pins`: a tick of one record source over 20,000 records of `of`, each with a stored document, nothing due, under 1 s in release. Cost stays linear in the stored records of the kind, per tick, per record source.
+
+### Q-R36: how does a `fundamental` record get its `concept`?
+
+Answer: **ratify `concept` and `value` as the field names, and add a literal mapping inside `sources[].fields`.** A mapping value that starts with `=` stores the text after it for every record of the source (`fields = { concept = "=revenue" }`); not allowed for `external_id` or `published_at`. One source per concept; several tags may map to one concept. `SourceCfg` keeps its fields, so no committed test with a `SourceCfg` literal changes and the config hash format is unchanged. One red-phase step on the landed `crates/sources/src/extract.rs` in a new chain, one new requirement, Arch 6.2 and 6.4 rows. Accepted loss: a CSV column whose name starts with `=` can no longer be mapped.
+
+### Q-R37: what `stale` does a headline get when its counting session cannot be found?
+
+Answer: **`stale = None` (NULL), "not judged".** The case: no stored calendar, or `available_at` at or after the cut of the last stored session. The bundle prints `null` (Arch 6.9). The duplicate mark is unchanged. One red-phase step on `crates/data/src/derive.rs` at the end of chain `data-derive` (after G50), one new requirement. The committed tests of G44 and G46 stay unedited.
+
+### Assumptions (ratified)
+
+Revision frame
+- A1. Revision 18. New IDs start at R-985, D-306, Q-R35, S30, G56; standards.md section 4 rows from 68; guardrail row GR-59 (Q-R35).
+- A2. No row of a committed step changes and no committed test is edited (S12 to S19, G44 to G48). R-770, R-783, R-784, R-785, R-786, R-788, R-726, R-727, R-728, R-729 and R-735 are amended to state behaviour as built; the edge rows "R-770", "R-783", "R-785, R-786", "R-776, R-788" and "R-726 to R-730, R-733, R-734, R-735" are amended.
+- A3. Two new test-only chains, no red phase (a failing case is a defect of built code to report): `sources-tick-pins`, After `sources-tick` (template, fan-out, documents and probe pins, each in a new test file, plus the T3 step of Q-R35); `data-derive-pins`, After `data-derive` (headline, duplicate/stale, gpa and sim_cosine pins, each in a new test file).
+- A4. A pin of `derive` asserts no `features` count in a case that stores headlines, so it holds before and after G51 (`sestm_score`); a gpa pin stores no headline.
+- A5. A red-phase step from Q-R36 or Q-R37 gets its own requirement row sourced D-n. The Q-R37 step joins `data-derive` after G50, because `data-sestm` also edits derive.rs and parallel chains share no file.
+- A6. No conflicts.md entry is newly affected. K1761 (novelty prior) stays resolved as Arch 2.2 states (prior = the five sessions before the headline's, its own session excluded); K1686 and K1687 stay resolved by D-149. No digest item is newly used. No new ST rule.
+- A7. S14 and S15 were committed test-only with no red phase: R-783 and R-784 were already met by the landed tick. Recorded; their plan rows keep tick.rs in Files.
+
+S12, `expand` (R-770), as built
+- A8. The inner text of `SourcesError::Template` is not an interface; tests pin the variant only. As built: `a { is not closed in <template>` and `unknown placeholder {<name>} in <template>`. From `tick` the template is `sources[].request`, config text that holds no secret.
+- A9. Encoding: the unreserved characters of RFC 3986 (`A-Z a-z 0-9 - . _ ~`) are kept; every other byte of the UTF-8 value is `%XX` with upper-case hex. Pinned: `a-b.c_d~e` unchanged; `é` gives `%C3%A9`.
+- A10. `{}` is an unknown placeholder (`Template`), as `parse` refuses it. An empty value removes the placeholder. A `{` inside an open placeholder (`{a{b}`) is `Template`. Pinned.
+
+S14, S15 (R-783, R-784), as built
+- A11. R-783: the second version of `a1` carries the `received_at` of the second tick's reading; its `available_at` is the later of `published_at` and that reading; the first version is unchanged.
+- A12. R-784: "the Display text of the error" is the full Display of the `SourcesError` (for example `transport error: <inner>`), as Arch 6.4 "`tick`, exact" states.
+
+S16, fan-out (R-785), as built
+- A13. The `once` rule is applied by `tick` after `extract` (Arch 6.4 "Reserved names"): for a `once` source whose `fields` maps `entity`, each record takes the text of its own field `entity`, and the field stays in `fields`. The S16 review fixup (folded into fad51d0) adds the committed test `a_once_source_that_maps_entity_gives_its_records_the_mapped_entity`. Pinned in `sources-tick-pins`: a row without a value for `entity` keeps the source name; an empty text is stored as the empty entity; a fan-out source that maps `entity` keeps its fan-out value; the field stays in `fields`.
+- A14. The R-785 edge cell "encoding and escaping" (edge row "R-785, R-786") is replaced by: "Not reachable for `{symbol}` and `{cik}`: `parse` limits a symbol to `A-Z`, `0-9`, `.` (`Symbol::new`, crates/core/src/types.rs:23-26, applied at crates/config/src/config.rs:474; a `[[stocks]]` symbol must be a `[[universe]]` symbol, crates/config/src/sources.rs:263-264) and a CIK to 1 to 10 ASCII digits (crates/config/src/sources.rs:269-272), all unreserved characters that `expand` keeps, so both are written as given in the request and in the key. The encoding of a fan-out value is proven by `{series}`: `series = ["A B"]` gives `A%20B` in the request sent and in the key (R-785; test `a_series_value_is_percent_encoded_in_the_request_and_in_the_key`). The encoder itself is R-770 and its pins." No acceptance text of R-785 changes; no step or test is added for this cell. This closes the sources-tick review round 1 finding on cell C.
+- A15. A request that cannot be built counts `errors` plus 1 per request and per tick, with `fetched` unchanged, no `fetches` row and nothing sent: a placeholder its `for_each` does not fill (`parse` accepts `{symbol}` in a `once` source, D-182), or a `lookback_days` that leaves the date range of `chrono`. `probe` of such a source returns `Template` with the reason. `parse` gains no rule. Pinned.
+- A16. One clock reading per request, taken before the due check; it is `started_at`, the `received_at` of the records, and the instant of `{from}`/`{to}`.
+
+S17, documents (R-786), as built; the read itself is Q-R35
+- A17. "No stored body" means: no `document` record of this source with that `external_id`. One request per `external_id`: the latest version of the `of` record (greatest `available_at`, then `id`). Requests go in byte order of `external_id`.
+- A18. The document record: `source` this source, kind `document`, the `external_id`, `entity` and `published_at` of that latest version, `received_at` the reading taken before its request, `payload_sha256` the lower-case hex SHA-256 of the body, `fields` empty (`document_url` is not copied; D-237 reads `form` and `period_end` from the filing record). `available_at` and `backfilled` are what `put_records` derives.
+- A19. Further rules as built, pinned unless marked:
+  - The request and the request key are the `document_url` text as stored: no placeholder is expanded and nothing is percent-encoded; the text comes from a fetched body, not from config.
+  - A record without `document_url` counts in `rejected` of the record source at every tick; `fetched` unchanged. An empty `document_url` is a request the transport refuses with `Path` (a failed fetch, each tick).
+  - The due check is per `document_url`: a failed document is due at once; `not_due` plus 1 arises when a second record shares a `document_url` fetched inside `min_interval_minutes`, or after a failed `put_records` (D-251).
+  - A new version of the `of` record after its document is stored causes no request, also when its `document_url` differs.
+  - An `of` source listed after the record source: its records of a tick are read at the next tick.
+  - Of a record source `tick` reads `transport`, `host`, `of`, `min_interval_minutes`, the auth keys and the limiter; not `request`, `rows`, `fields`, `series`, `lookback_days`.
+  - Not pinned (not reachable from a parsed config or through `put_records`): an `of` that names no source, and stored fields that are not a JSON object of strings, each count `errors` plus 1 per tick.
+- A20. `store_kind` exists as a private function in both extract.rs and tick.rs: kept as two private copies (precedent standards.md section 4 row 27, the `close_on` copies); no shared helper. Closes the review nit.
+
+S18, `probe` (R-788), as built
+- A21. No new `SourcesError` variant (GR-52 and Arch 6.13 unchanged, precedent Q-R33). A source with no first request (a `record` source; a `stock` source without `[[stocks]]`; an empty fan-out) returns `SourcesError::Template("source <name> has no first request")`; a window that cannot be computed returns `Template("source <name> has no request window")`. Arch 6.13 row `Template` gains these uses; the inner text is not an interface.
+- A22. A source whose transport is `None` returns `SourcesError::Transport(<text naming the kind>)`, inner text not an interface. A transport `Err` is returned unchanged. A status other than 200 is `Status(n)`.
+- A23. `probe` takes no store: `min_interval_minutes` does not apply and the request is sent whether or not it is due; the limiter of the transport applies. The first request is the first fan-out value in config order, with `{from}` and `{to}` filled as `tick` fills them.
+- A24. A body that is not JSON (a `csv` or a `document` source) returns `Shape`: `shape` reads JSON only (R-981). Residual, accepted.
+
+G44, G45, documents (R-726, R-727), as built
+- A25. Details:
+  - R-727 "the report is `documents 1, duplicates 0, features 0, skipped 0`" names the four fields of `DeriveReport`; the type has no `Display`; the line of Arch 6.10 is written by pt-cli. `DeriveReport` derives `Debug, Clone, PartialEq, Eq`.
+  - `text_sha256` is the lower-case hex SHA-256 of the UTF-8 bytes of the stored text (after `clean` and the cut), the form of `payloads.sha256`. Arch 6.3 and 6.8 gain it.
+  - A headline whose cleaned text is empty gets a document with the empty text (`documents` plus 1, `truncated` 0); a later empty headline of the same entity is its duplicate. Pinned.
+  - A headline record without a field `text`, or whose stored fields are not a JSON object of strings (not reachable through `put_records`), counts in `skipped` at every run.
+  - A `document` record whose payload hash is not stored counts in `skipped` (R-733; pinned by G50, no new step).
+
+G46, duplicate and stale (R-735), as built except Q-R37
+- A26. Stale of a duplicate: the stale rule of Arch 6.8 is applied to every headline document, duplicates included. A duplicate has `stale` 1 when its original lies in its five-session prior (novelty 0), else 0. No reader uses the `stale` of a duplicate (the bundle and `sestm_score` drop duplicates). Pinned.
+- A27. Order: `derive` processes records in `id` order (`records_without_document`), and derives a headline whether or not its `available_at` is before `now`. A headline with a greater `id` and an earlier `available_at` is not seen as "earlier" by the lower `id` when both are derived in one run, so that duplicate or stale mark is missed. No look-ahead: each headline reads only documents available strictly before its own `available_at`. Residual, accepted and pinned.
+- A28. Further rules as built, pinned:
+  - A duplicate counts in `documents` and in `duplicates`; `duplicates` is a part of `documents`.
+  - `duplicate_of` is the id of the first earlier document (order `available_at`, `id`) of the same entity and `text_sha256`, with no window; two headlines of one `available_at` are not duplicates of each other (D-237).
+  - A headline with a counting session and no prior has `stale` 0 (R-735 states it for h1).
+  - With fewer than five stored sessions before the counting session, the prior uses those there are.
+  - A prior document with no counting session is not in the prior.
+  - A `document`-kind document keeps `duplicate_of` NULL and `stale` NULL.
+  - Under Q-R37, a headline with no counting session gets `stale` NULL (new step).
+
+G47, `gpa` (R-728), as built at 8773ad0; the source of `concept` is Q-R36
+- A29. Record fields read: `fiscal_period`, `concept`, `value`, `period_end`. `value` is decimal text read by `Decimal::from_str`: exponent form and more digits than `Decimal` holds are "not a number". `period_end` is a text key, not parsed as a date.
+- A30. Read: per `[[stocks]]` symbol, in config order, `records_before` with kind `fundamental`, that symbol as entity, `cut = now` (strict, ST-36), `limit = u32::MAX`. "Per stock" is per `[[stocks]]` symbol with the entity equal to the symbol; the CIK mapping is G49 (R-734).
+- A31. Only a record with `fiscal_period = "FY"` and one of the three concepts is an input. Such a record without a decimal `value` or without `period_end` counts in `skipped`; every other fundamental record is not counted. A source mapped without `concept` gives no feature and no count.
+- A32. Per period and concept the value is that of the valid record with the greatest `available_at`, then `id`. A later record whose value is not a number does not replace an earlier valid one and does not block the row of its period.
+- A33. One row per stock and period per run, from the latest values available before `now`; `available_at` is the latest of the three inputs. R-728 "adds a row, the first stays" needs a `derive` run before and after the later record; one run over all records stores only the latest row.
+- A34. `inputs_sha256` is the lower-case hex SHA-256 of `assets=<a>\ncost_of_revenue=<c>\nrevenue=<r>`, each value written by `Decimal::normalize`. Residual, accepted: a value restated and later restated back gives the hash of the first row, so no third row is stored.
+- A35. The rows of one stock are put in one batch in ascending byte order of `period_end`, so among rows of one `available_at` the later period has the greater `id` (tie rule of D-246 and D-289). Pinned.
+- A36. No row, and no count, when a concept is missing, `assets <= 0`, or the subtraction, the division or the conversion to `f64` fails.
+- A37. `skipped` is counted again at every run for every record that still cannot be derived (headlines, documents, fundamentals); `skipped=<n>` of `trader ingest derive` is a count per run. `documents` and `features` count rows stored by the run.
+
+G48, `sim_cosine` (R-729), as built at e7685c2 (after the questions report; recorded for design mode)
+- A38. `inputs_sha256` is the SHA-256 of `<D_1 text_sha256>\n<D_2 text_sha256>`; the filing-record read uses `cut = now`; the 350 and 380 day bounds are inclusive; a missing `form` or `period_end`, a `period_end` that is not YYYY-MM-DD, no filing record, or a `cosine` of None gives no row and no count; if two filing records share one `external_id`, the later is used; entities are the `[[stocks]]` symbols. Pinned in `data-derive-pins`.
+
+Outside the gap lines, recorded, not closed by this revision
+- O1. R-786 takes the request from one record field `document_url`, which must be a path that starts with `/`. A source whose index gives the parts of the path in separate fields cannot be mapped by pointers. Not verified.
+- O2. The first tick of a record source requests every stored record of `of` without a document in that one tick; the only bound is the limiter of R-778, which sleeps. `tick` is step (a) of `trader run`. Unmeasured.
+- O3. The headline sanitiser reads, per derived headline, every earlier headline document of the entity. The cost grows with the square of an entity's headline count on a first derive. Unmeasured.
+- O4. A `fundamental` record carries no period start, so an annual and a quarterly amount with one `period_end` and `fiscal_period = "FY"` cannot be told apart by `derive_gpa`. Not verified.
+
+Documents changed in design mode: standards.md section 4 (rows for A20, A27, and ST-36 under Q-R35); architecture.md 6.2 and 6.4 (Q-R36; new tables "`tick` documents, exact" and "`probe`, exact"; `expand`), 6.3 and 6.8 (`text_sha256`; rows Headline sanitiser, Feature `gpa`, Feature `sim_cosine`; new table "`derive`, exact"), 6.13 (row `Template`), 8.3 (Q-R35), new 6.31 "Revision 18", section 7 from D-306, section 11; requirements.md (the amended rows of A2, new rows from R-985, edge rows including A14); guardrails.md (GR-59); plan.md (the two pin chains, the Q-R36 chain, the Q-R37 step).
