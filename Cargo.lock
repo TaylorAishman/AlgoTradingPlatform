@@ -820,8 +820,10 @@ dependencies = [
  "pt-core",
  "pt-mock-alpaca",
  "pt-store",
+ "pt-text",
  "rust_decimal",
  "serde_json",
+ "sha2",
  "thiserror",
 ]
 
