@@ -30,8 +30,10 @@ const PUBLISHED_AT: &str = "published_at";
 
 /// Reads the records of one fetched body through the pointers of `spec` (D-130).
 ///
-/// Only `json_rows` is read; any other format is `SourcesError::Shape`. A body
-/// that is not JSON, or a `rows` pointer that finds no array, is
+/// `json_rows` and `json_columns` are read; any other format is
+/// `SourcesError::Shape`. A body that is not JSON, a `json_rows` pointer that
+/// finds no array, a `json_columns` pointer that finds no object, a mapped
+/// column that is no array and mapped columns of unequal length are
 /// `SourcesError::Shape`. A row that cannot be used is listed in `rejected`
 /// and the others are kept, in the order of the body.
 pub fn extract(
@@ -42,8 +44,12 @@ pub fn extract(
     received_at: DateTime<Utc>,
 ) -> Result<Extracted, SourcesError> {
     let rows = match spec.format {
-        Format::JsonRows => json_rows(&spec.rows, body)?,
-        Format::JsonColumns | Format::Csv | Format::Document => {
+        Format::JsonRows => json_rows(&spec.rows, body)?
+            .iter()
+            .map(|row| row_values(&spec.fields, row))
+            .collect(),
+        Format::JsonColumns => json_columns(spec, body)?,
+        Format::Csv | Format::Document => {
             return Err(SourcesError::Shape(format!(
                 "format {:?} is not read by extract",
                 spec.format
@@ -55,7 +61,7 @@ pub fn extract(
         rejected: Vec::new(),
     };
     for (index, row) in rows.iter().enumerate() {
-        match read_row(spec, entity, payload_sha256, received_at, row) {
+        match read_row(spec, entity, payload_sha256, received_at, row.as_ref()) {
             Ok(record) => out.rows.push(record),
             Err(reason) => out.rejected.push(Rejected { index, reason }),
         }
@@ -79,36 +85,110 @@ fn json_rows(rows: &str, body: &[u8]) -> Result<Vec<Value>, SourcesError> {
     }
 }
 
-/// The record of one row, or the name of the first mapped field that cannot
-/// be used.
+/// The value of each mapped field in a `json_rows` row, by field name, a
+/// pointer that finds nothing as `null`; `None` for a row that is not an
+/// object.
+fn row_values(pointers: &BTreeMap<String, String>, row: &Value) -> Option<BTreeMap<String, Value>> {
+    if !row.is_object() {
+        return None;
+    }
+    let values = pointers
+        .iter()
+        .map(|(name, pointer)| {
+            let value = row.pointer(pointer).cloned().unwrap_or(Value::Null);
+            (name.clone(), value)
+        })
+        .collect();
+    Some(values)
+}
+
+/// The rows of a `json_columns` body: row `i` holds the `i`-th element of
+/// each mapped array, by field name. The `rows` pointer must find an object,
+/// every mapped pointer, read in that object, an array, and the mapped arrays
+/// must be of one length.
+fn json_columns(
+    spec: &SourceCfg,
+    body: &[u8],
+) -> Result<Vec<Option<BTreeMap<String, Value>>>, SourcesError> {
+    let value: Value = serde_json::from_slice(body)
+        .map_err(|_| SourcesError::Shape("body is not JSON".to_string()))?;
+    let rows = &spec.rows;
+    let object = match value.pointer(rows) {
+        Some(found @ Value::Object(_)) => found,
+        Some(other) => {
+            return Err(SourcesError::Shape(format!(
+                "rows pointer {rows:?} finds {}, not an object",
+                json_type(other)
+            )))
+        }
+        None => {
+            return Err(SourcesError::Shape(format!(
+                "rows pointer {rows:?} finds nothing"
+            )))
+        }
+    };
+    let columns = spec
+        .fields
+        .iter()
+        .map(|(name, pointer)| match object.pointer(pointer) {
+            Some(Value::Array(items)) => Ok((name, items)),
+            Some(other) => Err(SourcesError::Shape(format!(
+                "field pointer {pointer:?} finds {}, not an array",
+                json_type(other)
+            ))),
+            None => Err(SourcesError::Shape(format!(
+                "field pointer {pointer:?} finds nothing"
+            ))),
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let length = columns.first().map_or(0, |(_, items)| items.len());
+    if columns.iter().any(|(_, items)| items.len() != length) {
+        return Err(SourcesError::Shape(
+            "mapped arrays are of unequal length".to_string(),
+        ));
+    }
+    let row_at = |index: usize| {
+        let values = columns
+            .iter()
+            .map(|(name, items)| {
+                let value = items.get(index).cloned().unwrap_or(Value::Null);
+                (name.to_string(), value)
+            })
+            .collect();
+        Some(values)
+    };
+    Ok((0..length).map(row_at).collect())
+}
+
+/// The record of one row, given the value of each mapped field by name, or
+/// the name of the first mapped field that cannot be used. A row that is not
+/// an object (`None`) is rejected with the reason `external_id`.
 fn read_row(
     spec: &SourceCfg,
     entity: &str,
     payload_sha256: &str,
     received_at: DateTime<Utc>,
-    row: &Value,
+    row: Option<&BTreeMap<String, Value>>,
 ) -> Result<NewRecord, String> {
-    let pointers = &spec.fields;
-    if !row.is_object() {
+    let Some(values) = row else {
         return Err(EXTERNAL_ID.to_string());
-    }
-    let external_id = match mapped_text(pointers, EXTERNAL_ID, row) {
+    };
+    let external_id = match values.get(EXTERNAL_ID).and_then(scalar_text) {
         Some(text) if !text.is_empty() => text,
         _ => return Err(EXTERNAL_ID.to_string()),
     };
-    let published_at = match mapped_text(pointers, PUBLISHED_AT, row) {
+    let published_at = match values.get(PUBLISHED_AT).and_then(scalar_text) {
         Some(text) => parse_instant(&text).ok_or_else(|| PUBLISHED_AT.to_string())?,
         None => return Err(PUBLISHED_AT.to_string()),
     };
     let mut fields = BTreeMap::new();
-    let others = pointers
+    let others = values
         .iter()
         .filter(|(name, _)| name.as_str() != EXTERNAL_ID && name.as_str() != PUBLISHED_AT);
-    for (name, pointer) in others {
-        let value = match row.pointer(pointer) {
-            None | Some(Value::Null) => continue,
-            Some(value) => value,
-        };
+    for (name, value) in others {
+        if value.is_null() {
+            continue;
+        }
         match field_text(value) {
             Some(text) => fields.insert(name.clone(), text),
             None => return Err(name.clone()),
@@ -124,12 +204,6 @@ fn read_row(
         payload_sha256: payload_sha256.to_string(),
         fields,
     })
-}
-
-/// The text of the scalar that the pointer mapped to `name` finds in `row`.
-fn mapped_text(pointers: &BTreeMap<String, String>, name: &str, row: &Value) -> Option<String> {
-    let pointer = pointers.get(name)?;
-    row.pointer(pointer).and_then(scalar_text)
 }
 
 /// The stored text of a field other than the two reserved: a scalar as its
