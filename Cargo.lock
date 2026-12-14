@@ -967,6 +967,7 @@ dependencies = [
  "pt-alpaca",
  "pt-config",
  "pt-core",
+ "pt-mock-alpaca",
  "pt-store",
  "rusqlite",
  "serde_json",

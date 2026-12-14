@@ -5,6 +5,8 @@ use std::fmt;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use pt_alpaca::error::AlpacaError;
+use pt_alpaca::http::HttpClient;
 use pt_alpaca::limiter::{MonoClock, RateLimiter, Sleeper, SystemClock};
 use pt_config::secrets::Secret;
 use pt_config::sources::{IngestCfg, SourceCfg};
@@ -165,5 +167,48 @@ fn agent_error(e: ureq::Error) -> SourcesError {
     match e {
         ureq::Error::BodyExceedsLimit(_) => SourcesError::TooLarge,
         other => SourcesError::Transport(other.to_string()),
+    }
+}
+
+/// Sends each request through `HttpClient::get_data` (R-779), which carries the Alpaca keys,
+/// limiter and retries; it takes no slot of R-778 (D-294).
+#[derive(Debug)]
+pub struct AlpacaTransport<'a> {
+    http: &'a HttpClient,
+}
+
+impl<'a> AlpacaTransport<'a> {
+    pub fn new(http: &'a HttpClient) -> Self {
+        Self { http }
+    }
+}
+
+impl Transport for AlpacaTransport<'_> {
+    /// A 2xx is `Fetched` with status 200 and the body. A rejected request is `Fetched` with
+    /// its status and the reply body; a 5xx or 429 left after the retries of `get_data` is
+    /// `Fetched` with that status and an empty body. Every other failure is `Transport`.
+    fn get(&self, _source: &SourceCfg, request: &str) -> Result<Fetched, SourcesError> {
+        if !request.starts_with('/') {
+            return Err(SourcesError::Path(request.to_string()));
+        }
+        match self.http.get_data(request) {
+            Ok(body) => Ok(Fetched {
+                status: 200,
+                body: body.into_bytes(),
+            }),
+            Err(AlpacaError::Rejected { status, message }) => Ok(Fetched {
+                status,
+                body: message.into_bytes(),
+            }),
+            Err(AlpacaError::Server { status }) => Ok(Fetched {
+                status,
+                body: Vec::new(),
+            }),
+            Err(AlpacaError::RateLimited) => Ok(Fetched {
+                status: 429,
+                body: Vec::new(),
+            }),
+            Err(other) => Err(SourcesError::Transport(other.to_string())),
+        }
     }
 }
