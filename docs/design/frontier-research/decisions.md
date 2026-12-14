@@ -809,3 +809,38 @@ Source: the coordinator's message to the architect during Revision 14, after the
 - No step is added to `agent-loop`. No R row is added for the cap: R-752 is amended. The plan row of U09 is unchanged.
 - New IDs, in place of those of the assumptions above: R-970 (`help_flags.rs`), R-971 (R108), R-972 (the pins of the U09 behaviour); U45 is the test-only step of `agent-toolbox-pins`.
 - The same review finds the ST-14 loop of U08 in `crates/agent/src/tools.rs` (`for row in rows { push }`). It is fixed as a fix-up of U08 in the same reopening; the open-finding note of `standards.md` and `guardrails.md` "Revision 13" is closed.
+
+## Revision 15: close the requirement gaps (2026-12-13)
+
+Source: the 18 gap lines of `.devteam/state/gaps/frontier-research.md` from chains skeleton-cli (R81 6bd8446) and agent-bundle (U11 93f9569, U12 0ca1f02, U13 3509204), and the Revision 15 questions report.
+
+### Q1 (window with no session before `session`), recorded for the coordinator
+
+Keep Arch 6.8: the locked U13 test was given `put_sessions(&[2024-02-29, 2024-03-01])` before U13 was built (coordinator fixture fix, implementer BLOCKED: locked-test), and U13 is committed as 3509204. An empty calendar (`NotFound`) and a calendar with no session before `session` both give `available_from = None`, no error. R-827 gains "the store holds the sessions 2024-02-29 and 2024-03-01" and the inclusive start instant 2024-02-29T21:00:00Z.
+
+### Q-R28: may a proposal of an earlier session stored after a bundle was built change that bundle on rebuild?
+
+Answer: **no; bound by `created_at`.** `previous_allocation` is the latest `valid` proposal of the primary seed with a session before `session` whose row `created_at` is before the bundle's `created_at` + 1 s, read through `Store::proposals(agent_id)`. One code step with a red phase in agent-bundle after U13 (store_view.rs, one new test file); R-742 amended. `StoredAgent` keeps `effective_allocation` unchanged. Residual: an out-of-order run inside the same second is not detected.
+
+### Q-R29: does `load_inputs` map a record entity to a configured stock?
+
+Answer: **stored entity, no mapping** (as built by U12, D-269). Arch 6.9 gains: a `filing` or `headline` record whose entity is not the stock symbol has `sim_cosine` / `sestm` null and shows its entity as `symbol`. Section 9 gains the owner step: filing and headline sources of stocks use `for_each = "stock"` or `"symbol"`, or map `entity` to the symbol. U13 looks up `sestm_score` by `ScopedDocument.entity` as stored (as built).
+
+### Q-R30: after U14, which symbol set drives `prices` and `fundamentals`?
+
+Answer: **the bundle `universe`.** `prices` per row of `universe`; `fundamentals` per `universe` row of kind `stock`. Built by the uncommitted U14 (same Files); R-828 gains two cases. The committed tests of U11 and U12 store no snapshot and pass unedited. The tools keep the config sets (`ToolLimits.symbols`, `ToolLimits.stocks`).
+
+### Q-R31: is a re-stated `event` or `filing` one row per stored version?
+
+Answer: **every version is a row** (as built, the A8 precedent, S1-R65). No code; R-736 gains the text and one pinned case.
+
+### Assumptions (ratified)
+
+All assumptions of the Revision 15 questions report are ratified as listed there, in particular:
+- Revision mechanics: new IDs from R-973, D-285, Q-R28, U46, R109; no committed step is edited (R79, R80, R81, U36, U37, U38, U11, U12, U13); U12 takes no fix-up (399 of 400 lines); new code steps go in agent-bundle after U13, each with its own new test file; pins go in a new test-only chain `agent-bundle-pins`, After agent-bundle, in new test files; no new guardrail row and no new T3 measure.
+- R81 (R-864) ratified as built, text only: the seed record and the exact `macro`; "no order row" via `Store::execute_raw("UPDATE orders SET state = state")` returning 0; the stored allocation and `model_calls` texts. Plan row R81 Uses omissions (execute_raw, records_before, bundles, model_calls, put_sessions, MockModel) are recorded.
+- U11 (R-742, D-169) as built: the `bars_asof` read from 0001-01-01, last `agent.price_sessions` bars (bars counted, not sessions); "the session before" is strictly before the session via `session - 1 day`, subject to Q-R28; primary-seed edge cases as built.
+- U12 (R-736, D-263, D-269) as built: "per stock" is `[[stocks]]` until U14 (then Q-R30); events `cut_at < scheduled_at <= cut_at + 336 h`; filings `cut_at - 720 h <= available_at < cut_at`; `sim_cosine` on the stored entity and `external_id`, last by `available_at` then id; latest `gpa` by `available_at` then id; event name, filing form and period_end cleaned; `scheduled_at` parsed as stored; pinned at the edges.
+- U13 (R-827) as built: `sestm` is the `sestm_score` row of the stored entity with `period` the session, `available_at < cut_at`, `computed_at <= created_at`, last by `available_at` then id; the window start inclusive and the cut exclusive.
+- Not ratified as built: `FundamentalRow.period_end` is cleaned with `agent.max_text_chars` (6.6 rule, D-158, Revision 12 A6 precedent): one code step with a red phase in agent-bundle after U13, one new test file. The unbuilt `features` tool cleans its `period` likewise.
+- The `universe` tool's per-call cost (it calls `load_inputs`) is accepted without a measure.
