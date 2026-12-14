@@ -717,6 +717,7 @@ dependencies = [
  "pt-mock-model",
  "pt-model",
  "pt-store",
+ "pt-strategy",
  "pt-text",
  "rust_decimal",
  "serde",
