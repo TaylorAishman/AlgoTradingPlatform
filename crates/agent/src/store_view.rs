@@ -60,7 +60,8 @@ pub fn load_inputs(
         })
         .map_err(|e| AgentError::Store(e.to_string()))?;
     // Order by `available_at`, then `published_at` with none first, then `id` (R-959, Q-R22):
-    // read from the end, the first `MACRO_PER_ENTITY` rows of an entity are its latest.
+    // read from the end, the first `MACRO_PER_ENTITY` rows of an entity are its latest. The
+    // count is kept per stored entity, not per cleaned `series` (D-269).
     let mut ordered: Vec<&RecordRow> = observations.iter().collect();
     ordered.sort_by_key(|record| (record.available_at, record.published_at, record.id));
     let mut listed: BTreeMap<&str, usize> = BTreeMap::new();
@@ -92,8 +93,8 @@ pub fn load_inputs(
     })
 }
 
-/// One `macro` row from an `observation` record: its fields `date` and `value`, cleaned, the
-/// empty text when absent (D-263).
+/// One `macro` row from an `observation` record: its entity as `series` and its fields `date`
+/// and `value`, cleaned, the empty text when absent (D-263, D-269).
 fn macro_row(record: &RecordRow, max_chars: usize) -> Result<MacroRow, AgentError> {
     let fields: BTreeMap<String, String> = serde_json::from_str(&record.fields_json)
         .map_err(|e| AgentError::Store(format!("fields of record {}: {e}", record.id)))?;
@@ -102,7 +103,7 @@ fn macro_row(record: &RecordRow, max_chars: usize) -> Result<MacroRow, AgentErro
         clean(raw.as_bytes(), max_chars).text
     };
     Ok(MacroRow {
-        series: record.entity.clone(),
+        series: clean(record.entity.as_bytes(), max_chars).text,
         date: field("date"),
         value: field("value"),
         available_at: record.available_at,
