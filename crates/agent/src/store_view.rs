@@ -154,7 +154,7 @@ pub fn load_inputs(
             Ok(latest.map(|f| FundamentalRow {
                 symbol: stock.symbol.clone(),
                 gpa: f.value,
-                period_end: f.period,
+                period_end: clean(f.period.as_bytes(), max_chars).text,
             }))
         })
         .filter_map(Result::transpose)
