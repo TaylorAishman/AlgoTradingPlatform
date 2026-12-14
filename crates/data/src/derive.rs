@@ -14,8 +14,8 @@ use pt_store::pit::{
 use pt_text::markup::strip_markup;
 use pt_text::normalize::{clean, Cleaned, SANITIZER_VERSION};
 use pt_text::novelty::novelty;
-use pt_text::tf::{term_counts, TermCounts};
-use pt_text::tokens::content_words;
+use pt_text::tf::{cosine, term_counts, TermCounts};
+use pt_text::tokens::{content_words, words};
 use rust_decimal::prelude::ToPrimitive;
 use rust_decimal::Decimal;
 use sha2::{Digest, Sha256};
@@ -40,6 +40,19 @@ const GPA_VERSION: u32 = 1;
 const REVENUE: &str = "revenue";
 const COST_OF_REVENUE: &str = "cost_of_revenue";
 const ASSETS: &str = "assets";
+
+/// The name and version of the feature `sim_cosine` (Arch 6.4, 6.8 "Feature
+/// sim_cosine").
+const SIM_COSINE_NAME: &str = "sim_cosine";
+const SIM_COSINE_VERSION: u32 = 1;
+
+/// The forms whose documents get `sim_cosine` (Arch 6.8).
+const SIM_COSINE_FORMS: [&str; 2] = ["10-K", "10-Q"];
+
+/// The prior-year report's `period_end` lies this many days earlier,
+/// both ends included (S165-X03; Arch 6.8).
+const PRIOR_YEAR_MIN_DAYS: i64 = 350;
+const PRIOR_YEAR_MAX_DAYS: i64 = 380;
 
 /// The latest value of each concept of one period, with its `available_at`.
 type PeriodInputs = BTreeMap<String, (Decimal, DateTime<Utc>)>;
@@ -127,6 +140,7 @@ pub fn derive(store: &Store, cfg: &Config, now: DateTime<Utc>) -> Result<DeriveR
         }
     }
     derive_gpa(store, cfg, now, &mut report)?;
+    derive_sim_cosine(store, cfg, now, &mut report)?;
     Ok(report)
 }
 
@@ -191,6 +205,143 @@ fn derive_gpa(
         report.features += stats.inserted;
     }
     Ok(())
+}
+
+/// Stores the feature `sim_cosine` of each filing document of a
+/// `[[stocks]]` symbol available before `now` whose filing has the form
+/// `10-K` or `10-Q` (Arch 6.8 "Feature sim_cosine" and "Document readers,
+/// exact"). The value is the cosine of the term counts of its text and of the
+/// text of the last earlier document of the same form whose `period_end` lies
+/// 350 to 380 days earlier; no such document gives no row. Stored rows count
+/// in `features`.
+fn derive_sim_cosine(
+    store: &Store,
+    cfg: &Config,
+    now: DateTime<Utc>,
+    report: &mut DeriveReport,
+) -> Result<(), DataError> {
+    for stock in &cfg.stocks {
+        let filings = filing_forms(store, &stock.symbol, now)?;
+        let scope = DocumentScope {
+            kind: RecordKind::Document,
+            entity: Some(&stock.symbol),
+            available_from: None,
+            cut: now,
+            known_by: None,
+        };
+        let documents = latest_versions(store.documents_of(&scope)?);
+        let mut computed = Vec::new();
+        for current in &documents {
+            let Some((form, period_end)) = filings.get(&current.external_id) else {
+                continue;
+            };
+            if !SIM_COSINE_FORMS.contains(&form.as_str()) {
+                continue;
+            }
+            let Some(prior) = prior_year_document(store, current, form, *period_end, &filings)?
+            else {
+                continue;
+            };
+            let d1 = term_counts(&words(&current.document.text));
+            let d2 = term_counts(&words(&prior.document.text));
+            let Some(value) = cosine(&d1, &d2) else {
+                continue;
+            };
+            let text = format!(
+                "{}\n{}",
+                current.document.text_sha256, prior.document.text_sha256
+            );
+            computed.push((current, value, hex_sha256(text.as_bytes())));
+        }
+        let rows: Vec<NewFeature> = computed
+            .iter()
+            .map(|(current, value, inputs_sha256)| NewFeature {
+                entity: &stock.symbol,
+                name: SIM_COSINE_NAME,
+                version: SIM_COSINE_VERSION,
+                period: &current.external_id,
+                value: *value,
+                available_at: current.document.available_at,
+                computed_at: now,
+                inputs_sha256,
+            })
+            .collect();
+        let stats = store.put_features(&rows)?;
+        report.features += stats.inserted;
+    }
+    Ok(())
+}
+
+/// The fields `form` and `period_end` of the filing records of `entity`
+/// available before `now`, by `external_id`. First, of the records of one
+/// `external_id`, only the later is kept. Then a kept record without `form`,
+/// without `period_end`, or with a `period_end` that is not exactly a
+/// `YYYY-MM-DD` date is left out; an earlier version of it is not used
+/// instead.
+fn filing_forms(
+    store: &Store,
+    entity: &str,
+    now: DateTime<Utc>,
+) -> Result<BTreeMap<String, (String, NaiveDate)>, DataError> {
+    let query = RecordQuery {
+        kind: RecordKind::Filing,
+        entity: Some(entity),
+        cut: now,
+        available_from: None,
+        limit: u32::MAX,
+    };
+    // `records_before` returns records in `available_at` order, so collecting
+    // by `external_id` keeps the later version.
+    let latest: BTreeMap<String, String> = store
+        .records_before(&query)?
+        .into_iter()
+        .map(|record| (record.external_id, record.fields_json))
+        .collect();
+    let filings = latest
+        .into_iter()
+        .filter_map(|(external_id, fields_json)| {
+            let parsed: Result<BTreeMap<String, String>, _> = serde_json::from_str(&fields_json);
+            let mut fields = parsed.ok()?;
+            let form = fields.remove("form")?;
+            let period_end = fields.remove("period_end")?;
+            let date = NaiveDate::parse_from_str(&period_end, "%Y-%m-%d").ok()?;
+            // `%Y-%m-%d` alone also reads `2024-3-31`, `+2024-03-31` and
+            // `24-03-31`; only ten characters that format back unchanged pass.
+            if period_end.len() != 10 || date.format("%Y-%m-%d").to_string() != period_end {
+                return None;
+            }
+            Some((external_id, (form, date)))
+        })
+        .collect();
+    Ok(filings)
+}
+
+/// The document `D_2` of `current`: of the documents of the same entity
+/// available strictly before it, the last whose filing has `form` and a
+/// `period_end` 350 to 380 days before `period_end`.
+fn prior_year_document(
+    store: &Store,
+    current: &ScopedDocument,
+    form: &str,
+    period_end: NaiveDate,
+    filings: &BTreeMap<String, (String, NaiveDate)>,
+) -> Result<Option<ScopedDocument>, DataError> {
+    let scope = DocumentScope {
+        kind: RecordKind::Document,
+        entity: Some(&current.entity),
+        available_from: None,
+        cut: current.document.available_at,
+        known_by: None,
+    };
+    let candidates = latest_versions(store.documents_of(&scope)?);
+    let found = candidates.into_iter().rfind(|candidate| {
+        let Some((prior_form, prior_end)) = filings.get(&candidate.external_id) else {
+            return false;
+        };
+        let days = (period_end - *prior_end).num_days();
+        prior_form == form && (PRIOR_YEAR_MIN_DAYS..=PRIOR_YEAR_MAX_DAYS).contains(&days)
+    });
+    Ok(found)
 }
 
 /// Reads the fields `fiscal_period`, `concept`, `value` and `period_end` of
@@ -291,19 +442,22 @@ fn earlier_headlines(store: &Store, record: &RecordRow) -> Result<Vec<ScopedDocu
         cut: record.available_at,
         known_by: None,
     };
-    let rows = store.documents_of(&scope)?;
+    Ok(latest_versions(store.documents_of(&scope)?))
+}
+
+/// The rows of `rows` of the greatest sanitiser version of their record, in
+/// their order (Arch 6.8 "Document readers, exact", Reader rule).
+fn latest_versions(rows: Vec<ScopedDocument>) -> Vec<ScopedDocument> {
     let greatest: BTreeMap<i64, u32> = rows.iter().fold(BTreeMap::new(), |mut greatest, row| {
         let version = greatest.entry(row.document.record_id).or_insert(0);
         *version = (*version).max(row.document.sanitizer_version);
         greatest
     });
-    let latest = rows
-        .into_iter()
+    rows.into_iter()
         .filter(|row| {
             greatest.get(&row.document.record_id) == Some(&row.document.sanitizer_version)
         })
-        .collect();
-    Ok(latest)
+        .collect()
 }
 
 /// The id of the first earlier document with the text hash `text_sha256`.
