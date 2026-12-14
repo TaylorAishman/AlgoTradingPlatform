@@ -816,12 +816,15 @@ dependencies = [
  "chrono",
  "csv",
  "pt-alpaca",
+ "pt-calendar",
  "pt-config",
  "pt-core",
  "pt-mock-alpaca",
  "pt-store",
+ "pt-text",
  "rust_decimal",
  "serde_json",
+ "sha2",
  "thiserror",
 ]
 

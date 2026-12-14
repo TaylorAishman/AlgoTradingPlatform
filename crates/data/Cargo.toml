@@ -14,11 +14,14 @@ workspace = true
 chrono.workspace = true
 csv.workspace = true
 pt-alpaca.workspace = true
+pt-calendar.workspace = true
 pt-config.workspace = true
 pt-core.workspace = true
 pt-store.workspace = true
+pt-text.workspace = true
 rust_decimal.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
