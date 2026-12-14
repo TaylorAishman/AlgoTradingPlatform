@@ -2,12 +2,14 @@
 //!
 //! Arch 6.9 "Bundle, exact": keys in byte order, written by this file's own code, no white
 //! space outside a string. Step U03 writes the sixteen keys with the five identity values; step
-//! U30 writes `universe`, `strategies` and `macro`; the other sections are written as empty
-//! values until steps U31 to U33 fill them.
+//! U30 writes `universe`, `strategies` and `macro`; U31 writes `previous_allocation` and
+//! `prices`; U32 writes `events`, `filings` and `fundamentals`; U33 writes `headlines`.
 
-use crate::proposal::Allocation;
+use crate::proposal::{to_json, Allocation};
 use chrono::{DateTime, NaiveDate, SecondsFormat, Utc};
 use sha2::{Digest, Sha256};
+use std::cmp::Ordering;
+use std::collections::BTreeSet;
 
 /// The bundle format version, written as the JSON number `version`.
 pub const BUNDLE_VERSION: u32 = 1;
@@ -96,11 +98,7 @@ pub struct HeadlineRow {
 /// The canonical JSON text of the bundle. No failure path. `max_bytes` is first read by the
 /// drop rule of step U15.
 pub fn build(inputs: &BundleInputs, _max_bytes: usize) -> String {
-    let backfilled = inputs
-        .macro_rows
-        .iter()
-        .filter(|row| row.backfilled)
-        .count();
+    let backfilled = backfilled_count(inputs);
     let truncated: u64 = 0;
     let mut text = String::from("{");
     push_key(&mut text, "agent_id");
@@ -116,25 +114,25 @@ pub fn build(inputs: &BundleInputs, _max_bytes: usize) -> String {
     push_string(&mut text, &instant_text(inputs.cut_at));
     text.push(',');
     push_key(&mut text, "events");
-    text.push_str("[]");
+    push_events(&mut text, &inputs.events);
     text.push(',');
     push_key(&mut text, "filings");
-    text.push_str("[]");
+    push_filings(&mut text, &inputs.filings);
     text.push(',');
     push_key(&mut text, "fundamentals");
-    text.push_str("[]");
+    push_fundamentals(&mut text, &inputs.fundamentals);
     text.push(',');
     push_key(&mut text, "headlines");
-    text.push_str("[]");
+    push_headlines(&mut text, &inputs.headlines);
     text.push(',');
     push_key(&mut text, "macro");
     push_macro(&mut text, &inputs.macro_rows);
     text.push(',');
     push_key(&mut text, "previous_allocation");
-    text.push_str("null");
+    push_previous_allocation(&mut text, inputs.previous_allocation.as_ref());
     text.push(',');
     push_key(&mut text, "prices");
-    text.push_str("{}");
+    push_prices(&mut text, &inputs.universe, &inputs.prices);
     text.push(',');
     push_key(&mut text, "session");
     push_string(&mut text, &inputs.session.format("%Y-%m-%d").to_string());
@@ -241,6 +239,238 @@ fn push_macro(text: &mut String, rows: &[MacroRow]) {
         text.push('}');
     }
     text.push(']');
+}
+
+/// How many rows written under `macro`, `events`, `filings` and `headlines` have their
+/// `backfilled` flag set.
+fn backfilled_count(inputs: &BundleInputs) -> usize {
+    let macro_count = inputs
+        .macro_rows
+        .iter()
+        .filter(|row| row.backfilled)
+        .count();
+    let event_count = inputs.events.iter().filter(|row| row.backfilled).count();
+    let filing_count = inputs.filings.iter().filter(|row| row.backfilled).count();
+    let headline_count = inputs.headlines.iter().filter(|row| row.backfilled).count();
+    macro_count + event_count + filing_count + headline_count
+}
+
+/// The `events` array, ordered by `scheduled_at`, `name`, then `backfilled`, `false` first.
+/// The `backfilled` flag orders rows and is not written.
+fn push_events(text: &mut String, rows: &[EventRow]) {
+    let mut sorted: Vec<&EventRow> = rows.iter().collect();
+    sorted.sort_by(|a, b| {
+        a.scheduled_at
+            .cmp(&b.scheduled_at)
+            .then_with(|| a.name.cmp(&b.name))
+            .then_with(|| a.backfilled.cmp(&b.backfilled))
+    });
+    text.push('[');
+    for (index, row) in sorted.iter().enumerate() {
+        if index > 0 {
+            text.push(',');
+        }
+        text.push('{');
+        push_key(text, "name");
+        push_string(text, &row.name);
+        text.push(',');
+        push_key(text, "scheduled_at");
+        push_string(text, &instant_text(row.scheduled_at));
+        text.push('}');
+    }
+    text.push(']');
+}
+
+/// The `filings` array, ordered by `available_at`, `symbol`, then the remaining fields in
+/// declaration order: `None` before `Some`, a float by `f64::total_cmp`. The `backfilled` flag
+/// orders rows and is not written.
+fn push_filings(text: &mut String, rows: &[FilingRow]) {
+    let mut sorted: Vec<&FilingRow> = rows.iter().collect();
+    sorted.sort_by(|a, b| {
+        a.available_at
+            .cmp(&b.available_at)
+            .then_with(|| a.symbol.cmp(&b.symbol))
+            .then_with(|| a.form.cmp(&b.form))
+            .then_with(|| a.period_end.cmp(&b.period_end))
+            .then_with(|| compare_optional_floats(a.sim_cosine, b.sim_cosine))
+            .then_with(|| a.backfilled.cmp(&b.backfilled))
+    });
+    text.push('[');
+    for (index, row) in sorted.iter().enumerate() {
+        if index > 0 {
+            text.push(',');
+        }
+        text.push('{');
+        push_key(text, "available_at");
+        push_string(text, &instant_text(row.available_at));
+        text.push(',');
+        push_key(text, "form");
+        push_string(text, &row.form);
+        text.push(',');
+        push_key(text, "period_end");
+        push_string(text, &row.period_end);
+        text.push(',');
+        push_key(text, "sim_cosine");
+        match row.sim_cosine {
+            Some(value) => push_float(text, value),
+            None => text.push_str("null"),
+        }
+        text.push(',');
+        push_key(text, "symbol");
+        push_string(text, &row.symbol);
+        text.push('}');
+    }
+    text.push(']');
+}
+
+/// The `headlines` array, ordered by `available_at`, `id`, then the remaining fields in
+/// declaration order: `None` before `Some`, `false` before `true`, a float by
+/// `f64::total_cmp`. The `id` and the `backfilled` flag order rows and are not written.
+fn push_headlines(text: &mut String, rows: &[HeadlineRow]) {
+    let mut sorted: Vec<&HeadlineRow> = rows.iter().collect();
+    sorted.sort_by(|a, b| {
+        a.available_at
+            .cmp(&b.available_at)
+            .then_with(|| a.id.cmp(&b.id))
+            .then_with(|| a.symbol.cmp(&b.symbol))
+            .then_with(|| a.text.cmp(&b.text))
+            .then_with(|| a.stale.cmp(&b.stale))
+            .then_with(|| compare_optional_floats(a.sestm, b.sestm))
+            .then_with(|| a.backfilled.cmp(&b.backfilled))
+    });
+    text.push('[');
+    for (index, row) in sorted.iter().enumerate() {
+        if index > 0 {
+            text.push(',');
+        }
+        text.push('{');
+        push_key(text, "available_at");
+        push_string(text, &instant_text(row.available_at));
+        text.push(',');
+        push_key(text, "sestm");
+        match row.sestm {
+            Some(value) => push_float(text, value),
+            None => text.push_str("null"),
+        }
+        text.push(',');
+        push_key(text, "stale");
+        match row.stale {
+            Some(true) => text.push_str("true"),
+            Some(false) => text.push_str("false"),
+            None => text.push_str("null"),
+        }
+        text.push(',');
+        push_key(text, "symbol");
+        push_string(text, &row.symbol);
+        text.push(',');
+        push_key(text, "text");
+        push_string(text, &row.text);
+        text.push('}');
+    }
+    text.push(']');
+}
+
+/// `None` before `Some`; two values by `f64::total_cmp`.
+fn compare_optional_floats(left: Option<f64>, right: Option<f64>) -> Ordering {
+    match (left, right) {
+        (None, None) => Ordering::Equal,
+        (None, Some(_)) => Ordering::Less,
+        (Some(_), None) => Ordering::Greater,
+        (Some(x), Some(y)) => x.total_cmp(&y),
+    }
+}
+
+/// The `fundamentals` array, ordered by `symbol`, then `gpa` by `f64::total_cmp`, then
+/// `period_end`.
+fn push_fundamentals(text: &mut String, rows: &[FundamentalRow]) {
+    let mut sorted: Vec<&FundamentalRow> = rows.iter().collect();
+    sorted.sort_by(|a, b| {
+        a.symbol
+            .cmp(&b.symbol)
+            .then_with(|| a.gpa.total_cmp(&b.gpa))
+            .then_with(|| a.period_end.cmp(&b.period_end))
+    });
+    text.push('[');
+    for (index, row) in sorted.iter().enumerate() {
+        if index > 0 {
+            text.push(',');
+        }
+        text.push('{');
+        push_key(text, "gpa");
+        push_float(text, row.gpa);
+        text.push(',');
+        push_key(text, "period_end");
+        push_string(text, &row.period_end);
+        text.push(',');
+        push_key(text, "symbol");
+        push_string(text, &row.symbol);
+        text.push('}');
+    }
+    text.push(']');
+}
+
+/// `null` for `None`, else the object that `proposal::to_json` writes, byte for byte.
+fn push_previous_allocation(text: &mut String, allocation: Option<&Allocation>) {
+    match allocation {
+        Some(a) => text.push_str(&to_json(a)),
+        None => text.push_str("null"),
+    }
+}
+
+/// The `prices` object: one key per symbol of a universe row or a price row, in byte order;
+/// each value the `{"close","date"}` rows of that symbol ordered by `date`, then `close` by
+/// `f64::total_cmp`. A universe symbol without a price row gets `[]`.
+fn push_prices(text: &mut String, universe: &[UniverseRow], rows: &[PriceRow]) {
+    let symbols: BTreeSet<&str> = universe
+        .iter()
+        .map(|row| row.symbol.as_str())
+        .chain(rows.iter().map(|row| row.symbol.as_str()))
+        .collect();
+    let mut sorted: Vec<&PriceRow> = rows.iter().collect();
+    sorted.sort_by(|a, b| {
+        a.symbol
+            .cmp(&b.symbol)
+            .then_with(|| a.date.cmp(&b.date))
+            .then_with(|| a.close.total_cmp(&b.close))
+    });
+    text.push('{');
+    for (index, symbol) in symbols.iter().enumerate() {
+        if index > 0 {
+            text.push(',');
+        }
+        push_string(text, symbol);
+        text.push(':');
+        let of_symbol: Vec<&PriceRow> = sorted
+            .iter()
+            .copied()
+            .filter(|row| row.symbol == *symbol)
+            .collect();
+        push_price_rows(text, &of_symbol);
+    }
+    text.push('}');
+}
+
+/// One array of `{"close","date"}`, in the order given.
+fn push_price_rows(text: &mut String, rows: &[&PriceRow]) {
+    text.push('[');
+    for (index, row) in rows.iter().enumerate() {
+        if index > 0 {
+            text.push(',');
+        }
+        text.push('{');
+        push_key(text, "close");
+        push_float(text, row.close);
+        text.push(',');
+        push_key(text, "date");
+        push_string(text, &row.date.format("%Y-%m-%d").to_string());
+        text.push('}');
+    }
+    text.push(']');
+}
+
+/// An `f64` as `serde_json` prints one; NaN and an infinity are `null`.
+fn push_float(text: &mut String, value: f64) {
+    text.push_str(&serde_json::Value::from(value).to_string());
 }
 
 /// `"<key>":`; every key is a plain ASCII name that needs no escape.
