@@ -1,10 +1,11 @@
 //! HTTP, Alpaca and file transports that fetch a source request.
 
 use std::collections::BTreeMap;
-use std::sync::Arc;
+use std::fmt;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use pt_alpaca::limiter::Sleeper;
+use pt_alpaca::limiter::{MonoClock, RateLimiter, Sleeper, SystemClock};
 use pt_config::secrets::Secret;
 use pt_config::sources::{IngestCfg, SourceCfg};
 use pt_core::loopback::is_loopback;
@@ -23,14 +24,30 @@ pub trait Transport {
     fn get(&self, source: &SourceCfg, request: &str) -> Result<Fetched, SourcesError>;
 }
 
-/// Sends one `GET` per request to the host of the source (Arch 6.4).
-#[derive(Debug)]
+/// Sends one `GET` per request to the host of the source (Arch 6.4), taking one slot of the
+/// rate limiter of the source first (R-778).
 pub struct HttpTransport {
     agent: ureq::Agent,
     user_agent: String,
     max_body_bytes: u64,
     secrets: BTreeMap<String, Secret>,
     base_urls: BTreeMap<String, String>,
+    clock: Arc<dyn MonoClock>,
+    sleeper: Arc<dyn Sleeper>,
+    limiters: Mutex<BTreeMap<String, Arc<RateLimiter>>>,
+}
+
+/// Prints each secret as `***` and nothing of the clock, the sleeper or the limiters, so the
+/// text is the same before and after a `get` (D-294).
+impl fmt::Debug for HttpTransport {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("HttpTransport")
+            .field("user_agent", &self.user_agent)
+            .field("max_body_bytes", &self.max_body_bytes)
+            .field("secrets", &self.secrets)
+            .field("base_urls", &self.base_urls)
+            .finish_non_exhaustive()
+    }
 }
 
 impl HttpTransport {
@@ -48,7 +65,19 @@ impl HttpTransport {
     pub fn with_base_urls(
         cfg: &IngestCfg,
         secrets: BTreeMap<String, Secret>,
-        _sleeper: Arc<dyn Sleeper>,
+        sleeper: Arc<dyn Sleeper>,
+        base_urls: BTreeMap<String, String>,
+    ) -> Result<Self, SourcesError> {
+        let clock: Arc<dyn MonoClock> = Arc::new(SystemClock::new());
+        Self::with_clock(cfg, secrets, clock, sleeper, base_urls)
+    }
+
+    /// `with_base_urls` with the clock of the per-source rate limiters injected (D-293).
+    pub fn with_clock(
+        cfg: &IngestCfg,
+        secrets: BTreeMap<String, Secret>,
+        clock: Arc<dyn MonoClock>,
+        sleeper: Arc<dyn Sleeper>,
         base_urls: BTreeMap<String, String>,
     ) -> Result<Self, SourcesError> {
         for url in base_urls.values() {
@@ -71,13 +100,34 @@ impl HttpTransport {
             max_body_bytes: cfg.max_body_bytes,
             secrets,
             base_urls,
+            clock,
+            sleeper,
+            limiters: Mutex::new(BTreeMap::new()),
         })
+    }
+
+    /// The limiter of `source.name`, created from the limit of the first `SourceCfg` of that
+    /// name and kept. A limit of 0 is `Transport` and keeps no limiter.
+    fn limiter(&self, source: &SourceCfg) -> Result<Arc<RateLimiter>, SourcesError> {
+        let mut limiters = self.limiters.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(limiter) = limiters.get(&source.name) {
+            return Ok(Arc::clone(limiter));
+        }
+        let limiter = RateLimiter::new(
+            source.max_requests_per_minute,
+            Arc::clone(&self.clock),
+            Arc::clone(&self.sleeper),
+        )
+        .map_err(|e| SourcesError::Transport(e.to_string()))?;
+        let limiter = Arc::new(limiter);
+        limiters.insert(source.name.clone(), Arc::clone(&limiter));
+        Ok(limiter)
     }
 }
 
 impl Transport for HttpTransport {
-    /// A missing secret is refused before any request. Every status is returned as
-    /// `Fetched`; a body over `max_body_bytes` is `TooLarge`.
+    /// A missing secret is refused before any request and takes no rate-limiter slot. Every
+    /// status is returned as `Fetched`; a body over `max_body_bytes` is `TooLarge`.
     fn get(&self, source: &SourceCfg, request: &str) -> Result<Fetched, SourcesError> {
         if !request.starts_with('/') {
             return Err(SourcesError::Path(request.to_string()));
@@ -94,6 +144,9 @@ impl Transport for HttpTransport {
             };
             call = call.header(source.auth_header.as_str(), secret.expose());
         }
+        // The lock on the limiter map is released inside `limiter`, so a full window of one
+        // source delays no other source.
+        self.limiter(source)?.acquire();
         let mut resp = call.call().map_err(agent_error)?;
         let status = resp.status().as_u16();
         let body = resp
