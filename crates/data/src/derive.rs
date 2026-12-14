@@ -8,12 +8,16 @@ use pt_calendar::cut::counting_session;
 use pt_config::config::Config;
 use pt_store::db::Store;
 use pt_store::error::StoreError;
-use pt_store::pit::{DocumentScope, NewDocument, RecordKind, RecordRow, ScopedDocument};
+use pt_store::pit::{
+    DocumentScope, NewDocument, NewFeature, RecordKind, RecordQuery, RecordRow, ScopedDocument,
+};
 use pt_text::markup::strip_markup;
 use pt_text::normalize::{clean, Cleaned, SANITIZER_VERSION};
 use pt_text::novelty::novelty;
 use pt_text::tf::{term_counts, TermCounts};
 use pt_text::tokens::content_words;
+use rust_decimal::prelude::ToPrimitive;
+use rust_decimal::Decimal;
 use sha2::{Digest, Sha256};
 
 use crate::error::DataError;
@@ -27,6 +31,33 @@ const STALE_NOVELTY: f64 = 0.75;
 /// The number of sessions before a headline's counting session whose
 /// headlines form its prior (S167-F13).
 const PRIOR_SESSIONS: usize = 5;
+
+/// The name and version of the feature `gpa` (Arch 6.4, 6.8 "Feature gpa").
+const GPA_NAME: &str = "gpa";
+const GPA_VERSION: u32 = 1;
+
+/// The three fundamental concepts that `gpa` reads (S163-F11).
+const REVENUE: &str = "revenue";
+const COST_OF_REVENUE: &str = "cost_of_revenue";
+const ASSETS: &str = "assets";
+
+/// The latest value of each concept of one period, with its `available_at`.
+type PeriodInputs = BTreeMap<String, (Decimal, DateTime<Utc>)>;
+
+/// How one fundamental record enters the feature `gpa`.
+enum AnnualInput {
+    /// An annual record of one of the three concepts with a decimal value.
+    Used {
+        period_end: String,
+        concept: String,
+        value: Decimal,
+    },
+    /// Not an annual record of one of the three concepts.
+    Unused,
+    /// An annual record of one of the three concepts without a decimal
+    /// value or a `period_end`.
+    Invalid,
+}
 
 /// The counts of one `derive` run.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -95,7 +126,124 @@ pub fn derive(store: &Store, cfg: &Config, now: DateTime<Utc>) -> Result<DeriveR
             }
         }
     }
+    derive_gpa(store, cfg, now, &mut report)?;
     Ok(report)
+}
+
+/// Stores the feature `gpa` of each `[[stocks]]` symbol and `period_end`
+/// from the annual fundamentals available before `now` (Arch 6.8 "Feature
+/// gpa"). Each concept is the record of the greatest `available_at`; the
+/// value is `(revenue - cost_of_revenue) / assets`; `assets <= 0` or a
+/// missing concept gives no row. Stored rows count in `features`; an annual
+/// record of a concept without a decimal value counts in `skipped`.
+fn derive_gpa(
+    store: &Store,
+    cfg: &Config,
+    now: DateTime<Utc>,
+    report: &mut DeriveReport,
+) -> Result<(), DataError> {
+    for stock in &cfg.stocks {
+        let query = RecordQuery {
+            kind: RecordKind::Fundamental,
+            entity: Some(&stock.symbol),
+            cut: now,
+            available_from: None,
+            limit: u32::MAX,
+        };
+        let mut periods: BTreeMap<String, PeriodInputs> = BTreeMap::new();
+        for record in store.records_before(&query)? {
+            match annual_input(&record) {
+                AnnualInput::Used {
+                    period_end,
+                    concept,
+                    value,
+                } => {
+                    let inputs = periods.entry(period_end).or_default();
+                    inputs.insert(concept, (value, record.available_at));
+                }
+                AnnualInput::Unused => {}
+                AnnualInput::Invalid => report.skipped += 1,
+            }
+        }
+        let computed: Vec<_> = periods
+            .iter()
+            .filter_map(|(period_end, inputs)| {
+                let (value, available_at, inputs_sha256) = gpa_of(inputs)?;
+                Some((period_end, value, available_at, inputs_sha256))
+            })
+            .collect();
+        let rows: Vec<NewFeature> = computed
+            .iter()
+            .map(
+                |(period_end, value, available_at, inputs_sha256)| NewFeature {
+                    entity: &stock.symbol,
+                    name: GPA_NAME,
+                    version: GPA_VERSION,
+                    period: period_end,
+                    value: *value,
+                    available_at: *available_at,
+                    computed_at: now,
+                    inputs_sha256,
+                },
+            )
+            .collect();
+        let stats = store.put_features(&rows)?;
+        report.features += stats.inserted;
+    }
+    Ok(())
+}
+
+/// Reads the fields `fiscal_period`, `concept`, `value` and `period_end` of
+/// a fundamental record. Only `fiscal_period = "FY"` is used (S163-X09,
+/// S163-X10).
+fn annual_input(record: &RecordRow) -> AnnualInput {
+    let parsed: Result<BTreeMap<String, String>, _> = serde_json::from_str(&record.fields_json);
+    let Ok(mut fields) = parsed else {
+        return AnnualInput::Unused;
+    };
+    if fields.get("fiscal_period").map(String::as_str) != Some("FY") {
+        return AnnualInput::Unused;
+    }
+    let Some(concept) = fields.remove("concept") else {
+        return AnnualInput::Unused;
+    };
+    if concept != REVENUE && concept != COST_OF_REVENUE && concept != ASSETS {
+        return AnnualInput::Unused;
+    }
+    let value = fields
+        .get("value")
+        .and_then(|text| text.parse::<Decimal>().ok());
+    let period_end = fields.remove("period_end");
+    match (value, period_end) {
+        (Some(value), Some(period_end)) => AnnualInput::Used {
+            period_end,
+            concept,
+            value,
+        },
+        _ => AnnualInput::Invalid,
+    }
+}
+
+/// The value, `available_at` and `inputs_sha256` of `gpa` for one period;
+/// `None` when a concept is missing, `assets <= 0`, or the value does not fit
+/// an `f64`. `available_at` is the latest of the three inputs.
+fn gpa_of(inputs: &PeriodInputs) -> Option<(f64, DateTime<Utc>, String)> {
+    let (revenue, revenue_at) = inputs.get(REVENUE)?;
+    let (cost, cost_at) = inputs.get(COST_OF_REVENUE)?;
+    let (assets, assets_at) = inputs.get(ASSETS)?;
+    if *assets <= Decimal::ZERO {
+        return None;
+    }
+    let ratio = revenue.checked_sub(*cost)?.checked_div(*assets)?;
+    let value = ratio.to_f64()?;
+    let available_at = (*revenue_at).max(*cost_at).max(*assets_at);
+    let text = format!(
+        "{ASSETS}={}\n{COST_OF_REVENUE}={}\n{REVENUE}={}",
+        assets.normalize(),
+        cost.normalize(),
+        revenue.normalize()
+    );
+    Some((value, available_at, hex_sha256(text.as_bytes())))
 }
 
 /// `tools.doc_max_chars`, the length cap of a filing document.
