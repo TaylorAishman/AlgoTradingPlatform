@@ -23,6 +23,32 @@ use crate::store_view::load_inputs;
 use crate::tools::{execute, ToolEnv};
 use crate::toolspec::{definitions, parse_call, ToolLimits};
 
+/// `model.seeds` as `i64`, in config order.
+fn config_seeds(cfg: &Config) -> Result<Vec<i64>, AgentError> {
+    let mut seeds = Vec::new();
+    for seed in &cfg.model.seeds {
+        let seed = i64::try_from(*seed)
+            .map_err(|_| AgentError::Invalid(format!("seed {seed} exceeds i64")))?;
+        seeds.push(seed);
+    }
+    Ok(seeds)
+}
+
+/// The agent ID of the configured model, prompt and tools.
+fn current_agent_id(cfg: &Config, seeds: &[i64], prompt_sha256: &str) -> String {
+    agent_id(&AgentSpec {
+        model_name: &cfg.model.name,
+        weights_sha256: &cfg.model.weights_sha256,
+        prompt_sha256,
+        bundle_version: BUNDLE_VERSION,
+        tools: &cfg.agent.tools,
+        temperature: cfg.model.temperature,
+        seeds,
+        max_tokens: cfg.model.max_tokens,
+        max_tool_calls: cfg.agent.max_tool_calls,
+    })
+}
+
 /// The outcome of one `propose` call: the status of each seed, in `model.seeds` order.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProposeReport {
@@ -52,24 +78,9 @@ pub fn propose(
     session: NaiveDate,
     clock: &dyn Clock,
 ) -> Result<ProposeReport, AgentError> {
-    let mut seeds = Vec::new();
-    for seed in &cfg.model.seeds {
-        let seed = i64::try_from(*seed)
-            .map_err(|_| AgentError::Invalid(format!("seed {seed} exceeds i64")))?;
-        seeds.push(seed);
-    }
+    let seeds = config_seeds(cfg)?;
     let prompt_sha256 = sha256_hex(SYSTEM_PROMPT);
-    let id = agent_id(&AgentSpec {
-        model_name: &cfg.model.name,
-        weights_sha256: &cfg.model.weights_sha256,
-        prompt_sha256: &prompt_sha256,
-        bundle_version: BUNDLE_VERSION,
-        tools: &cfg.agent.tools,
-        temperature: cfg.model.temperature,
-        seeds: &seeds,
-        max_tokens: cfg.model.max_tokens,
-        max_tool_calls: cfg.agent.max_tool_calls,
-    });
+    let id = current_agent_id(cfg, &seeds, &prompt_sha256);
     // The allocatable set is `agent.tools` intersected with the owner allowlist (D-127, R-755);
     // the tools outside it are still answered.
     let allocatable: BTreeSet<String> = cfg
@@ -281,4 +292,48 @@ pub fn propose(
         session,
         outcomes,
     })
+}
+
+/// Rebuilds each stored bundle of the current agent ID from its stored `session`, `created_at`
+/// and the `allocatable` flags of its body, and returns, in stored order, the hash of every row
+/// whose stored body differs byte for byte from the rebuilt one (R-757, D-183). A body that is
+/// not a JSON object with a `strategies` array cannot be the text of `build`, so its hash is
+/// listed.
+pub fn verify_bundles(store: &Store, cfg: &Config) -> Result<Vec<String>, AgentError> {
+    let seeds = config_seeds(cfg)?;
+    let id = current_agent_id(cfg, &seeds, &sha256_hex(SYSTEM_PROMPT));
+    let max_bytes = usize::try_from(cfg.agent.max_bundle_bytes)
+        .map_err(|_| AgentError::Invalid("max_bundle_bytes exceeds usize".to_string()))?;
+    let rows = store
+        .bundles(Some(&id))
+        .map_err(|e| AgentError::Store(e.to_string()))?;
+    let mut differing = Vec::new();
+    for row in rows {
+        let Some(allocatable) = allocatable_flags(&row.body) else {
+            differing.push(row.sha256);
+            continue;
+        };
+        let inputs = load_inputs(store, cfg, &id, &allocatable, row.session, row.created_at)?;
+        let rebuilt = build(&inputs, max_bytes);
+        if rebuilt.as_bytes() != row.body.as_slice() {
+            differing.push(row.sha256);
+        }
+    }
+    Ok(differing)
+}
+
+/// The IDs of the `strategies` rows of a stored bundle body whose `allocatable` is `true`, or
+/// `None` when the body has no such array of objects.
+fn allocatable_flags(body: &[u8]) -> Option<BTreeSet<String>> {
+    let parsed: Value = serde_json::from_slice(body).ok()?;
+    let strategies = parsed.get("strategies")?.as_array()?;
+    let mut allocatable = BTreeSet::new();
+    for strategy in strategies {
+        let id = strategy.get("id")?.as_str()?;
+        let flag = strategy.get("allocatable")?.as_bool()?;
+        if flag {
+            allocatable.insert(id.to_string());
+        }
+    }
+    Some(allocatable)
 }
