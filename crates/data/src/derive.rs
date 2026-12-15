@@ -1,6 +1,6 @@
 //! Derives stored documents from stored records (architecture 6.4, 6.8).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use chrono::{DateTime, NaiveDate, Utc};
 use pt_calendar::calendar::TradingCalendar;
@@ -10,14 +10,17 @@ use pt_store::db::Store;
 use pt_store::error::StoreError;
 use pt_store::pit::{
     DocumentScope, NewDocument, NewFeature, RecordKind, RecordQuery, RecordRow, ScopedDocument,
+    TextModelRow,
 };
 use pt_text::markup::strip_markup;
 use pt_text::normalize::{clean, Cleaned, SANITIZER_VERSION};
 use pt_text::novelty::novelty;
+use pt_text::sestm::{sestm_score, SestmModel};
 use pt_text::tf::{cosine, term_counts, TermCounts};
 use pt_text::tokens::{content_words, words};
 use rust_decimal::prelude::ToPrimitive;
 use rust_decimal::Decimal;
+use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 use crate::error::DataError;
@@ -53,6 +56,18 @@ const SIM_COSINE_FORMS: [&str; 2] = ["10-K", "10-Q"];
 /// both ends included (S165-X03; Arch 6.8).
 const PRIOR_YEAR_MIN_DAYS: i64 = 350;
 const PRIOR_YEAR_MAX_DAYS: i64 = 380;
+
+/// The name and version of the feature `sestm_score` (Arch 6.4, 6.8 "Feature
+/// sestm_score").
+const SESTM_SCORE_NAME: &str = "sestm_score";
+const SESTM_SCORE_VERSION: u32 = 1;
+
+/// The name of the stored SESTM text model (R-730, R-731).
+pub(crate) const SESTM_MODEL_NAME: &str = "sestm";
+
+/// The record field that tags a headline with its symbols, separated by `,`
+/// (R-730).
+const SYMBOLS_FIELD: &str = "symbols";
 
 /// The latest value of each concept of one period, with its `available_at`.
 type PeriodInputs = BTreeMap<String, (Decimal, DateTime<Utc>)>;
@@ -91,7 +106,8 @@ pub struct DeriveReport {
 /// `skipped`. A headline document is marked as the duplicate of an earlier
 /// headline document of the same entity and text, and as stale when its
 /// novelty against the prior of five sessions is below 0.75. A headline with
-/// no counting session gets no stale mark.
+/// no counting session gets no stale mark. Then the features `gpa`,
+/// `sim_cosine` and `sestm_score` are stored.
 pub fn derive(store: &Store, cfg: &Config, now: DateTime<Utc>) -> Result<DeriveReport, DataError> {
     let headline_cap = headline_cap(cfg)?;
     let doc_cap = doc_cap(cfg)?;
@@ -146,6 +162,9 @@ pub fn derive(store: &Store, cfg: &Config, now: DateTime<Utc>) -> Result<DeriveR
     }
     derive_gpa(store, cfg, now, &mut report)?;
     derive_sim_cosine(store, cfg, now, &mut report)?;
+    if let Some(calendar) = &calendar {
+        derive_sestm_score(store, cfg, calendar, now, &mut report)?;
+    }
     Ok(report)
 }
 
@@ -287,6 +306,181 @@ fn derive_sim_cosine(
         report.features += stats.inserted;
     }
     Ok(())
+}
+
+/// Stores the feature `sestm_score` of each `[[stocks]]` symbol and counting
+/// session (Arch 6.8 "Feature sestm_score" and "Document readers, exact";
+/// R-730). One read takes the headline documents available before `now`;
+/// grouping them by counting session gives, for each session `t`, the window
+/// of `t` cut at `now`. A document with `duplicate_of` set, without a
+/// counting session, or not tagged with exactly one configured stock is not
+/// used. The model of session `t` is `text_model_before("sestm", t)`; a
+/// session without one gets no row. The value is the mean `sestm_score` of
+/// the documents that have one, with `tools.sestm_lambda`; none gives no
+/// row. `available_at` is the latest of the documents and the model's
+/// `created_at`; `period` is `t`. Stored rows count in `features`.
+fn derive_sestm_score(
+    store: &Store,
+    cfg: &Config,
+    calendar: &TradingCalendar,
+    now: DateTime<Utc>,
+    report: &mut DeriveReport,
+) -> Result<(), DataError> {
+    let lambda = cfg
+        .tools
+        .sestm_lambda
+        .to_f64()
+        .ok_or_else(|| DataError::Invalid("tools.sestm_lambda does not fit f64".to_string()))?;
+    let scope = DocumentScope {
+        kind: RecordKind::Headline,
+        entity: None,
+        available_from: None,
+        cut: now,
+        known_by: None,
+    };
+    let sessions: BTreeMap<NaiveDate, BTreeMap<&str, Vec<ScopedDocument>>> =
+        latest_versions(store.documents_of(&scope)?)
+            .into_iter()
+            .filter(|row| row.document.duplicate_of.is_none())
+            .filter_map(|row| {
+                let session = counting_session(calendar, row.document.available_at)?;
+                let symbol = tagged_stock(cfg, &row.fields_json)?;
+                Some((session, symbol, row))
+            })
+            .fold(BTreeMap::new(), |mut sessions, (session, symbol, row)| {
+                let stocks: &mut BTreeMap<&str, Vec<ScopedDocument>> =
+                    sessions.entry(session).or_default();
+                stocks.entry(symbol).or_default().push(row);
+                sessions
+            });
+    for (session, stocks) in &sessions {
+        let Some(model_row) = store.text_model_before(SESTM_MODEL_NAME, *session, None)? else {
+            continue;
+        };
+        let model = sestm_model(&model_row)?;
+        let period = session.format("%Y-%m-%d").to_string();
+        let computed: Vec<_> = stocks
+            .iter()
+            .filter_map(|(symbol, documents)| {
+                let (value, available_at, inputs_sha256) =
+                    sestm_mean(&model, &model_row, documents, lambda)?;
+                Some((*symbol, value, available_at, inputs_sha256))
+            })
+            .collect();
+        let rows: Vec<NewFeature> = computed
+            .iter()
+            .map(|(symbol, value, available_at, inputs_sha256)| NewFeature {
+                entity: symbol,
+                name: SESTM_SCORE_NAME,
+                version: SESTM_SCORE_VERSION,
+                period: &period,
+                value: *value,
+                available_at: *available_at,
+                computed_at: now,
+                inputs_sha256,
+            })
+            .collect();
+        let stats = store.put_features(&rows)?;
+        report.features += stats.inserted;
+    }
+    Ok(())
+}
+
+/// The value, `available_at` and `inputs_sha256` of `sestm_score` for the
+/// headline documents of one stock and session; `None` when no document has
+/// a score. The value is the mean score of the documents that have one, on
+/// the term counts of their content words. `available_at` is the latest of
+/// every document and of the model's `created_at`. `inputs_sha256` is the
+/// lower-case hex SHA-256 of the line `model=<id>` followed by one line per
+/// document, its `text_sha256`, in read order, joined by a line feed.
+fn sestm_mean(
+    model: &SestmModel,
+    model_row: &TextModelRow,
+    documents: &[ScopedDocument],
+    lambda: f64,
+) -> Option<(f64, DateTime<Utc>, String)> {
+    let scores: Vec<f64> = documents
+        .iter()
+        .filter_map(|row| {
+            let doc = term_counts(&content_words(&row.document.text));
+            sestm_score(model, &doc, lambda)
+        })
+        .collect();
+    if scores.is_empty() {
+        return None;
+    }
+    let value = scores.iter().sum::<f64>() / scores.len() as f64;
+    let available_at = documents
+        .iter()
+        .map(|row| row.document.available_at)
+        .fold(model_row.created_at, DateTime::max);
+    let text = documents
+        .iter()
+        .fold(format!("model={}", model_row.id), |mut text, row| {
+            text.push('\n');
+            text.push_str(&row.document.text_sha256);
+            text
+        });
+    Some((value, available_at, hex_sha256(text.as_bytes())))
+}
+
+/// The one `[[stocks]]` symbol that a headline is tagged with: the field
+/// `symbols` of its record, split at `,`, each tag trimmed and mapped by
+/// `stock_symbol`. `None` when the field is absent, the stored fields are not
+/// a JSON object of strings, or the tags map to no stock or to more than one.
+pub(crate) fn tagged_stock<'a>(cfg: &'a Config, fields_json: &str) -> Option<&'a str> {
+    let parsed: Result<BTreeMap<String, String>, _> = serde_json::from_str(fields_json);
+    let symbols = parsed.ok()?.remove(SYMBOLS_FIELD)?;
+    let stocks: BTreeSet<&str> = symbols
+        .split(',')
+        .filter_map(|tag| stock_symbol(cfg, tag.trim()))
+        .collect();
+    if stocks.len() != 1 {
+        return None;
+    }
+    stocks.into_iter().next()
+}
+
+/// Reads the `body_json` of a stored `sestm` text model. The body is the JSON
+/// object `{"words":[<text>, ...],"o_plus":[<number>, ...],"o_minus":[<number>, ...]}`:
+/// the three fields of `pt_text::sestm::SestmModel`, under their field names,
+/// with one entry per word in each list and the entries of `o_plus` and
+/// `o_minus` in the order of `words`. `fit_sestm_if_due` (R-731) writes this
+/// shape. Any other body is an error.
+fn sestm_model(row: &TextModelRow) -> Result<SestmModel, DataError> {
+    let invalid = || DataError::Invalid(format!("text model {} is not a sestm model", row.id));
+    let body: Value = serde_json::from_str(&row.body_json).map_err(|_| invalid())?;
+    let words: Option<Vec<String>> = body
+        .get("words")
+        .and_then(Value::as_array)
+        .and_then(|list| {
+            list.iter()
+                .map(|word| word.as_str().map(str::to_string))
+                .collect()
+        });
+    let o_plus = number_list(&body, "o_plus");
+    let o_minus = number_list(&body, "o_minus");
+    let (Some(words), Some(o_plus), Some(o_minus)) = (words, o_plus, o_minus) else {
+        return Err(invalid());
+    };
+    if o_plus.len() != words.len() || o_minus.len() != words.len() {
+        return Err(invalid());
+    }
+    Ok(SestmModel {
+        words,
+        o_plus,
+        o_minus,
+    })
+}
+
+/// The list of numbers under `key` of a JSON object; `None` when it is
+/// absent or holds anything other than numbers.
+fn number_list(body: &Value, key: &str) -> Option<Vec<f64>> {
+    body.get(key)?
+        .as_array()?
+        .iter()
+        .map(Value::as_f64)
+        .collect()
 }
 
 /// The fields `form` and `period_end` of the filing records available
@@ -496,7 +690,7 @@ fn earlier_headlines(store: &Store, record: &RecordRow) -> Result<Vec<ScopedDocu
 
 /// The rows of `rows` of the greatest sanitiser version of their record, in
 /// their order (Arch 6.8 "Document readers, exact", Reader rule).
-fn latest_versions(rows: Vec<ScopedDocument>) -> Vec<ScopedDocument> {
+pub(crate) fn latest_versions(rows: Vec<ScopedDocument>) -> Vec<ScopedDocument> {
     let greatest: BTreeMap<i64, u32> = rows.iter().fold(BTreeMap::new(), |mut greatest, row| {
         let version = greatest.entry(row.document.record_id).or_insert(0);
         *version = (*version).max(row.document.sanitizer_version);
