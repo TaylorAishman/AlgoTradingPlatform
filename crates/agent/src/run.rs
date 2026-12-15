@@ -14,7 +14,7 @@ use pt_store::agent::{BundleRow, NewBundle, NewModelCall, NewProposal};
 use pt_store::db::Store;
 use serde_json::{json, Value};
 
-use crate::agent_id::{agent_id, AgentSpec};
+use crate::agent_id::config_agent_id;
 use crate::bundle::{build, sha256_hex, BUNDLE_VERSION};
 use crate::error::AgentError;
 use crate::prompt::{data_block, initial_messages, BlockLabel, SYSTEM_PROMPT};
@@ -32,21 +32,6 @@ fn config_seeds(cfg: &Config) -> Result<Vec<i64>, AgentError> {
         seeds.push(seed);
     }
     Ok(seeds)
-}
-
-/// The agent ID of the configured model, prompt and tools.
-fn current_agent_id(cfg: &Config, seeds: &[i64], prompt_sha256: &str) -> String {
-    agent_id(&AgentSpec {
-        model_name: &cfg.model.name,
-        weights_sha256: &cfg.model.weights_sha256,
-        prompt_sha256,
-        bundle_version: BUNDLE_VERSION,
-        tools: &cfg.agent.tools,
-        temperature: cfg.model.temperature,
-        seeds,
-        max_tokens: cfg.model.max_tokens,
-        max_tool_calls: cfg.agent.max_tool_calls,
-    })
 }
 
 /// The outcome of one `propose` call: the status of each seed, in `model.seeds` order.
@@ -81,7 +66,7 @@ pub fn propose(
 ) -> Result<ProposeReport, AgentError> {
     let seeds = config_seeds(cfg)?;
     let prompt_sha256 = sha256_hex(SYSTEM_PROMPT);
-    let id = current_agent_id(cfg, &seeds, &prompt_sha256);
+    let id = config_agent_id(cfg)?;
     // The allocatable set is `agent.tools` intersected with the owner allowlist (D-127, R-755);
     // the tools outside it are still answered. A stored bundle replaces it by its flags (D-341).
     let allocatable: BTreeSet<String> = cfg
@@ -326,8 +311,7 @@ pub fn propose(
 /// not a JSON object with a `strategies` array cannot be the text of `build`, so its hash is
 /// listed.
 pub fn verify_bundles(store: &Store, cfg: &Config) -> Result<Vec<String>, AgentError> {
-    let seeds = config_seeds(cfg)?;
-    let id = current_agent_id(cfg, &seeds, &sha256_hex(SYSTEM_PROMPT));
+    let id = config_agent_id(cfg)?;
     let max_bytes = usize::try_from(cfg.agent.max_bundle_bytes)
         .map_err(|_| AgentError::Invalid("max_bundle_bytes exceeds usize".to_string()))?;
     let rows = store
