@@ -9,6 +9,7 @@ use pt_config::config::Config;
 use pt_core::clock::SystemClock;
 use pt_gate::owner::Stage;
 use pt_store::db::Store;
+use pt_strategy::registry::{self, UniverseKind};
 use pt_validate::crosscheck::crosscheck as run_crosscheck;
 use pt_validate::error::ValidateError;
 use pt_validate::overfit::dsr_for_run;
@@ -68,15 +69,6 @@ fn date(label: &str, text: &str) -> anyhow::Result<NaiveDate> {
         .with_context(|| format!("{label} {text:?} is not a date (YYYY-MM-DD)"))
 }
 
-/// The trial-registry family a strategy name records under.
-fn family(strategy: &str) -> &str {
-    match strategy {
-        "tsmom" => pt_strategy::tsmom::ID,
-        "benchmark" => pt_strategy::benchmark::ID,
-        other => other,
-    }
-}
-
 /// The capital when no flag is given: the account's equity when keys are set
 /// and the stage is `ingest` or later, else the configured capital. A failed
 /// account read warns and falls back; the backtest stage makes no request.
@@ -129,7 +121,9 @@ fn run(
     };
     let store = wiring::open_store(&cfg.run.db_path)?;
     let out = run_and_record_with(&store, &cfg, &req, source, &SystemClock)?;
-    let dsr = dsr_for_run(&store, &cfg, out.run_id, family(&req.strategy))?;
+    // The family the runner recorded, with the label of a `Stock` tool (R-847).
+    let family = store.backtest_family(out.run_id)?;
+    let dsr = dsr_for_run(&store, &cfg, out.run_id, &family)?;
     let m = &out.metrics;
     println!("run {}", out.run_id);
     println!("capital {}", initial_capital.normalize());
@@ -144,6 +138,10 @@ fn run(
     println!("borrow {}", m.borrow_total);
     println!("dsr {}", dsr.dsr);
     println!("trials {}", dsr.n_trials);
+    // A `Stock` tool runs on today's constituents (D-139, R-766).
+    if registry::kind(&req.strategy) == Some(UniverseKind::Stock) {
+        println!("survivorship_biased");
+    }
     Ok(0)
 }
 
