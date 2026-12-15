@@ -6,7 +6,7 @@ use std::fmt;
 use chrono::{DateTime, Duration, NaiveDate, Utc};
 use pt_config::config::Config;
 use pt_core::types::Symbol;
-use pt_core::view::HistoryView;
+use pt_core::view::{FeatureName, HistoryView};
 use pt_store::db::Store;
 use pt_store::pit::{RecordQuery, RecordRow};
 use pt_text::normalize::clean;
@@ -67,6 +67,7 @@ pub fn execute(call: &ToolCall, env: &ToolEnv) -> String {
         },
         ToolCall::UniverseList => universe(env),
         ToolCall::Bars { symbol, sessions } => Ok(bars(env, symbol, *sessions)),
+        ToolCall::Features { symbol, name } => features(env, symbol, name),
         _ => Err(AgentError::Tool("tool not available".to_string())),
     };
     match answer {
@@ -148,4 +149,27 @@ fn bars(env: &ToolEnv, symbol: &Symbol, sessions: u32) -> Value {
         })
         .collect();
     Value::Array(listed)
+}
+
+/// The `features` result: the stored rows of feature `name` of `symbol` available before the cut
+/// and computed at or before `created_at`, oldest first, each as `{available_at, period, value}`
+/// with the `period` cleaned. No row gives `[]`.
+fn features(env: &ToolEnv, symbol: &Symbol, name: &FeatureName) -> Result<Value, AgentError> {
+    let max_chars = env.cfg.agent.max_text_chars as usize;
+    let known = env
+        .store
+        .features_known(symbol.as_str(), name.as_str(), Some(env.created_at))
+        .map_err(|e| AgentError::Store(e.to_string()))?;
+    let listed = known
+        .iter()
+        .filter(|row| row.available_at < env.cut_at)
+        .map(|row| {
+            json!({
+                "available_at": instant_text(row.available_at),
+                "period": clean(row.period.as_bytes(), max_chars).text,
+                "value": row.value,
+            })
+        })
+        .collect();
+    Ok(Value::Array(listed))
 }
