@@ -7,6 +7,7 @@ use std::sync::Arc;
 use chrono::SecondsFormat;
 use pt_alpaca::limiter::{Sleeper, ThreadSleeper};
 use pt_config::config::Config;
+use pt_config::secrets::{load_source_secrets, Secret};
 use pt_config::sources::{RecordKind as SourceKind, SourceCfg};
 use pt_core::clock::{Clock, SystemClock};
 use pt_data::derive::derive;
@@ -148,16 +149,31 @@ fn ingest_probe(source: &str) -> anyhow::Result<i32> {
 }
 
 /// The HTTP transport of the `ingest` commands, with the source overrides
-/// of `source_base_urls` and an empty secrets map.
+/// of `source_base_urls` and the secrets of `source_secrets`.
 fn http_transport(cfg: &Config) -> anyhow::Result<HttpTransport> {
     let sleeper: Arc<dyn Sleeper> = Arc::new(ThreadSleeper);
     let http = HttpTransport::with_base_urls(
         &cfg.ingest,
-        BTreeMap::new(),
+        source_secrets()?,
         sleeper,
         source_base_urls(cfg),
     )?;
     Ok(http)
+}
+
+/// The source keys of table `[sources]` of the file named by `PT_SECRETS_FILE`
+/// (D-164). No such variable gives an empty map, so a source that names a
+/// secret counts an error and sends no request. The error text never quotes
+/// the file content.
+fn source_secrets() -> anyhow::Result<BTreeMap<String, Secret>> {
+    let env: BTreeMap<String, String> = std::env::var("PT_SECRETS_FILE")
+        .ok()
+        .map(|path| ("PT_SECRETS_FILE".to_string(), path))
+        .into_iter()
+        .collect();
+    load_source_secrets(&env).map_err(|err| {
+        anyhow::anyhow!("source keys could not be loaded from PT_SECRETS_FILE: {err}")
+    })
 }
 
 /// The test hook of Arch 6.10: `PT_SOURCE_URL_<NAME>` (the source name in
