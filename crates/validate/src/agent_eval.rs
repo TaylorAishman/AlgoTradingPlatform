@@ -2,8 +2,10 @@
 //! statistics over them (architecture 6.12).
 
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
 use chrono::NaiveDate;
+use pt_agent::context::tool_context;
 use pt_agent::stored::StoredAgent;
 use pt_calendar::calendar::TradingCalendar;
 use pt_calendar::schedule::Rebalance;
@@ -17,6 +19,8 @@ use pt_engine::simulate::SimConfig;
 use pt_stats::descriptive::returns_from_equity;
 use pt_store::agent::ProposalRow;
 use pt_store::db::Store;
+use pt_strategy::benchmark;
+use pt_strategy::registry;
 use pt_strategy::strategy::Strategy;
 use rust_decimal::prelude::ToPrimitive;
 
@@ -104,6 +108,8 @@ pub struct AgentReturns {
     pub dates: Vec<NaiveDate>,
     /// The return of the agent dated by the entry of `dates` at the same index.
     pub agent: Vec<f64>,
+    /// The return of the baseline `bh-volscaled-v1` alone, dated as `agent`.
+    pub benchmark: Vec<f64>,
 }
 
 /// The returns of the stored agent `agent_id` over the scored sessions of
@@ -114,10 +120,13 @@ pub struct AgentReturns {
 /// first scored session to the next session of the last, with
 /// `backtest.initial_capital`, the cost `cost.shadow` and the adjusted view of
 /// `evaluate_agent`. `agent[i]` is the return of the equity on `dates[i]`;
-/// no risk-free rate is subtracted. No scored session gives empty vectors.
-/// The errors are those of `evaluate_agent`; a stored agent that cannot be
-/// built is `ValidateError::Invalid`, and a failed simulation
-/// `ValidateError::Engine`.
+/// no risk-free rate is subtracted. `benchmark` is the baseline
+/// `bh-volscaled-v1`, built by `registry::build` with `tool_context` over the
+/// stored calendar, simulated alike on the same schedule; it does not read
+/// the stored proposals (R-1053, D-355). No scored session gives empty
+/// vectors. The errors are those of `evaluate_agent`; a stored agent, a tool
+/// context or a baseline that cannot be built is `ValidateError::Invalid`,
+/// and a failed simulation `ValidateError::Engine`.
 pub fn agent_returns(
     store: &Store,
     cfg: &Config,
@@ -128,9 +137,15 @@ pub fn agent_returns(
     let agent = StoredAgent::new(store, cfg, agent_id.to_string(), cfg.data.start)
         .map_err(|e| ValidateError::Invalid(format!("stored agent: {e}")))?;
     let returns = simulated_returns(cfg, &scored, &schedule, &agent)?;
+    let ctx = tool_context(cfg, Arc::new(scored.calendar.clone()))
+        .map_err(|e| ValidateError::Invalid(format!("tool context: {e}")))?;
+    let baseline = registry::build(benchmark::ID, &ctx)
+        .map_err(|e| ValidateError::Invalid(format!("strategy {:?}: {e}", benchmark::ID)))?;
+    let benchmark = simulated_returns(cfg, &scored, &schedule, baseline.as_ref())?;
     Ok(AgentReturns {
         dates: schedule.iter().map(|r| r.trade_date).collect(),
         agent: returns,
+        benchmark,
     })
 }
 
