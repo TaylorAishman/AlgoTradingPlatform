@@ -5,6 +5,7 @@ use chrono::NaiveDate;
 use pt_core::signal::SignalSet;
 use pt_core::types::Symbol;
 use pt_core::view::HistoryView;
+use rust_decimal::Decimal;
 
 /// Turns market history into one signal per symbol for a decision date.
 pub trait Strategy {
@@ -19,4 +20,10 @@ pub trait Strategy {
         asof: NaiveDate,
         view: &dyn HistoryView,
     ) -> Result<SignalSet, StrategyError>;
+    /// The fraction, 0 to 1, of the sized weights traded for a decision
+    /// whose signal date is `asof`. The default is 1 for every date and
+    /// reads nothing.
+    fn exposure(&self, _asof: NaiveDate) -> Result<Decimal, StrategyError> {
+        Ok(Decimal::ONE)
+    }
 }
