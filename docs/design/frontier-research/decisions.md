@@ -1140,3 +1140,41 @@ Answer: Ratify as built. Both commands call `load_source_secrets` before the sto
 - A11. `requirements.md` `## Defaults` is unchanged; the stderr texts of A3 are quoted in R-856 and compared exactly.
 - A12. No `conflicts.md` entry is newly affected; no new ST rule beyond section 4 row 78.
 - A13. Recorded, owner may overturn: `req.strategy` is hashed as given, so `--strategy tsmom` and `--strategy tsmom-v1` register two trials in family `tsmom-v1` for one result series. Conservative for the deflated Sharpe ratio.
+
+## Revision 21: close the requirement gaps (2026-12-14)
+
+Source: the 11 lines of `.devteam/state/gaps/frontier-research.md` at main `271ad89` (cli-ingest R106; agent-tools U21, U22, U23), with the built code of `chain/frontier-research/agent-tools` at `ca5b78a` and U24 at `a09bc7d`.
+
+### Questions
+
+- Q-R42. Which URL overrides refuse a set value that is not UTF-8? Today `PT_SOURCE_URL_<NAME>` (`crates/cli/src/cmd_ingest.rs:224`), `PT_ALPACA_TRADING_URL` and `PT_ALPACA_DATA_URL` (`crates/cli/src/wiring.rs`, `endpoints`) read such a value as unset, so the request goes to the configured or production host.
+  Answer: all three URL hooks. `PT_SOURCE_URL_<NAME>`, `PT_ALPACA_TRADING_URL` and `PT_ALPACA_DATA_URL` set to a value that is not UTF-8 exit 1 before any request. One new chain After `cli-ingest`, with two red-phase steps (`cmd_ingest.rs`, `wiring.rs`); `cli-strategy` is ordered After it.
+- Q-R43. What does a `features` tool result hold when a period has several stored rows, and is it capped?
+  Answer: one row per period, the latest 252 rows. Per stored `period`, the row latest by `available_at` then `id`; then the latest 252 rows by the same order (the bound of `bars`), written oldest first. One red-phase step in a new chain After `agent-tools`.
+
+### Assumptions (the architect's, accepted with the answers)
+
+- A1. New IDs start at R-1020, D-335, Q-R42, U58, R113; `standards.md` section 4 rows from 80; the next guardrail ID follows the highest in `guardrails.md`.
+- A2. No row of a committed step changes and no committed test is edited. R-737, R-738, R-739 and R-758 are amended to state behaviour as built. Each as-built choice that no committed test asserts gets a test-only step with no red phase in a new chain `agent-tools-pins`, After `agent-tools`, with new files under `crates/agent/tests/` only (precedent Revision 19 A2, Revision 20 A2).
+- A3. Number text (gap line 2), ratified as built by U21 and U57: every number of a `bars` or `features` result is an `f64` written by `serde_json` (`3.5`, not `3.50`; `1000.0`, not `1000`; NaN and an infinity as `null`); `volume` is an `f64` written the same way. Same writer as the bundle (`bundle::push_float`). The `## Defaults` row "an `f64` written as text is written by `{}`" is amended to except the JSON of a bundle and of a tool result. One pin.
+- A4. `kind` text (gap line 4): `etf` or `stock`, the texts of D-235 and D-269, mapped from `registry::kind`; ratified as built by U22; one pin.
+- A5. Strategy error text (gap line 5): the answer is `{"error":"<Display of the AgentError>"}` (D-274, D-275), so the prefix `strategy error: ` appears. A day that is no session gives `strategy error: <date> is not a trading session`; `strategy_signals` of an id outside the registry gives `strategy error: invalid strategy input: unknown strategy "<id>"`. The prefix is the interface; the two texts are quoted in R-739 and pinned.
+- A6. `execute` without `parse_call` (gap line 6), ratified as built: `execute` checks no limit of `ToolLimits`; `StrategySignals` with an id in `registry::IDS` and not in `agent.tools` is answered with that strategy's signals. `parse_call` is the only gate and `propose` always calls it first (precedent D-275). One pin.
+- A7. `list_strategies` with an unregistered id (gap line 7), ratified as built: the whole answer is `{"error":"strategy error: unknown strategy \"<id>\""}` for the first such id in id order; no partial list. Arch 6.6 "never refused" is restated as "`parse_call` never refuses it". The text differs from A5 (no `invalid strategy input: `); both stay as built. One pin. Recorded outside the gap lines: `parse` accepts an unregistered id (R-705), the bundle `strategies` section lists it, and only `trader agent id` refuses it (R-857).
+- A8. `vol_state`, no bars, as built by U23: no close of the symbol in `env.view` on or before the session gives exactly `{"error":"no bars"}`, with no `AgentError` prefix, as R-758 quotes it.
+- A9. `vol_state`, the month (gap line 9): the calendar month before the month of the session, also when the session is the last trading day of its month; a return belongs to the month of its own date (the later close), so the first return of the month uses the last close of the month before (S82-F05). J = 2 gives a figure, J < 2 gives `null`. On the last session of a month the figure is one month older than S82-F24 would use for the next month; information only (D-141). One pin for the last-trading-day case.
+- A10. `vol_state`, `ewma` (gap line 8): when `estimate_risk` lists the symbol as ineligible though bars exist, `ewma` and `scale_target` are `null`; the answer is no error. As built; pinned.
+- A11. `vol_state`, zero month (gap line 10): all returns zero gives `rv_month` `0.0` and `scale_inverse_variance` `null`. As built; pinned.
+- A12. `vol_state`, `scale_target` (gap line 11): `null` when `ewma` is `null` or 0. As built; pinned.
+- A13. `vol_state`, non-finite: any figure that is not finite is written `null`; the four keys are always present in an answer that is no error. As built.
+- A14. `VolParams` mapping: the three copies stay (`crates/agent/src/context.rs` `tool_context`, `crates/engine/src/decision.rs`, the private `vol_params` of `crates/agent/src/tools.rs`); `standards.md` section 4 gains a row under ST-15, as row 78 did for `store_kind`. One pin runs `vol_state` under non-default `[strategy] vol_*` values and compares `ewma` with `estimate_risk` on `tool_context(..).vol`. No refactor step: `tool_context` needs the stored calendar.
+- A15. Non-UTF-8 override, the refusal: a set value that is not UTF-8 is refused as a value that is not loopback (D-277 extended): exit 1, empty standard output, no request, the file of `run.db_path` not created, one JSON `error` line on standard error whose `message` names the variable and never the value. Read with `std::env::var_os`; the tests set the variable with `std::os::unix::ffi::OsStringExt` and are `#[cfg(unix)]`. `ingest probe` follows the same rule through the same function.
+- A16. Chains: the override fix is a new chain (`cli-url-utf8`), After `cli-ingest`, red phase. `cli-ingest` is not held back: the defect predates it (R79). `agent-tools-pins` and `agent-features-cap` are After `agent-tools`.
+- A17. No `conflicts.md` entry is newly affected; K24, K25 and K30 are already answered by Q8 rule 2 and D-141.
+- A18. No new digest item is cited beyond those of R-737, R-738, R-739 and R-758; S82-F05 is cited for A9.
+
+### Added by the coordinator (U24, `a09bc7d`, reported after the questions)
+
+- A19. `regime`, a `bocpd` error (for example a non-finite return from a zero close) gives `{"error":"invalid input: <StatsError>"}` through `AgentError::Invalid`. Ratified as built; one pin in `agent-tools-pins`.
+- A20. Every tool result object is written with its keys in byte order (the `serde_json` default without `preserve_order`), for all tools. Ratified as built; stated once in architecture 6.6.
+- A21. U24 removed the `_ => tool not available` arm of `execute`: every `ToolCall` variant is now answered. Architecture 6.6 "Left to later steps" is restated as closed.
