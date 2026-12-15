@@ -93,9 +93,10 @@ impl Strategy for StoredAgent<'_> {
     }
 
     /// The `Blend` of the strategies of the allocation in force at `asof`,
-    /// each weighted by its `f64` weight. No stored allocation, and an
-    /// allocation that is all cash, give every universe symbol signal 0.
-    /// An ID that `registry::build` refuses is its `StrategyError::Invalid`.
+    /// each weighted by its `f64` weight. An entry of weight 0 is not built
+    /// and not called (R-1009). No stored allocation, and an allocation that
+    /// is all cash, give every universe symbol signal 0. An ID of positive
+    /// weight that `registry::build` refuses is its `StrategyError::Invalid`.
     fn signals(
         &self,
         universe: &[Symbol],
@@ -108,6 +109,7 @@ impl Strategy for StoredAgent<'_> {
         let parts = allocation
             .weights
             .iter()
+            .filter(|(_, weight)| **weight > Decimal::ZERO)
             .map(|(id, weight)| {
                 let part = registry::build(id, &self.ctx)?;
                 let weight = weight.to_f64().ok_or_else(|| {
