@@ -2,6 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
+use std::sync::Arc;
 
 use chrono::{DateTime, Duration, NaiveDate, Utc};
 use pt_config::config::Config;
@@ -9,13 +10,20 @@ use pt_core::types::Symbol;
 use pt_core::view::{FeatureName, HistoryView};
 use pt_store::db::Store;
 use pt_store::pit::{RecordQuery, RecordRow};
+use pt_strategy::registry::{self, UniverseKind};
 use pt_text::normalize::clean;
 use serde_json::{json, Map, Value};
 
 use crate::bundle::{instant_text, UniverseRow};
+use crate::context::tool_context;
 use crate::error::AgentError;
 use crate::store_view::load_inputs;
 use crate::toolspec::ToolCall;
+
+/// The `kind` of a `list_strategies` entry, the text of a `universe` row (D-235).
+const ETF_KIND: &str = "etf";
+const STOCK_KIND: &str = "stock";
+
 /// What a tool reads: the store, the config and the market view, as of one bundle (Arch 6.6).
 pub struct ToolEnv<'a> {
     pub store: &'a Store,
@@ -68,6 +76,8 @@ pub fn execute(call: &ToolCall, env: &ToolEnv) -> String {
         ToolCall::UniverseList => universe(env),
         ToolCall::Bars { symbol, sessions } => Ok(bars(env, symbol, *sessions)),
         ToolCall::Features { symbol, name } => features(env, symbol, name),
+        ToolCall::ListStrategies => list_strategies(env),
+        ToolCall::StrategySignals { id } => strategy_signals(env, id),
         _ => Err(AgentError::Tool("tool not available".to_string())),
     };
     match answer {
@@ -172,4 +182,65 @@ fn features(env: &ToolEnv, symbol: &Symbol, name: &FeatureName) -> Result<Value,
         })
         .collect();
     Ok(Value::Array(listed))
+}
+
+/// The `list_strategies` result: one `{allocatable, id, kind}` per entry of `agent.tools`,
+/// ordered by id; `kind` is `etf` or `stock`, the universe kind of the registry table.
+fn list_strategies(env: &ToolEnv) -> Result<Value, AgentError> {
+    let mut ids: Vec<&String> = env.cfg.agent.tools.iter().collect();
+    ids.sort();
+    let listed = ids
+        .into_iter()
+        .map(|id| {
+            let kind = match registry::kind(id) {
+                Some(UniverseKind::Etf) => ETF_KIND,
+                Some(UniverseKind::Stock) => STOCK_KIND,
+                None => {
+                    return Err(AgentError::Strategy(format!("unknown strategy \"{id}\"")));
+                }
+            };
+            Ok(json!({
+                "allocatable": env.allocatable.contains(id),
+                "id": id,
+                "kind": kind,
+            }))
+        })
+        .collect::<Result<Vec<Value>, AgentError>>()?;
+    Ok(Value::Array(listed))
+}
+
+/// The `strategy_signals` result: `{asof, ineligible, signals}` of the registry strategy `id`
+/// at the session on `env.view`, passed every `[[universe]]` symbol; `registry::build` keeps
+/// those of the strategy's kind (Arch 6.6). A strategy error is the error of the call.
+fn strategy_signals(env: &ToolEnv, id: &str) -> Result<Value, AgentError> {
+    let calendar = env
+        .store
+        .calendar()
+        .map_err(|e| AgentError::Store(e.to_string()))?;
+    let ctx = tool_context(env.cfg, Arc::new(calendar))?;
+    let strategy = registry::build(id, &ctx).map_err(|e| AgentError::Strategy(e.to_string()))?;
+    let universe = env
+        .cfg
+        .universe
+        .iter()
+        .map(|inst| Symbol::new(&inst.symbol).map_err(|e| AgentError::Invalid(e.to_string())))
+        .collect::<Result<Vec<Symbol>, AgentError>>()?;
+    let set = strategy
+        .signals(&universe, env.session, env.view)
+        .map_err(|e| AgentError::Strategy(e.to_string()))?;
+    let ineligible = set
+        .ineligible
+        .iter()
+        .map(|(symbol, reason)| (symbol.to_string(), Value::String(reason.clone())))
+        .collect::<Map<String, Value>>();
+    let signals = set
+        .signals
+        .iter()
+        .map(|(symbol, signal)| (symbol.to_string(), json!(signal)))
+        .collect::<Map<String, Value>>();
+    Ok(json!({
+        "asof": set.asof.to_string(),
+        "ineligible": Value::Object(ineligible),
+        "signals": Value::Object(signals),
+    }))
 }
