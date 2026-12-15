@@ -1,7 +1,12 @@
 //! The agent ID derived from the agent specification.
 
+use pt_config::config::Config;
 use rust_decimal::Decimal;
 use sha2::{Digest, Sha256};
+
+use crate::bundle::{sha256_hex, BUNDLE_VERSION};
+use crate::error::AgentError;
+use crate::prompt::SYSTEM_PROMPT;
 
 /// Every component that decides what the agent does; any change gives a new agent ID (D-128).
 #[derive(Debug)]
@@ -22,6 +27,29 @@ pub fn agent_id(spec: &AgentSpec) -> String {
     let digest = Sha256::digest(canonical(spec).as_bytes());
     let hex: String = digest.iter().take(8).map(|b| format!("{b:02x}")).collect();
     format!("agent-{hex}")
+}
+
+/// The agent ID of the configured model, prompt and tools (D-344). A seed of `model.seeds` that
+/// does not fit `i64` is `AgentError::Invalid`.
+pub fn config_agent_id(cfg: &Config) -> Result<String, AgentError> {
+    let mut seeds = Vec::new();
+    for seed in &cfg.model.seeds {
+        let seed = i64::try_from(*seed)
+            .map_err(|_| AgentError::Invalid(format!("seed {seed} exceeds i64")))?;
+        seeds.push(seed);
+    }
+    let prompt_sha256 = sha256_hex(SYSTEM_PROMPT);
+    Ok(agent_id(&AgentSpec {
+        model_name: &cfg.model.name,
+        weights_sha256: &cfg.model.weights_sha256,
+        prompt_sha256: &prompt_sha256,
+        bundle_version: BUNDLE_VERSION,
+        tools: &cfg.agent.tools,
+        temperature: cfg.model.temperature,
+        seeds: &seeds,
+        max_tokens: cfg.model.max_tokens,
+        max_tool_calls: cfg.agent.max_tool_calls,
+    }))
 }
 
 /// One line per component. Each text value is written as its byte length, `:`, then the text,
