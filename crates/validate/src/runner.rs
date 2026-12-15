@@ -21,7 +21,7 @@ use pt_stats::descriptive::returns_from_equity;
 use pt_stats::perf::{annualized_sharpe, annualized_vol, cagr, max_drawdown, sharpe};
 use pt_store::db::Store;
 use pt_store::ops::{BacktestSave, TrialRow};
-use pt_strategy::registry;
+use pt_strategy::registry::{self, UniverseKind};
 use pt_strategy::strategy::Strategy;
 use pt_strategy::{benchmark, tsmom};
 use rust_decimal::prelude::ToPrimitive;
@@ -367,8 +367,13 @@ pub fn run_and_record_with(
         .map_err(|_| ValidateError::Invalid("too many observations".into()))?;
     let hash = trial_hash(cfg, req, &strategy.params_canonical());
     let cfg_hash = config_hash(cfg);
+    // A `Stock` tool runs on today's constituents, not a historical list (D-139, R-847).
+    let family = match registry::kind(strategy.id()) {
+        Some(UniverseKind::Stock) => format!("{}+survivorship-biased", strategy.id()),
+        _ => strategy.id().to_string(),
+    };
     let run = BacktestSave {
-        family: strategy.id(),
+        family: &family,
         trial_hash: &hash,
         config_hash: &cfg_hash,
         initial_capital: req.initial_capital,
@@ -378,7 +383,7 @@ pub fn run_and_record_with(
     };
     // A repeat of the same family and hash counts as another run, not another trial.
     let trial = TrialRow {
-        family: strategy.id().to_string(),
+        family: family.clone(),
         trial_hash: hash.clone(),
         sharpe: sharpe(&excess),
         n_obs,
