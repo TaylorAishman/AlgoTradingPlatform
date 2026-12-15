@@ -6,6 +6,7 @@ use std::fmt::Write as _;
 use std::sync::Arc;
 
 use chrono::NaiveDate;
+use pt_agent::context::tool_context;
 use pt_calendar::calendar::TradingCalendar;
 use pt_calendar::schedule::monthly_schedule;
 use pt_config::config::Config;
@@ -20,9 +21,9 @@ use pt_stats::descriptive::returns_from_equity;
 use pt_stats::perf::{annualized_sharpe, annualized_vol, cagr, max_drawdown, sharpe};
 use pt_store::db::Store;
 use pt_store::ops::{BacktestSave, TrialRow};
-use pt_strategy::benchmark::LongOnly;
+use pt_strategy::registry;
 use pt_strategy::strategy::Strategy;
-use pt_strategy::tsmom::{Tsmom, TsmomParams};
+use pt_strategy::{benchmark, tsmom};
 use rust_decimal::prelude::ToPrimitive;
 use rust_decimal::Decimal;
 use sha2::{Digest, Sha256};
@@ -257,21 +258,22 @@ impl Setup {
             .map(|(_, s)| s.clone())
             .collect();
         let risk_free = symbol(&cfg.strategy.risk_free_symbol)?;
-        let strategy: Box<dyn Strategy> = match req.strategy.as_str() {
-            "tsmom" => Box::new(Tsmom::new(
-                TsmomParams {
-                    lookback_months: cfg.strategy.lookback_months.clone(),
-                    risk_free_symbol: risk_free.clone(),
-                },
-                Arc::clone(&cal),
-            )),
-            "benchmark" => Box::new(LongOnly::new(Arc::clone(&cal))),
-            other => {
-                return Err(ValidateError::Invalid(format!(
-                    "unknown strategy {other:?}"
-                )))
-            }
+        // `tsmom` and `benchmark` are the landed names of two registry IDs (R-846).
+        let id = match req.strategy.as_str() {
+            "tsmom" => tsmom::ID,
+            "benchmark" => benchmark::ID,
+            other => other,
         };
+        if registry::kind(id).is_none() {
+            return Err(ValidateError::Invalid(format!(
+                "unknown strategy {:?}",
+                req.strategy
+            )));
+        }
+        let ctx = tool_context(cfg, Arc::clone(&cal))
+            .map_err(|e| ValidateError::Invalid(format!("tool context: {e}")))?;
+        let strategy = registry::build(id, &ctx)
+            .map_err(|e| ValidateError::Invalid(format!("strategy {id:?}: {e}")))?;
         let mut symbols = universe.clone();
         if !symbols.contains(&risk_free) {
             symbols.push(risk_free.clone());
