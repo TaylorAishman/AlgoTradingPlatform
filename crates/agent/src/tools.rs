@@ -10,7 +10,7 @@ use pt_core::types::Symbol;
 use pt_core::view::{FeatureName, HistoryView};
 use pt_stats::changepoint::{bocpd, BocpdParams};
 use pt_store::db::Store;
-use pt_store::pit::{RecordQuery, RecordRow};
+use pt_store::pit::{FeatureRow, RecordQuery, RecordRow};
 use pt_strategy::estimate::{estimate_risk, VolParams};
 use pt_strategy::registry::{self, UniverseKind};
 use pt_text::normalize::clean;
@@ -28,6 +28,9 @@ use crate::toolspec::ToolCall;
 const ETF_KIND: &str = "etf";
 const STOCK_KIND: &str = "stock";
 
+/// The most rows a `features` answer holds, the latest, one per stored period; the bound of
+/// `bars` (R-1020, D-335).
+const FEATURE_ROWS: usize = 252;
 /// The answer of `vol_state` and `regime` for a symbol without the closes they need (R-758,
 /// R-737).
 const NO_BARS: &str = "no bars";
@@ -179,18 +182,31 @@ fn bars(env: &ToolEnv, symbol: &Symbol, sessions: u32) -> Value {
     Value::Array(listed)
 }
 
-/// The `features` result: the stored rows of feature `name` of `symbol` available before the cut
-/// and computed at or before `created_at`, oldest first, each as `{available_at, period, value}`
-/// with the `period` cleaned. No row gives `[]`.
+/// The `features` result: of the stored rows of feature `name` of `symbol` available before the
+/// cut and computed at or before `created_at`, per stored `period` the row latest by
+/// `available_at`, then `id`; of those the latest `FEATURE_ROWS`; oldest first, each as
+/// `{available_at, period, value}` with the `period` cleaned. No row gives `[]` (R-1020, D-335).
 fn features(env: &ToolEnv, symbol: &Symbol, name: &FeatureName) -> Result<Value, AgentError> {
     let max_chars = env.cfg.agent.max_text_chars as usize;
     let known = env
         .store
         .features_known(symbol.as_str(), name.as_str(), Some(env.created_at))
         .map_err(|e| AgentError::Store(e.to_string()))?;
-    let listed = known
+    // `features_known` returns the rows by `available_at`, then `id`, so the last row inserted
+    // for a stored `period` is its latest.
+    let latest: BTreeMap<&str, &FeatureRow> = known
         .iter()
         .filter(|row| row.available_at < env.cut_at)
+        .fold(BTreeMap::new(), |mut latest, row| {
+            latest.insert(row.period.as_str(), row);
+            latest
+        });
+    let mut kept: Vec<&FeatureRow> = latest.into_values().collect();
+    kept.sort_by_key(|row| (row.available_at, row.id));
+    let dropped = kept.len().saturating_sub(FEATURE_ROWS);
+    let listed = kept
+        .into_iter()
+        .skip(dropped)
         .map(|row| {
             json!({
                 "available_at": instant_text(row.available_at),
