@@ -5,6 +5,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use anyhow::{anyhow, Context};
+use pt_agent::agent_id::{agent_id, AgentSpec};
+use pt_agent::bundle::{sha256_hex, BUNDLE_VERSION};
+use pt_agent::prompt::SYSTEM_PROMPT;
 use pt_alpaca::auth::Credentials;
 use pt_alpaca::endpoints::Endpoints;
 use pt_alpaca::http::HttpClient;
@@ -99,16 +102,39 @@ pub fn stage_refusal(command: &str, required: Stage) -> anyhow::Result<Option<St
     )))
 }
 
-/// Refuse a config whose `strategy.id` is not the id of the strategy this
-/// binary runs (D-44). Called by `run`, `report` and `signoff report` before
-/// they open the store or send a request.
+/// Refuse a config whose `strategy.id` is neither a registry ID nor the agent
+/// ID of the configured `[agent]` and `[model]` (D-44, R-764). Called by `run`,
+/// `report` and `signoff report` before they open the store or send a request.
 pub fn require_running_strategy(cfg: &Config) -> anyhow::Result<()> {
-    let running = pt_strategy::tsmom::ID;
-    if cfg.strategy.id != running {
-        return Err(anyhow!(
-            "strategy.id is {:?}; this binary runs only {running:?}",
-            cfg.strategy.id
-        ));
+    let id = cfg.strategy.id.as_str();
+    if pt_strategy::registry::IDS.contains(&id) {
+        return Ok(());
+    }
+    let refusal = anyhow!(
+        "strategy.id is {id:?}; this binary runs only {} and the configured agent",
+        pt_strategy::registry::IDS.join(", ")
+    );
+    let mut seeds = Vec::new();
+    for seed in &cfg.model.seeds {
+        match i64::try_from(*seed) {
+            Ok(seed) => seeds.push(seed),
+            Err(_) => return Err(refusal),
+        }
+    }
+    let prompt_sha256 = sha256_hex(SYSTEM_PROMPT);
+    let current_agent = agent_id(&AgentSpec {
+        model_name: &cfg.model.name,
+        weights_sha256: &cfg.model.weights_sha256,
+        prompt_sha256: &prompt_sha256,
+        bundle_version: BUNDLE_VERSION,
+        tools: &cfg.agent.tools,
+        temperature: cfg.model.temperature,
+        seeds: &seeds,
+        max_tokens: cfg.model.max_tokens,
+        max_tool_calls: cfg.agent.max_tool_calls,
+    });
+    if id != current_agent {
+        return Err(refusal);
     }
     Ok(())
 }

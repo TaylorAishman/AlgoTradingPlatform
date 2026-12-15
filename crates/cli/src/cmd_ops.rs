@@ -4,16 +4,14 @@ use std::path::Path;
 
 use anyhow::Context;
 use chrono::Utc;
-use pt_core::types::Symbol;
 use pt_ops::report::last_ok_run_age_hours;
 use pt_shadow::fidelity::fidelity;
 use pt_shadow::signoff::{evaluate, write_signoff, Verdict};
 use pt_store::error::StoreError;
-use pt_strategy::tsmom::TsmomParams;
 
 use crate::cli::{HaltCmd, SignoffCmd};
 use crate::reporting;
-use crate::strategies::StoredTsmom;
+use crate::strategies::running_strategy;
 use crate::wiring;
 
 /// Inspect or change halts. No stage is required and no request is made.
@@ -125,12 +123,7 @@ fn signoff_report() -> anyhow::Result<i32> {
     let cfg = wiring::load_config()?;
     wiring::require_running_strategy(&cfg)?;
     let store = wiring::open_store(&cfg.run.db_path)?;
-    let params = TsmomParams {
-        lookback_months: cfg.strategy.lookback_months.clone(),
-        risk_free_symbol: Symbol::new(&cfg.strategy.risk_free_symbol)
-            .context("strategy.risk_free_symbol")?,
-    };
-    let strategy = StoredTsmom::new(&store, params, cfg.data.start)?;
+    let strategy = running_strategy(&store, &cfg)?;
     let f = fidelity(&store, &cfg, &strategy)?;
     let report = evaluate(&f, &cfg);
     let out_dir = Path::new(&cfg.run.output_dir);
