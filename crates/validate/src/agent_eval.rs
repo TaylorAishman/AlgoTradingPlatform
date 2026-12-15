@@ -4,6 +4,9 @@
 use chrono::NaiveDate;
 use pt_calendar::calendar::TradingCalendar;
 use pt_config::config::Config;
+use pt_core::types::{PriceBasis, Symbol};
+use pt_core::view::MarketView;
+use pt_data::view::StoreView;
 use pt_store::agent::ProposalRow;
 use pt_store::db::Store;
 
@@ -46,10 +49,14 @@ pub struct AgentEval {
 /// The scored sessions are the stored calendar sessions strictly after the
 /// later of `model.training_cutoff` and the session of the agent's first
 /// proposal, and on or before the last session that holds a primary-seed
-/// proposal of any status (R-848, R-1049, D-153, D-351). `proposals`,
-/// `invalid` and `errors` count the primary-seed rows of the scored sessions.
-/// An agent without proposals returns `ValidateError::Invalid`; a store
-/// without a stored session returns `ValidateError::Store`.
+/// proposal of any status (R-848, R-1049, D-153, D-351), cut before the first
+/// whose next session is not stored or lacks an execution bar of a universe
+/// symbol or of the risk-free symbol in the adjusted view of `data.feed`
+/// (R-1050, D-352). The cut is no error. `proposals`, `invalid` and `errors`
+/// count the primary-seed rows of the scored sessions. An agent without
+/// proposals returns `ValidateError::Invalid`; a store without a stored
+/// session returns `ValidateError::Store`; a failed load of the bars returns
+/// `ValidateError::Data`.
 pub fn evaluate_agent(
     store: &Store,
     cfg: &Config,
@@ -67,7 +74,10 @@ pub fn evaluate_agent(
         None => first_session,
     };
     let calendar = store.calendar()?;
-    let scored = scored_sessions(&calendar, &rows, primary_seed, start);
+    let candidates = scored_sessions(&calendar, &rows, primary_seed, start);
+    let symbols = bound_symbols(cfg)?;
+    let view = StoreView::load(store, &symbols, &cfg.data.feed, PriceBasis::Adjusted, None)?;
+    let scored = cut_at_missing_bar(&calendar, &view, &symbols, candidates);
     let counts = StatusCounts::of(&rows, primary_seed, scored);
 
     Ok(AgentEval {
@@ -122,6 +132,55 @@ fn scored_sessions<'a>(
         return &[];
     };
     calendar.sessions_between(first, last)
+}
+
+/// The `[[universe]]` symbols in config order, then `strategy.risk_free_symbol`
+/// unless the universe holds it: the symbols of the simulation view (6.12).
+fn bound_symbols(cfg: &Config) -> Result<Vec<Symbol>, ValidateError> {
+    let mut symbols = cfg
+        .universe
+        .iter()
+        .map(|item| symbol(&item.symbol))
+        .collect::<Result<Vec<_>, _>>()?;
+    let risk_free = symbol(&cfg.strategy.risk_free_symbol)?;
+    if !symbols.contains(&risk_free) {
+        symbols.push(risk_free);
+    }
+    Ok(symbols)
+}
+
+fn symbol(s: &str) -> Result<Symbol, ValidateError> {
+    Symbol::new(s).map_err(|e| ValidateError::Invalid(format!("symbol {s:?}: {e}")))
+}
+
+/// The candidates before the first whose next session is not stored or lacks
+/// an execution bar of one of `symbols` (R-1050, D-352). The bars of a
+/// candidate itself are not read.
+fn cut_at_missing_bar<'a>(
+    calendar: &TradingCalendar,
+    view: &StoreView,
+    symbols: &[Symbol],
+    candidates: &'a [NaiveDate],
+) -> &'a [NaiveDate] {
+    let end = candidates
+        .iter()
+        .position(|&s| !next_session_has_bars(calendar, view, symbols, s))
+        .unwrap_or(candidates.len());
+    &candidates[..end]
+}
+
+/// Whether the session after `session` is stored and holds an execution bar
+/// of every one of `symbols`.
+fn next_session_has_bars(
+    calendar: &TradingCalendar,
+    view: &StoreView,
+    symbols: &[Symbol],
+    session: NaiveDate,
+) -> bool {
+    let Some(next) = calendar.next_session(session) else {
+        return false;
+    };
+    symbols.iter().all(|s| view.exec_bar(s, next).is_some())
 }
 
 /// The primary-seed rows of the scored sessions, by status (R-1049).
