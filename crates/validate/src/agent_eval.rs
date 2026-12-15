@@ -5,13 +5,15 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use chrono::NaiveDate;
+use pt_agent::blend::Blend;
 use pt_agent::context::tool_context;
 use pt_agent::stored::StoredAgent;
 use pt_calendar::calendar::TradingCalendar;
 use pt_calendar::schedule::Rebalance;
 use pt_config::config::Config;
+use pt_core::signal::SignalSet;
 use pt_core::types::{PriceBasis, Symbol};
-use pt_core::view::MarketView;
+use pt_core::view::{HistoryView, MarketView};
 use pt_data::view::StoreView;
 use pt_engine::decision::params_from_config;
 use pt_engine::schedule::run_backtest;
@@ -20,7 +22,8 @@ use pt_stats::descriptive::returns_from_equity;
 use pt_store::agent::ProposalRow;
 use pt_store::db::Store;
 use pt_strategy::benchmark;
-use pt_strategy::registry;
+use pt_strategy::error::StrategyError;
+use pt_strategy::registry::{self, ToolContext};
 use pt_strategy::strategy::Strategy;
 use rust_decimal::prelude::ToPrimitive;
 
@@ -110,6 +113,8 @@ pub struct AgentReturns {
     pub agent: Vec<f64>,
     /// The return of the baseline `bh-volscaled-v1` alone, dated as `agent`.
     pub benchmark: Vec<f64>,
+    /// The return of the baseline `static-blend`, dated as `agent`.
+    pub static_blend: Vec<f64>,
 }
 
 /// The returns of the stored agent `agent_id` over the scored sessions of
@@ -123,10 +128,14 @@ pub struct AgentReturns {
 /// no risk-free rate is subtracted. `benchmark` is the baseline
 /// `bh-volscaled-v1`, built by `registry::build` with `tool_context` over the
 /// stored calendar, simulated alike on the same schedule; it does not read
-/// the stored proposals (R-1053, D-355). No scored session gives empty
+/// the stored proposals (R-1053, D-355). `static_blend` is the baseline
+/// `static-blend`, simulated alike: at each signal date equal fractions of
+/// the allocatable tools of the primary-seed row in force, no cash; an empty
+/// set gives weight 0 (R-1054, D-355). No scored session gives empty
 /// vectors. The errors are those of `evaluate_agent`; a stored agent, a tool
-/// context or a baseline that cannot be built is `ValidateError::Invalid`,
-/// and a failed simulation `ValidateError::Engine`.
+/// context or a baseline that cannot be built, and a stored allocatable set
+/// that is no JSON array of strings, are `ValidateError::Invalid`, and a
+/// failed simulation `ValidateError::Engine`.
 pub fn agent_returns(
     store: &Store,
     cfg: &Config,
@@ -134,19 +143,106 @@ pub fn agent_returns(
 ) -> Result<AgentReturns, ValidateError> {
     let scored = Scored::load(store, cfg, agent_id)?;
     let schedule = scored.schedule()?;
+    let ctx = tool_context(cfg, Arc::new(scored.calendar.clone()))
+        .map_err(|e| ValidateError::Invalid(format!("tool context: {e}")))?;
+    let blend = StaticBlend::new(ctx.clone(), &scored.rows, scored.primary_seed)?;
     let agent = StoredAgent::new(store, cfg, agent_id.to_string(), cfg.data.start)
         .map_err(|e| ValidateError::Invalid(format!("stored agent: {e}")))?;
     let returns = simulated_returns(cfg, &scored, &schedule, &agent)?;
-    let ctx = tool_context(cfg, Arc::new(scored.calendar.clone()))
-        .map_err(|e| ValidateError::Invalid(format!("tool context: {e}")))?;
     let baseline = registry::build(benchmark::ID, &ctx)
         .map_err(|e| ValidateError::Invalid(format!("strategy {:?}: {e}", benchmark::ID)))?;
     let benchmark = simulated_returns(cfg, &scored, &schedule, baseline.as_ref())?;
+    let static_blend = simulated_returns(cfg, &scored, &schedule, &blend)?;
     Ok(AgentReturns {
         dates: schedule.iter().map(|r| r.trade_date).collect(),
         agent: returns,
         benchmark,
+        static_blend,
     })
+}
+
+/// The baseline `static-blend` (6.12, D-355): at a signal date, equal
+/// fractions of the allocatable tools of the primary-seed row in force, and
+/// no cash.
+struct StaticBlend {
+    ctx: ToolContext,
+    primary_seed: i64,
+    /// The session and the allocatable IDs of each primary-seed row, of any
+    /// status, oldest first.
+    sets: Vec<(NaiveDate, Vec<String>)>,
+}
+
+impl StaticBlend {
+    /// Reads the allocatable set of each primary-seed row of `rows`. A stored
+    /// text that is no JSON array of strings is `ValidateError::Invalid`.
+    fn new(
+        ctx: ToolContext,
+        rows: &[ProposalRow],
+        primary_seed: i64,
+    ) -> Result<StaticBlend, ValidateError> {
+        let mut sets = rows
+            .iter()
+            .filter(|r| r.seed == primary_seed)
+            .map(|r| {
+                let ids: Vec<String> = serde_json::from_str(&r.allocatable_json).map_err(|e| {
+                    ValidateError::Invalid(format!("allocatable set of {}: {e}", r.session))
+                })?;
+                Ok((r.session, ids))
+            })
+            .collect::<Result<Vec<_>, ValidateError>>()?;
+        sets.sort_by_key(|(session, _)| *session);
+        Ok(StaticBlend {
+            ctx,
+            primary_seed,
+            sets,
+        })
+    }
+
+    /// The IDs of the row with the latest session on or before `asof`; no
+    /// such row gives none.
+    fn set_at(&self, asof: NaiveDate) -> &[String] {
+        let end = self.sets.partition_point(|(session, _)| *session <= asof);
+        match self.sets[..end].last() {
+            Some((_, ids)) => ids,
+            None => &[],
+        }
+    }
+}
+
+impl Strategy for StaticBlend {
+    fn id(&self) -> &str {
+        "static-blend"
+    }
+
+    /// The primary seed, as `seed=<n>`.
+    fn params_canonical(&self) -> String {
+        format!("seed={}", self.primary_seed)
+    }
+
+    /// The `Blend` of the IDs of the set in force at `asof`, each with the
+    /// fraction `1 / n`. An empty set gives every universe symbol signal 0.
+    /// An ID that `registry::build` refuses is its error.
+    fn signals(
+        &self,
+        universe: &[Symbol],
+        asof: NaiveDate,
+        view: &dyn HistoryView,
+    ) -> Result<SignalSet, StrategyError> {
+        let ids = self.set_at(asof);
+        if ids.is_empty() {
+            return Ok(SignalSet {
+                asof,
+                signals: universe.iter().map(|s| (s.clone(), 0.0)).collect(),
+                ineligible: Default::default(),
+            });
+        }
+        let fraction = 1.0 / ids.len() as f64;
+        let parts = ids
+            .iter()
+            .map(|id| Ok((fraction, registry::build(id, &self.ctx)?)))
+            .collect::<Result<Vec<(f64, Box<dyn Strategy>)>, StrategyError>>()?;
+        Blend::new(self.id().to_string(), parts).signals(universe, asof, view)
+    }
 }
 
 /// The stored rows of an agent and what its simulation reads: the stored
