@@ -128,7 +128,8 @@ fn scale_weights(weights: Weights, exposure: Decimal) -> Weights {
 
 /// Reads signals, risk and reference closes from the view, then decides.
 /// The sized weights are scaled by the strategy's exposure at the signal
-/// date. A symbol with a nonzero scaled weight or a current position must
+/// date; an exposure below 0 or above 1 is refused before any sizing.
+/// A symbol with a nonzero scaled weight or a current position must
 /// have a bar on the reference date; otherwise the data is not ready.
 pub fn decide(
     inputs: &DecisionInputs,
@@ -138,6 +139,11 @@ pub fn decide(
 ) -> Result<Decision, EngineError> {
     let signals = strategy.signals(&inputs.universe, inputs.signal_date, view)?;
     let exposure = strategy.exposure(inputs.signal_date)?;
+    if exposure < Decimal::ZERO || exposure > Decimal::ONE {
+        return Err(EngineError::Invalid(format!(
+            "exposure {exposure} is outside 0 to 1"
+        )));
+    }
     let risk = estimate_risk(&inputs.universe, inputs.signal_date, view, &p.vol);
     let sized = target_weights(&signals.signals, &risk, &inputs.shortable, &p.sizing);
     let weights = scale_weights(sized, exposure);
