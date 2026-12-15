@@ -10,7 +10,7 @@ use pt_core::view::HistoryView;
 use pt_model::client::ModelClient;
 use pt_model::error::ModelError;
 use pt_model::wire::{request_json, ChatRequest, Message, Role};
-use pt_store::agent::{NewBundle, NewModelCall, NewProposal};
+use pt_store::agent::{BundleRow, NewBundle, NewModelCall, NewProposal};
 use pt_store::db::Store;
 use serde_json::{json, Value};
 
@@ -68,7 +68,7 @@ pub type ViewLoader<'a> = dyn Fn(DateTime<Utc>) -> Result<Box<dyn HistoryView>, 
 /// The view is loaded once,
 /// before any row is written or any request is sent (R-894). A seed with a stored proposal for
 /// `session` is not sent again and reports its stored status; when every seed has one, nothing
-/// is loaded, built or sent. A stored bundle of `session` keeps its `created_at` (R-754). Only
+/// is loaded, built or sent. A stored bundle of `session` is sent as stored (R-754, R-1031). Only
 /// the tools of `agent.tools` that `allowlist` holds are offered for allocation (R-755).
 pub fn propose(
     store: &Store,
@@ -83,7 +83,7 @@ pub fn propose(
     let prompt_sha256 = sha256_hex(SYSTEM_PROMPT);
     let id = current_agent_id(cfg, &seeds, &prompt_sha256);
     // The allocatable set is `agent.tools` intersected with the owner allowlist (D-127, R-755);
-    // the tools outside it are still answered.
+    // the tools outside it are still answered. A stored bundle replaces it by its flags (D-341).
     let allocatable: BTreeSet<String> = cfg
         .agent
         .tools
@@ -91,7 +91,6 @@ pub fn propose(
         .filter(|tool| allowlist.contains(tool))
         .cloned()
         .collect();
-    let allocatable_json = Value::from(Vec::from_iter(allocatable.iter().cloned())).to_string();
     let stored: BTreeMap<i64, String> = store
         .proposals(&id)
         .map_err(|e| AgentError::Store(e.to_string()))?
@@ -110,35 +109,57 @@ pub fn propose(
             outcomes,
         });
     }
-    // The first run of the session fixes `created_at`; a later run reuses it (6.9).
-    let first_created_at = store
+    // The stored bundle of the session is the row of the earliest `created_at`, then the lowest
+    // `sha256`; it is sent as stored and its flags give the allocatable set (6.9, D-341, R-1031).
+    let mut session_rows: Vec<BundleRow> = store
         .bundles(Some(&id))
         .map_err(|e| AgentError::Store(e.to_string()))?
         .into_iter()
         .filter(|bundle| bundle.session == session)
-        .map(|bundle| bundle.created_at)
-        .min();
-    let created_at = match first_created_at {
-        Some(at) => at,
+        .collect();
+    session_rows.sort_by(|x, y| {
+        x.created_at
+            .cmp(&y.created_at)
+            .then_with(|| x.sha256.cmp(&y.sha256))
+    });
+    let stored_bundle = match session_rows.into_iter().next() {
+        Some(row) => {
+            let unreadable =
+                || AgentError::Invalid(format!("stored bundle {} unreadable", row.sha256));
+            let flags = allocatable_flags(&row.body).ok_or_else(unreadable)?;
+            let body = String::from_utf8(row.body.clone()).map_err(|_| unreadable())?;
+            Some((row, flags, body))
+        }
+        None => None,
+    };
+    let created_at = match &stored_bundle {
+        Some((row, _, _)) => row.created_at,
         None => clock.now_utc().trunc_subsecs(0),
     };
     let view = views(created_at)?;
     let max_bytes = usize::try_from(cfg.agent.max_bundle_bytes)
         .map_err(|_| AgentError::Invalid("max_bundle_bytes exceeds usize".to_string()))?;
-    let inputs = load_inputs(store, cfg, &id, &allocatable, session, created_at)?;
-    let body = build(&inputs, max_bytes);
-    let bundle_sha256 = sha256_hex(&body);
-    store
-        .put_bundle(&NewBundle {
-            sha256: &bundle_sha256,
-            agent_id: &id,
-            session,
-            cut_at: inputs.cut_at,
-            created_at,
-            version: BUNDLE_VERSION,
-            body: body.as_bytes(),
-        })
-        .map_err(|e| AgentError::Store(e.to_string()))?;
+    let (allocatable, body, bundle_sha256, cut_at) = match stored_bundle {
+        Some((row, flags, body)) => (flags, body, row.sha256, row.cut_at),
+        None => {
+            let inputs = load_inputs(store, cfg, &id, &allocatable, session, created_at)?;
+            let body = build(&inputs, max_bytes);
+            let bundle_sha256 = sha256_hex(&body);
+            store
+                .put_bundle(&NewBundle {
+                    sha256: &bundle_sha256,
+                    agent_id: &id,
+                    session,
+                    cut_at: inputs.cut_at,
+                    created_at,
+                    version: BUNDLE_VERSION,
+                    body: body.as_bytes(),
+                })
+                .map_err(|e| AgentError::Store(e.to_string()))?;
+            (allocatable, body, bundle_sha256, inputs.cut_at)
+        }
+    };
+    let allocatable_json = Value::from(Vec::from_iter(allocatable.iter().cloned())).to_string();
     let initial = initial_messages(&body, &allocatable);
     let tools = definitions();
     let symbols = cfg
@@ -164,7 +185,7 @@ pub fn propose(
         view: view.as_ref(),
         allocatable: &allocatable,
         session,
-        cut_at: inputs.cut_at,
+        cut_at,
         created_at,
     };
     let max_tool_calls = usize::try_from(cfg.agent.max_tool_calls)
