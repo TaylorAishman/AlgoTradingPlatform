@@ -4,14 +4,16 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::sync::Arc;
 
-use chrono::{DateTime, Duration, NaiveDate, Utc};
+use chrono::{DateTime, Datelike, Duration, NaiveDate, Utc};
 use pt_config::config::Config;
 use pt_core::types::Symbol;
 use pt_core::view::{FeatureName, HistoryView};
 use pt_store::db::Store;
 use pt_store::pit::{RecordQuery, RecordRow};
+use pt_strategy::estimate::{estimate_risk, VolParams};
 use pt_strategy::registry::{self, UniverseKind};
 use pt_text::normalize::clean;
+use rust_decimal::prelude::ToPrimitive;
 use serde_json::{json, Map, Value};
 
 use crate::bundle::{instant_text, UniverseRow};
@@ -23,6 +25,14 @@ use crate::toolspec::ToolCall;
 /// The `kind` of a `list_strategies` entry, the text of a `universe` row (D-235).
 const ETF_KIND: &str = "etf";
 const STOCK_KIND: &str = "stock";
+
+/// The answer of `vol_state` for a symbol without a close through the session (R-758).
+const NO_BARS: &str = "no bars";
+/// The closes `vol_state` reads for one month: 31 days and the close before the first (Arch 6.8).
+const MONTH_CLOSES: usize = 32;
+/// `rv_month` scales the month's J returns to 22 sessions, then annualises by 12 (Arch 6.8).
+const MONTH_SESSIONS: f64 = 22.0;
+const MONTHS_PER_YEAR: f64 = 12.0;
 
 /// What a tool reads: the store, the config and the market view, as of one bundle (Arch 6.6).
 pub struct ToolEnv<'a> {
@@ -78,6 +88,7 @@ pub fn execute(call: &ToolCall, env: &ToolEnv) -> String {
         ToolCall::Features { symbol, name } => features(env, symbol, name),
         ToolCall::ListStrategies => list_strategies(env),
         ToolCall::StrategySignals { id } => strategy_signals(env, id),
+        ToolCall::VolState { symbol } => vol_state(env, symbol),
         _ => Err(AgentError::Tool("tool not available".to_string())),
     };
     match answer {
@@ -243,4 +254,82 @@ fn strategy_signals(env: &ToolEnv, id: &str) -> Result<Value, AgentError> {
         "ineligible": Value::Object(ineligible),
         "signals": Value::Object(signals),
     }))
+}
+
+/// The `vol_state` result (Arch 6.8, information only, D-141): `ewma`, the `estimate_risk`
+/// volatility of `symbol` at the session with the config's `VolParams`; `rv_month` over the
+/// returns of the last complete calendar month; `scale_target = sizing.target_vol / ewma`;
+/// `scale_inverse_variance = 1 / rv_month^2`. A figure that cannot be formed is `null`. A
+/// symbol with no close through the session gives `{"error":"no bars"}`.
+fn vol_state(env: &ToolEnv, symbol: &Symbol) -> Result<Value, AgentError> {
+    if env.view.adj_closes(symbol, env.session, 1).is_empty() {
+        return Ok(json!({ "error": NO_BARS }));
+    }
+    let risk = estimate_risk(
+        std::slice::from_ref(symbol),
+        env.session,
+        env.view,
+        &vol_params(env.cfg)?,
+    );
+    let ewma = risk.vols.get(symbol).copied();
+    let target_vol = env.cfg.sizing.target_vol.to_f64().ok_or_else(|| {
+        AgentError::Invalid("sizing.target_vol is not a finite number".to_string())
+    })?;
+    let rv_month = month_volatility(env, symbol);
+    Ok(json!({
+        "ewma": finite(ewma),
+        "rv_month": finite(rv_month),
+        "scale_inverse_variance": finite(rv_month.map(|rv| 1.0 / (rv * rv))),
+        "scale_target": finite(ewma.map(|vol| target_vol / vol)),
+    }))
+}
+
+/// The `VolParams` of `[strategy]`, mapped as `tool_context` maps them. `tool_context` is not
+/// called: it needs the stored calendar, which `vol_state` does not read.
+fn vol_params(cfg: &Config) -> Result<VolParams, AgentError> {
+    let strategy = &cfg.strategy;
+    let min_obs = usize::try_from(strategy.vol_min_obs).map_err(|_| {
+        AgentError::Invalid("strategy.vol_min_obs does not fit a count".to_string())
+    })?;
+    let max_obs = usize::try_from(strategy.vol_max_obs).map_err(|_| {
+        AgentError::Invalid("strategy.vol_max_obs does not fit a count".to_string())
+    })?;
+    Ok(VolParams {
+        com_days: f64::from(strategy.vol_com_days),
+        annualization: f64::from(strategy.vol_annualization),
+        min_obs,
+        max_obs,
+    })
+}
+
+/// `sqrt(12 * (22 / J) * sum r_j^2)` over the J daily returns dated in the calendar month before
+/// the session's month; a return's previous close may lie in the month before. `None` when J < 2.
+fn month_volatility(env: &ToolEnv, symbol: &Symbol) -> Option<f64> {
+    let month_start = env.session.with_day(1)?;
+    let last_day = month_start.pred_opt()?;
+    let first_day = last_day.with_day(1)?;
+    let closes = env.view.adj_closes(symbol, last_day, MONTH_CLOSES);
+    let mut count: u32 = 0;
+    let mut sum_squares = 0.0;
+    for pair in closes.windows(2) {
+        let (date, close) = pair[1];
+        if date >= first_day {
+            let r = close / pair[0].1 - 1.0;
+            sum_squares += r * r;
+            count += 1;
+        }
+    }
+    if count < 2 {
+        return None;
+    }
+    let j = f64::from(count);
+    Some((MONTHS_PER_YEAR * (MONTH_SESSIONS / j) * sum_squares).sqrt())
+}
+
+/// A figure written as a JSON number, or `null` when it is absent, zero-divided or not finite.
+fn finite(value: Option<f64>) -> Value {
+    match value {
+        Some(x) if x.is_finite() => json!(x),
+        _ => Value::Null,
+    }
 }
