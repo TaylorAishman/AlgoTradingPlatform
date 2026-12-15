@@ -123,4 +123,14 @@ impl Strategy for StoredAgent<'_> {
         }
         Blend::new(self.agent_id.clone(), parts).signals(universe, asof, view)
     }
+
+    /// 1 minus the cash fraction of the allocation in force at `asof`, the
+    /// same allocation `signals` reads (R-1046). No stored allocation gives 1.
+    /// The tool IDs are not built, so an unknown ID does not stop it.
+    fn exposure(&self, asof: NaiveDate) -> Result<Decimal, StrategyError> {
+        let Some(allocation) = self.allocation(asof)? else {
+            return Ok(Decimal::ONE);
+        };
+        Ok(Decimal::ONE - allocation.cash)
+    }
 }
