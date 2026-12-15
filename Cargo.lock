@@ -1013,6 +1013,7 @@ dependencies = [
  "chrono",
  "pt-calendar",
  "pt-core",
+ "rust_decimal",
  "thiserror",
 ]
 
