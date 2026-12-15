@@ -1,14 +1,24 @@
 //! The evaluation of a stored agent: which sessions are scored, and the
 //! statistics over them (architecture 6.12).
 
+use std::collections::BTreeSet;
+
 use chrono::NaiveDate;
+use pt_agent::stored::StoredAgent;
 use pt_calendar::calendar::TradingCalendar;
+use pt_calendar::schedule::Rebalance;
 use pt_config::config::Config;
 use pt_core::types::{PriceBasis, Symbol};
 use pt_core::view::MarketView;
 use pt_data::view::StoreView;
+use pt_engine::decision::params_from_config;
+use pt_engine::schedule::run_backtest;
+use pt_engine::simulate::SimConfig;
+use pt_stats::descriptive::returns_from_equity;
 use pt_store::agent::ProposalRow;
 use pt_store::db::Store;
+use pt_strategy::strategy::Strategy;
+use rust_decimal::prelude::ToPrimitive;
 
 use crate::error::ValidateError;
 
@@ -62,28 +72,13 @@ pub fn evaluate_agent(
     cfg: &Config,
     agent_id: &str,
 ) -> Result<AgentEval, ValidateError> {
-    let rows = store.proposals(agent_id)?;
-    let Some(first_session) = rows.iter().map(|r| r.session).min() else {
-        return Err(ValidateError::Invalid(format!(
-            "agent {agent_id:?} has no stored proposal"
-        )));
-    };
-    let primary_seed = primary_seed(cfg)?;
-    let start = match cfg.model.training_cutoff {
-        Some(cutoff) => cutoff.max(first_session),
-        None => first_session,
-    };
-    let calendar = store.calendar()?;
-    let candidates = scored_sessions(&calendar, &rows, primary_seed, start);
-    let symbols = bound_symbols(cfg)?;
-    let view = StoreView::load(store, &symbols, &cfg.data.feed, PriceBasis::Adjusted, None)?;
-    let scored = cut_at_missing_bar(&calendar, &view, &symbols, candidates);
-    let counts = StatusCounts::of(&rows, primary_seed, scored);
+    let scored = Scored::load(store, cfg, agent_id)?;
+    let counts = StatusCounts::of(&scored.rows, scored.primary_seed, &scored.sessions);
 
     Ok(AgentEval {
         agent_id: agent_id.to_string(),
-        first_session,
-        scored_sessions: scored.len(),
+        first_session: scored.first_session,
+        scored_sessions: scored.sessions.len(),
         proposals: counts.proposals,
         invalid: counts.invalid,
         errors: counts.errors,
@@ -100,6 +95,151 @@ pub fn evaluate_agent(
         bundle_mismatches: 0,
         backfilled_records: 0,
     })
+}
+
+/// The dated raw daily returns of an agent over its scored sessions.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AgentReturns {
+    /// `next_session` of each scored session, oldest first.
+    pub dates: Vec<NaiveDate>,
+    /// The return of the agent dated by the entry of `dates` at the same index.
+    pub agent: Vec<f64>,
+}
+
+/// The returns of the stored agent `agent_id` over the scored sessions of
+/// `evaluate_agent` (R-849, R-1051, D-353, D-354).
+///
+/// The `StoredAgent` of the primary seed is simulated by `run_backtest` with
+/// one rebalance per scored session `s`, traded on `next_session(s)`, from the
+/// first scored session to the next session of the last, with
+/// `backtest.initial_capital`, the cost `cost.shadow` and the adjusted view of
+/// `evaluate_agent`. `agent[i]` is the return of the equity on `dates[i]`;
+/// no risk-free rate is subtracted. No scored session gives empty vectors.
+/// The errors are those of `evaluate_agent`; a stored agent that cannot be
+/// built is `ValidateError::Invalid`, and a failed simulation
+/// `ValidateError::Engine`.
+pub fn agent_returns(
+    store: &Store,
+    cfg: &Config,
+    agent_id: &str,
+) -> Result<AgentReturns, ValidateError> {
+    let scored = Scored::load(store, cfg, agent_id)?;
+    let schedule = scored.schedule()?;
+    let agent = StoredAgent::new(store, cfg, agent_id.to_string(), cfg.data.start)
+        .map_err(|e| ValidateError::Invalid(format!("stored agent: {e}")))?;
+    let returns = simulated_returns(cfg, &scored, &schedule, &agent)?;
+    Ok(AgentReturns {
+        dates: schedule.iter().map(|r| r.trade_date).collect(),
+        agent: returns,
+    })
+}
+
+/// The stored rows of an agent and what its simulation reads: the stored
+/// calendar, the universe, the adjusted view and the scored sessions.
+struct Scored {
+    rows: Vec<ProposalRow>,
+    first_session: NaiveDate,
+    primary_seed: i64,
+    calendar: TradingCalendar,
+    universe: Vec<Symbol>,
+    view: StoreView,
+    /// The scored sessions, oldest first (R-1049, R-1050).
+    sessions: Vec<NaiveDate>,
+}
+
+impl Scored {
+    /// Reads the proposals of `agent_id`, the stored calendar and the bars,
+    /// and selects the scored sessions. No proposal is
+    /// `ValidateError::Invalid`, no stored session `ValidateError::Store`, a
+    /// failed load of the bars `ValidateError::Data`.
+    fn load(store: &Store, cfg: &Config, agent_id: &str) -> Result<Scored, ValidateError> {
+        let rows = store.proposals(agent_id)?;
+        let Some(first_session) = rows.iter().map(|r| r.session).min() else {
+            return Err(ValidateError::Invalid(format!(
+                "agent {agent_id:?} has no stored proposal"
+            )));
+        };
+        let primary_seed = primary_seed(cfg)?;
+        let start = match cfg.model.training_cutoff {
+            Some(cutoff) => cutoff.max(first_session),
+            None => first_session,
+        };
+        let calendar = store.calendar()?;
+        let candidates = scored_sessions(&calendar, &rows, primary_seed, start);
+        let universe = universe_symbols(cfg)?;
+        let symbols = bound_symbols(cfg, &universe)?;
+        let view = StoreView::load(store, &symbols, &cfg.data.feed, PriceBasis::Adjusted, None)?;
+        let sessions = cut_at_missing_bar(&calendar, &view, &symbols, candidates).to_vec();
+        Ok(Scored {
+            rows,
+            first_session,
+            primary_seed,
+            calendar,
+            universe,
+            view,
+            sessions,
+        })
+    }
+
+    /// One rebalance per scored session, traded on its next session.
+    fn schedule(&self) -> Result<Vec<Rebalance>, ValidateError> {
+        self.sessions
+            .iter()
+            .map(|&session| {
+                let Some(next) = self.calendar.next_session(session) else {
+                    return Err(ValidateError::Invalid(format!(
+                        "no stored session after {session}"
+                    )));
+                };
+                Ok(Rebalance {
+                    signal_date: session,
+                    trade_date: next,
+                })
+            })
+            .collect()
+    }
+}
+
+/// The daily returns of `strategy` simulated on `schedule`, one per
+/// rebalance: from the signal date of the first to the trade date of the
+/// last, with `backtest.initial_capital` and `cost.shadow` (6.12). An empty
+/// schedule gives no return.
+fn simulated_returns(
+    cfg: &Config,
+    scored: &Scored,
+    schedule: &[Rebalance],
+    strategy: &dyn Strategy,
+) -> Result<Vec<f64>, ValidateError> {
+    let (Some(first), Some(last)) = (schedule.first(), schedule.last()) else {
+        return Ok(Vec::new());
+    };
+    let params = params_from_config(cfg);
+    let sim = SimConfig {
+        start: first.signal_date,
+        end: last.trade_date,
+        initial_capital: cfg.backtest.initial_capital,
+        cost: cfg.cost.shadow,
+        limits: params.limits.clone(),
+        universe: scored.universe.clone(),
+    };
+    let result = run_backtest(
+        &sim,
+        schedule,
+        &shortable_symbols(cfg, &scored.universe),
+        strategy,
+        &scored.view,
+        &scored.calendar,
+        &params,
+    )?;
+    let equity = result
+        .equity
+        .iter()
+        .map(|(_, e)| {
+            e.to_f64()
+                .ok_or_else(|| ValidateError::Invalid(format!("equity {e} does not fit in f64")))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(returns_from_equity(&equity))
 }
 
 /// The first entry of `model.seeds` (D-169), as the stored seed type.
@@ -134,14 +274,29 @@ fn scored_sessions<'a>(
     calendar.sessions_between(first, last)
 }
 
-/// The `[[universe]]` symbols in config order, then `strategy.risk_free_symbol`
-/// unless the universe holds it: the symbols of the simulation view (6.12).
-fn bound_symbols(cfg: &Config) -> Result<Vec<Symbol>, ValidateError> {
-    let mut symbols = cfg
-        .universe
+/// The `[[universe]]` symbols in config order.
+fn universe_symbols(cfg: &Config) -> Result<Vec<Symbol>, ValidateError> {
+    cfg.universe
         .iter()
         .map(|item| symbol(&item.symbol))
-        .collect::<Result<Vec<_>, _>>()?;
+        .collect()
+}
+
+/// The symbols of `universe`, the `[[universe]]` symbols in config order,
+/// whose entry is shortable.
+fn shortable_symbols(cfg: &Config, universe: &[Symbol]) -> BTreeSet<Symbol> {
+    cfg.universe
+        .iter()
+        .zip(universe)
+        .filter(|(item, _)| item.shortable)
+        .map(|(_, s)| s.clone())
+        .collect()
+}
+
+/// `universe`, then `strategy.risk_free_symbol` unless the universe holds it:
+/// the symbols of the simulation view (6.12).
+fn bound_symbols(cfg: &Config, universe: &[Symbol]) -> Result<Vec<Symbol>, ValidateError> {
+    let mut symbols = universe.to_vec();
     let risk_free = symbol(&cfg.strategy.risk_free_symbol)?;
     if !symbols.contains(&risk_free) {
         symbols.push(risk_free);
