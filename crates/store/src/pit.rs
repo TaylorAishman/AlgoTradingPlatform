@@ -522,6 +522,18 @@ impl Store {
         latest.as_deref().map(text_instant).transpose()
     }
 
+    /// The latest `started_at` among the status 200 fetches of the source, over every
+    /// request key (D-328).
+    pub fn last_source_fetch_ok(&self, source: &str) -> Result<Option<DateTime<Utc>>, StoreError> {
+        let latest: Option<String> = self.conn.query_row(
+            "SELECT MAX(started_at) FROM fetches
+             WHERE source = ?1 AND status = 200",
+            params![source],
+            |r| r.get(0),
+        )?;
+        latest.as_deref().map(text_instant).transpose()
+    }
+
     /// The stored body of a payload, byte for byte; `None` for an unknown hash.
     pub fn payload(&self, sha256: &str) -> Result<Option<Vec<u8>>, StoreError> {
         Ok(self

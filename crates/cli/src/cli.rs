@@ -194,6 +194,16 @@ pub enum SignoffCmd {
 pub enum IngestCmd {
     /// Fetch every configured source once and print one line per source
     Tick,
+    /// Derive documents and features once and print one line of counts
+    Derive,
+    /// Print the last successful fetch and the record counts of each source
+    Status,
+    /// Fetch the first request of one source and print the shape of the response
+    Probe {
+        /// The configured source to probe
+        #[arg(long)]
+        source: String,
+    },
 }
 
 #[derive(Debug, Subcommand)]
