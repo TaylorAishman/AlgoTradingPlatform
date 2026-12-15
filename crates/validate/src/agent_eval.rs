@@ -1,9 +1,8 @@
 //! The evaluation of a stored agent: which sessions are scored, and the
 //! statistics over them (architecture 6.12).
 
-use std::collections::BTreeSet;
-
 use chrono::NaiveDate;
+use pt_calendar::calendar::TradingCalendar;
 use pt_config::config::Config;
 use pt_store::agent::ProposalRow;
 use pt_store::db::Store;
@@ -44,10 +43,13 @@ pub struct AgentEval {
 
 /// Evaluates the stored proposals of `agent_id`.
 ///
-/// The scored sessions are the sessions of the primary seed's proposals
-/// strictly after the later of `model.training_cutoff` and the session of the
-/// agent's first proposal (R-848, D-153). An agent without proposals returns
-/// `ValidateError::Invalid`.
+/// The scored sessions are the stored calendar sessions strictly after the
+/// later of `model.training_cutoff` and the session of the agent's first
+/// proposal, and on or before the last session that holds a primary-seed
+/// proposal of any status (R-848, R-1049, D-153, D-351). `proposals`,
+/// `invalid` and `errors` count the primary-seed rows of the scored sessions.
+/// An agent without proposals returns `ValidateError::Invalid`; a store
+/// without a stored session returns `ValidateError::Store`.
 pub fn evaluate_agent(
     store: &Store,
     cfg: &Config,
@@ -64,15 +66,17 @@ pub fn evaluate_agent(
         Some(cutoff) => cutoff.max(first_session),
         None => first_session,
     };
-    let scored = scored_sessions(&rows, primary_seed, start);
+    let calendar = store.calendar()?;
+    let scored = scored_sessions(&calendar, &rows, primary_seed, start);
+    let counts = StatusCounts::of(&rows, primary_seed, scored);
 
     Ok(AgentEval {
         agent_id: agent_id.to_string(),
         first_session,
         scored_sessions: scored.len(),
-        proposals: 0,
-        invalid: 0,
-        errors: 0,
+        proposals: counts.proposals,
+        invalid: counts.invalid,
+        errors: counts.errors,
         sharpe: None,
         vs_static_blend: None,
         vs_benchmark: None,
@@ -97,15 +101,56 @@ fn primary_seed(cfg: &Config) -> Result<i64, ValidateError> {
         .map_err(|_| ValidateError::Invalid(format!("model.seeds[0] {first} exceeds i64::MAX")))
 }
 
-/// The distinct sessions, oldest first, of the primary seed's proposals of
-/// any status strictly after `start`.
-fn scored_sessions(
+/// The stored calendar sessions, oldest first, strictly after `start` and on
+/// or before the last session of a primary-seed row of any status (R-1049).
+/// Without a primary-seed row there is none.
+fn scored_sessions<'a>(
+    calendar: &'a TradingCalendar,
     rows: &[ProposalRow],
     primary_seed: i64,
     start: NaiveDate,
-) -> BTreeSet<NaiveDate> {
-    rows.iter()
-        .filter(|r| r.seed == primary_seed && r.session > start)
+) -> &'a [NaiveDate] {
+    let last = rows
+        .iter()
+        .filter(|r| r.seed == primary_seed)
         .map(|r| r.session)
-        .collect()
+        .max();
+    let Some(last) = last else {
+        return &[];
+    };
+    let Some(first) = start.succ_opt() else {
+        return &[];
+    };
+    calendar.sessions_between(first, last)
+}
+
+/// The primary-seed rows of the scored sessions, by status (R-1049).
+struct StatusCounts {
+    proposals: usize,
+    invalid: usize,
+    errors: usize,
+}
+
+impl StatusCounts {
+    /// Counts the rows of `primary_seed` whose session is one of `scored`. A
+    /// session holds at most one row of a seed.
+    fn of(rows: &[ProposalRow], primary_seed: i64, scored: &[NaiveDate]) -> Self {
+        let mut counts = StatusCounts {
+            proposals: 0,
+            invalid: 0,
+            errors: 0,
+        };
+        let scored_rows = rows
+            .iter()
+            .filter(|r| r.seed == primary_seed && scored.binary_search(&r.session).is_ok());
+        for row in scored_rows {
+            counts.proposals += 1;
+            match row.status.as_str() {
+                "invalid" => counts.invalid += 1,
+                "error" => counts.errors += 1,
+                _ => {}
+            }
+        }
+        counts
+    }
 }
