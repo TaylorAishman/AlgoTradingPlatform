@@ -63,7 +63,7 @@ const SESTM_SCORE_NAME: &str = "sestm_score";
 const SESTM_SCORE_VERSION: u32 = 1;
 
 /// The name of the stored SESTM text model (R-730, R-731).
-const SESTM_MODEL_NAME: &str = "sestm";
+pub(crate) const SESTM_MODEL_NAME: &str = "sestm";
 
 /// The record field that tags a headline with its symbols, separated by `,`
 /// (R-730).
@@ -428,7 +428,7 @@ fn sestm_mean(
 /// `symbols` of its record, split at `,`, each tag trimmed and mapped by
 /// `stock_symbol`. `None` when the field is absent, the stored fields are not
 /// a JSON object of strings, or the tags map to no stock or to more than one.
-fn tagged_stock<'a>(cfg: &'a Config, fields_json: &str) -> Option<&'a str> {
+pub(crate) fn tagged_stock<'a>(cfg: &'a Config, fields_json: &str) -> Option<&'a str> {
     let parsed: Result<BTreeMap<String, String>, _> = serde_json::from_str(fields_json);
     let symbols = parsed.ok()?.remove(SYMBOLS_FIELD)?;
     let stocks: BTreeSet<&str> = symbols
@@ -690,7 +690,7 @@ fn earlier_headlines(store: &Store, record: &RecordRow) -> Result<Vec<ScopedDocu
 
 /// The rows of `rows` of the greatest sanitiser version of their record, in
 /// their order (Arch 6.8 "Document readers, exact", Reader rule).
-fn latest_versions(rows: Vec<ScopedDocument>) -> Vec<ScopedDocument> {
+pub(crate) fn latest_versions(rows: Vec<ScopedDocument>) -> Vec<ScopedDocument> {
     let greatest: BTreeMap<i64, u32> = rows.iter().fold(BTreeMap::new(), |mut greatest, row| {
         let version = greatest.entry(row.document.record_id).or_insert(0);
         *version = (*version).max(row.document.sanitizer_version);
