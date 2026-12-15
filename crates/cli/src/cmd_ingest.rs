@@ -2,17 +2,19 @@
 //! stored records.
 
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use chrono::SecondsFormat;
+use pt_alpaca::http::HttpClient;
 use pt_alpaca::limiter::{Sleeper, ThreadSleeper};
 use pt_config::config::Config;
 use pt_config::secrets::{load_source_secrets, Secret};
-use pt_config::sources::{RecordKind as SourceKind, SourceCfg};
+use pt_config::sources::{RecordKind as SourceKind, SourceCfg, Transport as SourceTransport};
 use pt_core::clock::{Clock, SystemClock};
 use pt_data::derive::derive;
 use pt_sources::tick::{probe, tick, Transports};
-use pt_sources::transport::HttpTransport;
+use pt_sources::transport::{AlpacaTransport, FileTransport, HttpTransport, Transport};
 use pt_store::db::Store;
 use pt_store::pit::{RecordKind, RecordQuery};
 
@@ -97,15 +99,19 @@ fn ingest_derive() -> anyhow::Result<i32> {
 
 /// Fetch every source once and print one line per source, in config order.
 /// Runs whatever `ingest.enabled` says. Exits 1 when any source counts an
-/// error, else 0. A refused `PT_SOURCE_URL_<NAME>` exits 1 before any request.
+/// error, else 0. A refused `PT_SOURCE_URL_<NAME>`, or an `alpaca` source
+/// without a usable client, exits 1 before any request.
 fn ingest_tick() -> anyhow::Result<i32> {
     let cfg = wiring::load_config()?;
     let http = http_transport(&cfg)?;
+    let client = alpaca_client(&cfg)?;
+    let alpaca = client.as_ref().map(AlpacaTransport::new);
+    let file = file_transport()?;
     let store = wiring::open_store(&cfg.run.db_path)?;
     let transports = Transports {
         http: Some(&http),
-        alpaca: None,
-        file: None,
+        alpaca: alpaca.as_ref().map(|t| t as &dyn Transport),
+        file: Some(&file),
     };
     let reports = tick(&store, &cfg, &transports, &SystemClock)?;
     let mut code = 0;
@@ -136,10 +142,13 @@ fn ingest_tick() -> anyhow::Result<i32> {
 fn ingest_probe(source: &str) -> anyhow::Result<i32> {
     let cfg = wiring::load_config()?;
     let http = http_transport(&cfg)?;
+    let client = alpaca_client(&cfg)?;
+    let alpaca = client.as_ref().map(AlpacaTransport::new);
+    let file = file_transport()?;
     let transports = Transports {
         http: Some(&http),
-        alpaca: None,
-        file: None,
+        alpaca: alpaca.as_ref().map(|t| t as &dyn Transport),
+        file: Some(&file),
     };
     let text = probe(&cfg, &transports, source, &SystemClock)?;
     if !text.is_empty() {
@@ -159,6 +168,33 @@ fn http_transport(cfg: &Config) -> anyhow::Result<HttpTransport> {
         source_base_urls(cfg),
     )?;
     Ok(http)
+}
+
+/// The Alpaca client of the `ingest` commands, built with `wiring::build_client`
+/// when a configured source has `transport = "alpaca"` (R-875), else none.
+/// Without keys, or with a host override that is not loopback, it fails, so
+/// the command exits 1 before any request and before the store is opened.
+fn alpaca_client(cfg: &Config) -> anyhow::Result<Option<HttpClient>> {
+    let wanted = cfg
+        .sources
+        .iter()
+        .any(|source| source.transport == SourceTransport::Alpaca);
+    if !wanted {
+        return Ok(None);
+    }
+    let client = wiring::build_client(cfg.data.max_requests_per_minute)?;
+    Ok(Some(client))
+}
+
+/// The file transport of the `ingest` commands. Its root is the directory part
+/// of the config path, or `.` when the path has none (R-875).
+fn file_transport() -> anyhow::Result<FileTransport> {
+    let config = wiring::config_path()?;
+    let root = match config.parent() {
+        Some(dir) if !dir.as_os_str().is_empty() => dir.to_path_buf(),
+        _ => PathBuf::from("."),
+    };
+    Ok(FileTransport::new(root))
 }
 
 /// The source keys of table `[sources]` of the file named by `PT_SECRETS_FILE`
