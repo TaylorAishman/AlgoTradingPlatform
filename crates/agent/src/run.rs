@@ -92,9 +92,16 @@ pub fn propose(
         .map(|inst| Symbol::new(&inst.symbol))
         .collect::<Result<BTreeSet<Symbol>, _>>()
         .map_err(|e| AgentError::Invalid(e.to_string()))?;
+    let stocks = cfg
+        .stocks
+        .iter()
+        .map(|stock| Symbol::new(&stock.symbol))
+        .collect::<Result<BTreeSet<Symbol>, _>>()
+        .map_err(|e| AgentError::Invalid(e.to_string()))?;
     let limits = ToolLimits {
         tools: &cfg.agent.tools,
         symbols: &symbols,
+        stocks: &stocks,
     };
     let env = ToolEnv {
         store,
