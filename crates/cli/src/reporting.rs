@@ -1,14 +1,11 @@
 //! The report inputs, assembled in one place for `run` and `report`.
 
-use crate::strategies::StoredTsmom;
-use anyhow::Context;
+use crate::strategies::running_strategy;
 use chrono::Utc;
 use pt_config::config::Config;
-use pt_core::types::Symbol;
 use pt_ops::report::{write_status, ReportInputs};
 use pt_shadow::fidelity::fidelity;
 use pt_store::db::Store;
-use pt_strategy::tsmom::TsmomParams;
 use std::path::PathBuf;
 
 /// Write `status.md` and `status.json` and return their paths.
@@ -20,12 +17,7 @@ pub fn write_report(
     stage: &str,
     validation_signoff: Option<&str>,
 ) -> anyhow::Result<(PathBuf, PathBuf)> {
-    let params = TsmomParams {
-        lookback_months: cfg.strategy.lookback_months.clone(),
-        risk_free_symbol: Symbol::new(&cfg.strategy.risk_free_symbol)
-            .context("strategy.risk_free_symbol")?,
-    };
-    let strategy = StoredTsmom::new(store, params, cfg.data.start)?;
+    let strategy = running_strategy(store, cfg)?;
     let f = fidelity(store, cfg, &strategy)?;
     let rows: Vec<(String, String)> = [
         ("n_sessions", f.n_sessions.to_string()),

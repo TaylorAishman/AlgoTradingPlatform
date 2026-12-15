@@ -1,16 +1,13 @@
 //! `cancel-open` and `flatten` commands.
 
-use anyhow::Context;
 use pt_core::clock::SystemClock;
-use pt_core::types::Symbol;
 use pt_gate::gate::Gate;
 use pt_live::context::LiveContext;
 use pt_live::error::LiveError;
 use pt_ops::alert::Alerter;
-use pt_strategy::tsmom::TsmomParams;
 
 use crate::cli::ConfirmArgs;
-use crate::strategies::StoredTsmom;
+use crate::strategies::running_strategy;
 use crate::wiring;
 
 /// Lines to print and the exit code.
@@ -65,13 +62,7 @@ fn kill_switch(
         ],
     );
     let gate = Gate::new(owner);
-    // The kill switch only needs the strategy's id; the calendar is unused.
-    let params = TsmomParams {
-        lookback_months: cfg.strategy.lookback_months.clone(),
-        risk_free_symbol: Symbol::new(&cfg.strategy.risk_free_symbol)
-            .context("strategy.risk_free_symbol")?,
-    };
-    let strategy = StoredTsmom::new(&store, params, cfg.data.start)?;
+    let strategy = running_strategy(&store, &cfg)?;
     let clock = SystemClock;
     let ctx = LiveContext {
         store: &store,

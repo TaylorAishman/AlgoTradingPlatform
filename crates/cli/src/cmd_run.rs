@@ -2,10 +2,8 @@
 
 use std::path::Path;
 
-use anyhow::Context;
 use clap::Args;
 use pt_core::clock::{Clock, SystemClock};
-use pt_core::types::Symbol;
 use pt_gate::gate::Gate;
 use pt_live::context::LiveContext;
 use pt_live::cycle::{run_cycle, RunStatus};
@@ -14,10 +12,9 @@ use pt_live::lock::acquire_run_lock;
 use pt_live::slots::slot_due;
 use pt_ops::alert::Alerter;
 use pt_shadow::{daily, slippage};
-use pt_strategy::tsmom::TsmomParams;
 
 use crate::reporting;
-use crate::strategies::StoredTsmom;
+use crate::strategies::running_strategy;
 use crate::wiring;
 
 /// The version recorded with every run.
@@ -70,12 +67,7 @@ pub fn run(args: &RunArgs) -> anyhow::Result<i32> {
     let stage = owner.stage.as_str();
     let signoff = owner.validation_signoff.clone();
     let gate = Gate::new(owner);
-    let params = TsmomParams {
-        lookback_months: cfg.strategy.lookback_months.clone(),
-        risk_free_symbol: Symbol::new(&cfg.strategy.risk_free_symbol)
-            .context("strategy.risk_free_symbol")?,
-    };
-    let strategy = StoredTsmom::new(&store, params, cfg.data.start)?;
+    let strategy = running_strategy(&store, &cfg)?;
     let clock = SystemClock;
 
     let ctx = LiveContext {
