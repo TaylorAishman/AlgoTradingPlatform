@@ -8,12 +8,14 @@ use chrono::{DateTime, Datelike, Duration, NaiveDate, Utc};
 use pt_config::config::Config;
 use pt_core::types::Symbol;
 use pt_core::view::{FeatureName, HistoryView};
+use pt_stats::changepoint::{bocpd, BocpdParams};
 use pt_store::db::Store;
 use pt_store::pit::{RecordQuery, RecordRow};
 use pt_strategy::estimate::{estimate_risk, VolParams};
 use pt_strategy::registry::{self, UniverseKind};
 use pt_text::normalize::clean;
 use rust_decimal::prelude::ToPrimitive;
+use rust_decimal::Decimal;
 use serde_json::{json, Map, Value};
 
 use crate::bundle::{instant_text, UniverseRow};
@@ -26,13 +28,18 @@ use crate::toolspec::ToolCall;
 const ETF_KIND: &str = "etf";
 const STOCK_KIND: &str = "stock";
 
-/// The answer of `vol_state` for a symbol without a close through the session (R-758).
+/// The answer of `vol_state` and `regime` for a symbol without the closes they need (R-758,
+/// R-737).
 const NO_BARS: &str = "no bars";
 /// The closes `vol_state` reads for one month: 31 days and the close before the first (Arch 6.8).
 const MONTH_CLOSES: usize = 32;
 /// `rv_month` scales the month's J returns to 22 sessions, then annualises by 12 (Arch 6.8).
 const MONTH_SESSIONS: f64 = 22.0;
 const MONTHS_PER_YEAR: f64 = 12.0;
+/// The closes `regime` reads: 504 daily returns and the close before the first (R-737).
+const REGIME_CLOSES: usize = 505;
+/// The tail mass of `regime`'s run-length distribution (D-152, R-737).
+const REGIME_TAIL_MASS: f64 = 0.0001;
 
 /// What a tool reads: the store, the config and the market view, as of one bundle (Arch 6.6).
 pub struct ToolEnv<'a> {
@@ -89,7 +96,7 @@ pub fn execute(call: &ToolCall, env: &ToolEnv) -> String {
         ToolCall::ListStrategies => list_strategies(env),
         ToolCall::StrategySignals { id } => strategy_signals(env, id),
         ToolCall::VolState { symbol } => vol_state(env, symbol),
-        _ => Err(AgentError::Tool("tool not available".to_string())),
+        ToolCall::Regime { symbol } => regime(env, symbol),
     };
     match answer {
         Ok(value) => value.to_string(),
@@ -282,6 +289,43 @@ fn vol_state(env: &ToolEnv, symbol: &Symbol) -> Result<Value, AgentError> {
         "scale_inverse_variance": finite(rv_month.map(|rv| 1.0 / (rv * rv))),
         "scale_target": finite(ewma.map(|vol| target_vol / vol)),
     }))
+}
+
+/// The `regime` result (Arch 6.8, D-152): the `bocpd` run-length summary of the simple returns
+/// of the last 505 closes of `symbol` through the session, with `tools.bocpd_lambda`,
+/// `tools.bocpd_a`, `tools.bocpd_b` and tail mass 0.0001. Fewer than 2 closes give
+/// `{"error":"no bars"}`.
+fn regime(env: &ToolEnv, symbol: &Symbol) -> Result<Value, AgentError> {
+    let closes = env.view.adj_closes(symbol, env.session, REGIME_CLOSES);
+    if closes.len() < 2 {
+        return Ok(json!({ "error": NO_BARS }));
+    }
+    let returns: Vec<f64> = closes
+        .windows(2)
+        .map(|pair| pair[1].1 / pair[0].1 - 1.0)
+        .collect();
+    let tools = &env.cfg.tools;
+    let params = BocpdParams {
+        lambda: decimal_f64(tools.bocpd_lambda, "tools.bocpd_lambda")?,
+        a: decimal_f64(tools.bocpd_a, "tools.bocpd_a")?,
+        b: decimal_f64(tools.bocpd_b, "tools.bocpd_b")?,
+        tail_mass: REGIME_TAIL_MASS,
+    };
+    let summary = bocpd(&returns, &params).map_err(|e| AgentError::Invalid(e.to_string()))?;
+    Ok(json!({
+        "expected_run_length": summary.expected_run_length,
+        "map_run_length": summary.map_run_length,
+        "n": summary.n,
+        "p_run_under_5": summary.p_run_under_5,
+        "predictive_vol": summary.predictive_vol,
+    }))
+}
+
+/// The config decimal `value` as an `f64`; `key` names it in the error.
+fn decimal_f64(value: Decimal, key: &str) -> Result<f64, AgentError> {
+    value
+        .to_f64()
+        .ok_or_else(|| AgentError::Invalid(format!("{key} is not a finite number")))
 }
 
 /// The `VolParams` of `[strategy]`, mapped as `tool_context` maps them. `tool_context` is not

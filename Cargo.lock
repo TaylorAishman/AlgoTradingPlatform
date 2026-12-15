@@ -717,6 +717,7 @@ dependencies = [
  "pt-data",
  "pt-mock-model",
  "pt-model",
+ "pt-stats",
  "pt-store",
  "pt-strategy",
  "pt-text",
