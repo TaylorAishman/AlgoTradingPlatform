@@ -17,6 +17,7 @@ fn parse(name: &str, args: &str) -> Result<ToolCall, AgentError> {
         &ToolLimits {
             tools: &tools,
             symbols: &symbols,
+            stocks: &symbols,
         },
     )
 }

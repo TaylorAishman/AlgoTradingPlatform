@@ -45,11 +45,13 @@ pub enum ToolCall {
     UniverseList,
 }
 
-/// What a tool call may name: the configured strategy tools and the universe symbols.
+/// What a tool call may name: the configured strategy tools, the universe symbols and,
+/// for `features`, the `[[stocks]]` symbols.
 #[derive(Debug, Clone, Copy)]
 pub struct ToolLimits<'a> {
     pub tools: &'a [String],
     pub symbols: &'a BTreeSet<Symbol>,
+    pub stocks: &'a BTreeSet<Symbol>,
 }
 
 /// The eight tool definitions offered to the model, in the order of architecture 6.6.
@@ -180,6 +182,9 @@ pub fn parse_call(
         "features" => {
             keys(&args, &["symbol", "name"], &[])?;
             let symbol = symbol(&args, limits)?;
+            if !limits.stocks.contains(&symbol) {
+                return Err(refused("symbol is not a stock"));
+            }
             let name = text(&args, "name")?;
             if !FEATURE_NAMES.contains(&name) {
                 return Err(refused("name is not a known feature"));
