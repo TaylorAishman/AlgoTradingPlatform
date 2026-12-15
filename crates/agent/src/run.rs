@@ -63,8 +63,9 @@ pub type ViewLoader<'a> = dyn Fn(DateTime<Utc>) -> Result<Box<dyn HistoryView>, 
 /// Stores the bundle of `session`, then per seed one model call per turn and one proposal
 /// (R-751). A reply with tool calls is answered with one `tool` message per call, in order; a
 /// reply that would take the seed past `agent.max_tool_calls` runs none and ends it `tool_limit`
-/// (R-752). A refused final reply ends the seed `invalid`, and an HTTP status, a malformed reply
-/// or a timeout ends it `error`; the next seed still runs (R-753). The view is loaded once,
+/// (R-752). A refused final reply ends the seed `invalid`, and an HTTP status, a malformed reply,
+/// a timeout or a transport failure ends it `error`; the next seed still runs (R-753, R-1030).
+/// The view is loaded once,
 /// before any row is written or any request is sent (R-894). A seed with a stored proposal for
 /// `session` is not sent again and reports its stored status; when every seed has one, nothing
 /// is loaded, built or sent. A stored bundle of `session` keeps its `created_at` (R-754). Only
@@ -197,7 +198,11 @@ pub fn propose(
                         ModelError::Http { status } => ("http_error", format!("http_{status}")),
                         ModelError::Malformed(_) => ("malformed", "malformed".to_string()),
                         ModelError::Timeout => ("timeout", "timeout".to_string()),
-                        ModelError::Transport(_) | ModelError::EndpointNotAllowed(_) => {
+                        // No status was received: the reason tells a transport failure
+                        // from an HTTP status (D-340, R-1030).
+                        ModelError::Transport(_) => ("http_error", "transport".to_string()),
+                        // `chat` cannot return it, only `ModelClient::new` does (A5).
+                        ModelError::EndpointNotAllowed(_) => {
                             return Err(AgentError::Model(e.to_string()));
                         }
                     };
