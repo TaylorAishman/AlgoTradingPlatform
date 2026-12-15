@@ -1074,3 +1074,41 @@ Outside the gap lines, recorded, not closed by this revision
 - O4. A `fundamental` record carries no period start, so an annual and a quarterly amount with one `period_end` and `fiscal_period = "FY"` cannot be told apart by `derive_gpa`. Not verified.
 
 Documents changed in design mode: standards.md section 4 (rows for A20, A27, and ST-36 under Q-R35); architecture.md 6.2 and 6.4 (Q-R36; new tables "`tick` documents, exact" and "`probe`, exact"; `expand`), 6.3 and 6.8 (`text_sha256`; rows Headline sanitiser, Feature `gpa`, Feature `sim_cosine`; new table "`derive`, exact"), 6.13 (row `Template`), 8.3 (Q-R35), new 6.31 "Revision 18", section 7 from D-306, section 11; requirements.md (the amended rows of A2, new rows from R-985, edge rows including A14); guardrails.md (GR-59); plan.md (the two pin chains, the Q-R36 chain, the Q-R37 step).
+
+## Revision 19: close the requirement gaps (2026-12-14)
+
+Source: the 23 lines of `.devteam/state/gaps/frontier-research.md` at main `e52e241`, the lines appended after it (data-sestm G52, agent-blend U20 nit), and the too-big report of step G52.
+
+### Questions
+
+Q-R38: Where is the stored calendar read for the running strategy, and what is `start` of `StoredAgent::new`?
+Answer: Ratify U20 as built; `running_strategy` reads the calendar per call. R88 builds one wrapper in `crates/cli/src/strategies.rs` that, on each `signals` call, reads the stored calendar and builds `registry::build(id, &tool_context(..))` or `StoredAgent::new(..)`, as `StoredTsmom` does. `start` is not read; R88 passes `cfg.data.start`. No built code changes. R-756 states `new` as built; R-765 and the R88 row (uncommitted) gain two cases: a store without a calendar, and a session synced after the strategy was built. One pin of `new` on a store without a calendar.
+
+Q-R39: Does `StoredAgent` build and run a tool whose stored weight is 0?
+Answer: Drop the parts of weight 0 before `registry::build`. An allocation of 1 to one tool gives exactly that tool's `SignalSet`; a tool without weight cannot stop or slow a decision; no part of positive weight gives every universe symbol signal 0 without building an ID. One red-phase step on `crates/agent/src/stored.rs` in a new chain After `agent-blend`, one new test file, one new requirement; `cli-strategy` After it; `crates/agent/tests/stored_agent.rs` passes unedited.
+
+### Assumptions (ratified by the owner with the answers above)
+
+- A1. New IDs start at R-1000, D-316, Q-R38, G64, U53; standards.md section 4 rows from 72; next guardrail GR-60.
+- A2. No row of a committed step changes and no committed test is edited. Requirements of committed steps are amended to state behaviour as built; a choice no built test asserts gets a test-only step with no red phase.
+- A3. New test-only chains with new test files only: `data-entity-pins` After `data-derive`; `data-snapshot-pins` After `data-snapshot`; `agent-blend-pins` After `agent-blend`. `data-derive-pins` (G56 to G59) stays as planned. A data pin that stores a headline asserts no `features` count.
+- A4. Gap lines 1 and 10 (body) to 15 are closed by Revision 18 and replan 9 (R-729, R-995, R-730 rules (a) to (k), R-731, R-997 to R-999). Lines appended after the questions report are read again in design mode. `requirements.md` gains a `## Defaults` table for steps committed after it (error inner text is not an interface; order `available_at` then `id`; a repeated run stores nothing; `skipped` counts per run; `f64` text by `{}`; instants in UTC; refuse and propagate, no retry). A requirement row overrides it.
+- A5. R-734 is ratified as built by G49: `fundamental`, `filing` and `document` records map by `stock_symbol` (the symbol byte for byte; else an entity of ASCII digits equals a `cik` with leading zeros removed on both sides); a symbol match beats a CIK match; among stocks of one CIK the first `[[stocks]]` entry wins; an empty entity and a symbol-style entity of no stock map to nothing; headline documents keep the stored entity. `skipped` counts every unmapped `fundamental` record once per record per run; an unmapped `filing` or `document` record is not counted. `D_2` of `sim_cosine` is a document of the same mapped stock.
+- A6. Q-R29 stands (bundle rows use the stored entity). Residual: a filing whose record entity is a CIK gets its `sim_cosine` row under the stock symbol, and its bundle row shows the CIK with `sim_cosine` null.
+- A7. The three missed mutants of data-derive get one test-only case each: a ten-character `period_end` that `%Y-%m-%d` reads and that is not `YYYY-MM-DD` gives no `sim_cosine` row; with a stock of `cik = "0"`, a `fundamental` record of the empty entity gives no feature and counts in `skipped`, and entity `0` maps to that stock; a headline whose novelty is exactly 0.75 has `stale` 0 (S167-C033).
+- A8. R-732 is ratified as built by G53: `tradable` is that of the latest stored asset snapshot when the row is written, whatever its `fetched_at`. Residual: a call for an earlier date reads later snapshots. One pin. The G53 Refs defect is recorded in plan.md Conventions; the pin step names `cards/research-llm-agents-eval.md`.
+- A9. R-826 is ratified as built by U18: `tool_context` returns `AgentError::Invalid(_)` for a symbol `Symbol::new` refuses, a count that does not fit `usize`, a decimal without an `f64`; none is reachable from a parsed config. `etfs` is the universe symbols `[[stocks]]` does not name; the risk-free symbol is in neither set. One pin of the refused-symbol path.
+- A10. `params_json` of a `sestm` model is ratified as G52 commits it and stated in Arch 6.4, with one pin; `derive` reads no key of it.
+- A11. R-749 is ratified as built by U19: stable sort by `id()`; `params_canonical` is `<id>=<weight>` joined by `;`, weight by `{}` of `f64`; two parts of one id are both kept, listed and summed; ineligible reasons joined by `;` in part order; the first failing part's error in id order. Pinned except the non-finite clause.
+- A12. R-756, apart from Q-R38 and Q-R39, is ratified as built by U20: primary seed `model.seeds[0]`; `new` returns `AgentError::Invalid(_)` for an empty `model.seeds` or a seed that does not fit `i64`; `params_canonical` is `seed=<primary seed>`; no stored allocation, a NULL `allocation_json`, and `cash = 1` give every universe symbol signal 0; a refused stored text and a store failure give `StrategyError::Invalid("stored allocation: ...")`; weights by `Decimal::to_f64`. Pinned, including the all-cash branch.
+- A13. No `conflicts.md` entry is newly affected; no new digest item; no new ST rule.
+
+### Step G52 too big
+
+The G52 implementer reported `too-big`: the locked `fit_sestm.rs` is 276 lines and the smallest correct `sestm_fit.rs` is 192 lines, about 468 changed lines against STEP_MAX 400. About 45 code lines copy private helpers of `derive.rs` (`tagged_stock`, `stock_symbol`, `latest_versions`). G52 is not committed; the revision re-cuts it. The work is saved at `/tmp/claude-1000/s/495562026936/scratchpad/g52_sestm_fit.rs` and `g52_fit_sestm.rs`. The G52 implementer also reported as built: the training set includes duplicate headlines (the locked test needs it); label closes from `bars_asof(.., Adjustment::All, cfg.data.feed, ..)` with `known_by` None; the latest model is the one with `fitted_through <= session`; `params_json` "{}"; version 1; `Singular` and `NonFinite` give `DataError::Invalid`, only `TooFewArticles` gives false; an article without a close on `t-2` or `t+1` is left out.
+
+### Outside the gap lines (recorded, owner may overturn)
+
+- O1. Two `[[stocks]]` entries of one CIK: CIK-entity records reach only the first entry.
+- O2. `inputs_sha256` of `sestm_score` does not hold `tools.sestm_lambda`: a changed lambda stores no new row for an already scored session.
+- O3. A `once` source keyed by CIK for all filers makes `derive` count every unmapped `fundamental` record in `skipped` at every run. Unmeasured.
