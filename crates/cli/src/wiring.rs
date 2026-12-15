@@ -5,9 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use anyhow::{anyhow, Context};
-use pt_agent::agent_id::{agent_id, AgentSpec};
-use pt_agent::bundle::{sha256_hex, BUNDLE_VERSION};
-use pt_agent::prompt::SYSTEM_PROMPT;
+use pt_agent::agent_id::config_agent_id;
 use pt_alpaca::auth::Credentials;
 use pt_alpaca::endpoints::Endpoints;
 use pt_alpaca::http::HttpClient;
@@ -114,25 +112,10 @@ pub fn require_running_strategy(cfg: &Config) -> anyhow::Result<()> {
         "strategy.id is {id:?}; this binary runs only {} and the configured agent",
         pt_strategy::registry::IDS.join(", ")
     );
-    let mut seeds = Vec::new();
-    for seed in &cfg.model.seeds {
-        match i64::try_from(*seed) {
-            Ok(seed) => seeds.push(seed),
-            Err(_) => return Err(refusal),
-        }
-    }
-    let prompt_sha256 = sha256_hex(SYSTEM_PROMPT);
-    let current_agent = agent_id(&AgentSpec {
-        model_name: &cfg.model.name,
-        weights_sha256: &cfg.model.weights_sha256,
-        prompt_sha256: &prompt_sha256,
-        bundle_version: BUNDLE_VERSION,
-        tools: &cfg.agent.tools,
-        temperature: cfg.model.temperature,
-        seeds: &seeds,
-        max_tokens: cfg.model.max_tokens,
-        max_tool_calls: cfg.agent.max_tool_calls,
-    });
+    let current_agent = match config_agent_id(cfg) {
+        Ok(current_agent) => current_agent,
+        Err(_) => return Err(refusal),
+    };
     if id != current_agent {
         return Err(refusal);
     }
