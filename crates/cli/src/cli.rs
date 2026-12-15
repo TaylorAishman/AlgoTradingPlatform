@@ -196,6 +196,8 @@ pub enum IngestCmd {
     Tick,
     /// Derive documents and features once and print one line of counts
     Derive,
+    /// Print the last successful fetch and the record counts of each source
+    Status,
 }
 
 #[derive(Debug, Subcommand)]

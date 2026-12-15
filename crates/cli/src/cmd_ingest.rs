@@ -4,12 +4,16 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use chrono::SecondsFormat;
 use pt_alpaca::limiter::{Sleeper, ThreadSleeper};
 use pt_config::config::Config;
+use pt_config::sources::{RecordKind as SourceKind, SourceCfg};
 use pt_core::clock::{Clock, SystemClock};
 use pt_data::derive::derive;
 use pt_sources::tick::{tick, Transports};
 use pt_sources::transport::HttpTransport;
+use pt_store::db::Store;
+use pt_store::pit::{RecordKind, RecordQuery};
 
 use crate::cli::IngestCmd;
 use crate::wiring;
@@ -19,6 +23,60 @@ pub fn ingest(action: &IngestCmd) -> anyhow::Result<i32> {
     match action {
         IngestCmd::Tick => ingest_tick(),
         IngestCmd::Derive => ingest_derive(),
+        IngestCmd::Status => ingest_status(),
+    }
+}
+
+/// Print one line per source, in config order (Arch 6.10):
+/// `<name> last_ok=<instant or never> records=<n> backfilled=<n>`.
+/// Needs no key and no owner stage; it reads the store only and sends no request.
+fn ingest_status() -> anyhow::Result<i32> {
+    let cfg = wiring::load_config()?;
+    let store = wiring::open_store(&cfg.run.db_path)?;
+    let now = SystemClock.now_utc();
+    for source in &cfg.sources {
+        let last_ok = match store.last_fetch_ok(&source.name, &source.request)? {
+            Some(at) => at.to_rfc3339_opts(SecondsFormat::Nanos, true),
+            None => "never".to_string(),
+        };
+        let (records, backfilled) = record_counts(&store, source, now)?;
+        println!(
+            "{} last_ok={last_ok} records={records} backfilled={backfilled}",
+            source.name
+        );
+    }
+    Ok(0)
+}
+
+/// The number of stored records of `source` available before `now`, and how
+/// many of them are backfilled.
+fn record_counts(
+    store: &Store,
+    source: &SourceCfg,
+    now: chrono::DateTime<chrono::Utc>,
+) -> anyhow::Result<(usize, usize)> {
+    let query = RecordQuery {
+        kind: store_kind(source.record_kind),
+        entity: None,
+        cut: now,
+        available_from: None,
+        limit: u32::MAX,
+    };
+    let rows = store.records_before(&query)?;
+    let own: Vec<_> = rows.iter().filter(|r| r.source == source.name).collect();
+    let backfilled = own.iter().filter(|r| r.backfilled).count();
+    Ok((own.len(), backfilled))
+}
+
+/// The store kind of a configured record kind, as `pt_sources` maps it.
+fn store_kind(kind: SourceKind) -> RecordKind {
+    match kind {
+        SourceKind::Observation => RecordKind::Observation,
+        SourceKind::Filing => RecordKind::Filing,
+        SourceKind::Fundamental => RecordKind::Fundamental,
+        SourceKind::Headline => RecordKind::Headline,
+        SourceKind::Event => RecordKind::Event,
+        SourceKind::Document => RecordKind::Document,
     }
 }
 
