@@ -41,13 +41,14 @@ pub type ViewLoader<'a> = dyn Fn(DateTime<Utc>) -> Result<Box<dyn HistoryView>, 
 /// or a timeout ends it `error`; the next seed still runs (R-753). The view is loaded once,
 /// before any row is written or any request is sent (R-894). A seed with a stored proposal for
 /// `session` is not sent again and reports its stored status; when every seed has one, nothing
-/// is loaded, built or sent. A stored bundle of `session` keeps its `created_at` (R-754).
+/// is loaded, built or sent. A stored bundle of `session` keeps its `created_at` (R-754). Only
+/// the tools of `agent.tools` that `allowlist` holds are offered for allocation (R-755).
 pub fn propose(
     store: &Store,
     cfg: &Config,
     model: &ModelClient,
     views: &ViewLoader,
-    _allowlist: &[String],
+    allowlist: &[String],
     session: NaiveDate,
     clock: &dyn Clock,
 ) -> Result<ProposeReport, AgentError> {
@@ -69,7 +70,15 @@ pub fn propose(
         max_tokens: cfg.model.max_tokens,
         max_tool_calls: cfg.agent.max_tool_calls,
     });
-    let allocatable: BTreeSet<String> = cfg.agent.tools.iter().cloned().collect();
+    // The allocatable set is `agent.tools` intersected with the owner allowlist (D-127, R-755);
+    // the tools outside it are still answered.
+    let allocatable: BTreeSet<String> = cfg
+        .agent
+        .tools
+        .iter()
+        .filter(|tool| allowlist.contains(tool))
+        .cloned()
+        .collect();
     let allocatable_json = Value::from(Vec::from_iter(allocatable.iter().cloned())).to_string();
     let stored: BTreeMap<i64, String> = store
         .proposals(&id)
