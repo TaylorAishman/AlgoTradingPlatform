@@ -117,9 +117,24 @@ fn finish(
     })
 }
 
+/// The strategy's exposure at the signal date; a value below 0 or above 1
+/// is refused.
+pub(crate) fn checked_exposure(
+    strategy: &dyn Strategy,
+    signal_date: NaiveDate,
+) -> Result<Decimal, EngineError> {
+    let exposure = strategy.exposure(signal_date)?;
+    if exposure < Decimal::ZERO || exposure > Decimal::ONE {
+        return Err(EngineError::Invalid(format!(
+            "exposure {exposure} is outside 0 to 1"
+        )));
+    }
+    Ok(exposure)
+}
+
 /// Each weight times the exposure, rounded to six places with a tie away
 /// from zero.
-fn scale_weights(weights: Weights, exposure: Decimal) -> Weights {
+pub(crate) fn scale_weights(weights: Weights, exposure: Decimal) -> Weights {
     weights
         .into_iter()
         .map(|(symbol, w)| (symbol, round6(w * exposure)))
@@ -138,12 +153,7 @@ pub fn decide(
     p: &DecisionParams,
 ) -> Result<Decision, EngineError> {
     let signals = strategy.signals(&inputs.universe, inputs.signal_date, view)?;
-    let exposure = strategy.exposure(inputs.signal_date)?;
-    if exposure < Decimal::ZERO || exposure > Decimal::ONE {
-        return Err(EngineError::Invalid(format!(
-            "exposure {exposure} is outside 0 to 1"
-        )));
-    }
+    let exposure = checked_exposure(strategy, inputs.signal_date)?;
     let risk = estimate_risk(&inputs.universe, inputs.signal_date, view, &p.vol);
     let sized = target_weights(&signals.signals, &risk, &inputs.shortable, &p.sizing);
     let weights = scale_weights(sized, exposure);
