@@ -59,19 +59,16 @@ fn ingest_tick() -> anyhow::Result<i32> {
 }
 
 /// The test hook of Arch 6.10: `PT_SOURCE_URL_<NAME>` (the source name in
-/// upper case) replaces `sources[].host` of that source. An empty value is
-/// ignored.
+/// upper case) replaces `sources[].host` of that source. Every set value is
+/// passed on, an empty one included, so `HttpTransport::with_base_urls`
+/// refuses it with `is_loopback` (D-277).
 fn source_base_urls(cfg: &Config) -> BTreeMap<String, String> {
     cfg.sources
         .iter()
         .filter_map(|source| {
             let var = format!("PT_SOURCE_URL_{}", source.name.to_uppercase());
             let url = std::env::var(&var).ok()?;
-            if url.is_empty() {
-                None
-            } else {
-                Some((source.name.clone(), url))
-            }
+            Some((source.name.clone(), url))
         })
         .collect()
 }
