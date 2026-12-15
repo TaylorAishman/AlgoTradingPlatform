@@ -15,6 +15,7 @@ use pt_store::db::Store;
 use pt_strategy::error::StrategyError;
 use pt_strategy::registry;
 use pt_strategy::strategy::Strategy;
+use rust_decimal::Decimal;
 
 /// The strategy `strategy.id` names: a registry strategy, or the configured
 /// agent replaying its stored proposals.
@@ -93,5 +94,16 @@ impl Strategy for RunningStrategy<'_> {
         let agent = StoredAgent::new(self.store, self.cfg, self.id.clone(), self.cfg.data.start)
             .map_err(|e| StrategyError::Invalid(format!("stored agent: {e}")))?;
         agent.signals(universe, asof, view)
+    }
+
+    /// 1 for a registry ID, read from nothing; for the agent ID, the exposure
+    /// of the stored agent at `asof`, built as `signals` builds it (R-1047).
+    fn exposure(&self, asof: NaiveDate) -> Result<Decimal, StrategyError> {
+        if is_registry_id(&self.id) {
+            return Ok(Decimal::ONE);
+        }
+        let agent = StoredAgent::new(self.store, self.cfg, self.id.clone(), self.cfg.data.start)
+            .map_err(|e| StrategyError::Invalid(format!("stored agent: {e}")))?;
+        agent.exposure(asof)
     }
 }
