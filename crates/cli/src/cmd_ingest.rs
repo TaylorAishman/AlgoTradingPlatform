@@ -39,7 +39,7 @@ fn ingest_status() -> anyhow::Result<i32> {
     let store = wiring::open_store(&cfg.run.db_path)?;
     let now = SystemClock.now_utc();
     for source in &cfg.sources {
-        let last_ok = match store.last_fetch_ok(&source.name, &source.request)? {
+        let last_ok = match store.last_source_fetch_ok(&source.name)? {
             Some(at) => at.to_rfc3339_opts(SecondsFormat::Nanos, true),
             None => "never".to_string(),
         };
