@@ -1112,3 +1112,31 @@ The G52 implementer reported `too-big`: the locked `fit_sestm.rs` is 276 lines a
 - O1. Two `[[stocks]]` entries of one CIK: CIK-entity records reach only the first entry.
 - O2. `inputs_sha256` of `sestm_score` does not hold `tools.sestm_lambda`: a changed lambda stores no new row for an already scored session.
 - O3. A `once` source keyed by CIK for all filers makes `derive` count every unmapped `fundamental` record in `skipped` at every run. Unmeasured.
+
+## Revision 20: close the requirement gaps (2026-12-14)
+
+Source: the 14 lines of `.devteam/state/gaps/frontier-research.md` at main `ebe9b49` (cli-ingest R83 to R85; validate-registry V28, V29).
+
+### Questions
+
+Q-R40: Does `trial_hash` cover `[[stocks]]`?
+Answer: Hash `[[stocks]]` when it is non-empty. `trial_hash` gains `stocks.len` and per-entry `symbol` and `sic` lines only when `[[stocks]]` holds an entry. Every landed hash and the R-367 literal are unchanged, and no committed test is edited. One red-phase step on `crates/validate/src/runner.rs` with a new test file, one new requirement, one new chain After `validate-registry`; the pins of gap lines 11, 13 and 14 go After it. Digest items S1-R32 and S1-R28 are cited.
+
+Q-R41: Is a bad `PT_SECRETS_FILE` an error for `trader ingest tick` and `trader ingest probe` when no configured source names a `secret`?
+Answer: Ratify as built. Both commands call `load_source_secrets` before the store is opened and before any request; a file with group or other access, a missing file, invalid TOML and an unknown top-level key each exit 1 with empty stdout and stderr `source keys could not be loaded from PT_SECRETS_FILE: <error>`. An unset or empty variable gives an empty map. `ingest status` and `ingest derive` do not read the file. R-874 and R-856 state it; one test-only pin; no code change.
+
+### Assumptions (ratified by the owner with the answers above)
+
+- A1. New IDs start at R-1012, D-329, Q-R40, R110, V38; `standards.md` section 4 rows from 78; next guardrail GR-60.
+- A2. No row of a committed step changes and no committed test is edited; requirements of committed steps are amended to state behaviour as built; a choice no built test asserts gets a test-only step with no red phase.
+- A3. New test-only chain `cli-ingest-pins`, After `cli-ingest`, new files under `crates/cli/tests/` only: a missing `--source` is refused by clap with a usage error and no request; the stderr `message` texts `unknown source: <name>` and `unexpected HTTP status <n>`; a body of `{}` gives empty stdout and exit 0. R-856 is amended to the form `trader ingest probe --source <name>` with `--source` required, and to these texts.
+- A4. The same chain pins the two untested clauses of R-855 (b): two stored versions of one `external_id` print `records=2`; a record whose `available_at` is after the command's clock reading is not counted. It also holds the pin of Q-R41.
+- A5. The three private `store_kind` copies stay (`extract.rs`, `tick.rs`, `cmd_ingest.rs`); `standards.md` section 4 gains row 78. Each copy is an exhaustive `match`.
+- A6. New test-only chain `validate-registry-pins`, After the Q-R40 chain: the literal 64-hex `trial_hash` and literal metrics of `tsmom` and `benchmark` on the common fixture with no `[[stocks]]`, equal at `bb699fa` and at the chain tip.
+- A7. One pin runs each of the sixteen registry IDs once through `run_and_record` on the stock fixture and asserts the family: plain for the eight `Etf` IDs, `<id>+survivorship-biased` for the eight `Stock` IDs. An ID that fails is a defect, not patched in the pin step.
+- A8. R-846 amended: "the same `trial_hash` and metrics as at `bb699fa`" applies to a config with no `[[stocks]]`. With `[[stocks]]`, `tsmom` and `benchmark` are `tsmom-v1` and `bh-volscaled-v1` over the universe symbols `[[stocks]]` does not name (R-822, D-140). One pin of `tsmom` on the stock fixture.
+- A9. R-847 amended as built by V29: the label is in the family of the `backtest_runs` row and the trial row only; `trial_hash` holds neither the family nor the label. One pin.
+- A10. Gap lines 1, 2, 3 and 5 are closed by replan 10 at `ebe9b49` (R-855 (a), (c), (d); R-1010; R-1011; D-328).
+- A11. `requirements.md` `## Defaults` is unchanged; the stderr texts of A3 are quoted in R-856 and compared exactly.
+- A12. No `conflicts.md` entry is newly affected; no new ST rule beyond section 4 row 78.
+- A13. Recorded, owner may overturn: `req.strategy` is hashed as given, so `--strategy tsmom` and `--strategy tsmom-v1` register two trials in family `tsmom-v1` for one result series. Conservative for the deflated Sharpe ratio.
