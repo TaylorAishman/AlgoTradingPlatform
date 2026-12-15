@@ -5,6 +5,7 @@ use std::fmt;
 
 use chrono::{DateTime, Duration, NaiveDate, Utc};
 use pt_config::config::Config;
+use pt_core::types::Symbol;
 use pt_core::view::HistoryView;
 use pt_store::db::Store;
 use pt_store::pit::{RecordQuery, RecordRow};
@@ -65,6 +66,7 @@ pub fn execute(call: &ToolCall, env: &ToolEnv) -> String {
             None => Err(AgentError::Tool("days is out of range".to_string())),
         },
         ToolCall::UniverseList => universe(env),
+        ToolCall::Bars { symbol, sessions } => Ok(bars(env, symbol, *sessions)),
         _ => Err(AgentError::Tool("tool not available".to_string())),
     };
     match answer {
@@ -125,4 +127,25 @@ fn universe(env: &ToolEnv) -> Result<Value, AgentError> {
         .map(|row| json!({ "kind": row.kind, "symbol": row.symbol }))
         .collect();
     Ok(Value::Array(listed))
+}
+
+/// The `bars` result: the latest `sessions` adjusted bars of `symbol` through the session, oldest
+/// first, from `env.view`, each as `{close, date, high, low, open, volume}`. No bar gives `[]`.
+fn bars(env: &ToolEnv, symbol: &Symbol, sessions: u32) -> Value {
+    let listed = env
+        .view
+        .adj_bars(symbol, env.session, sessions as usize)
+        .into_iter()
+        .map(|bar| {
+            json!({
+                "close": bar.close,
+                "date": bar.date.to_string(),
+                "high": bar.high,
+                "low": bar.low,
+                "open": bar.open,
+                "volume": bar.volume,
+            })
+        })
+        .collect();
+    Value::Array(listed)
 }
