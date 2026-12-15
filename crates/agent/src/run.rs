@@ -8,6 +8,7 @@ use pt_core::clock::Clock;
 use pt_core::types::Symbol;
 use pt_core::view::HistoryView;
 use pt_model::client::ModelClient;
+use pt_model::error::ModelError;
 use pt_model::wire::{request_json, ChatRequest, Message, Role};
 use pt_store::agent::{NewBundle, NewModelCall, NewProposal};
 use pt_store::db::Store;
@@ -36,7 +37,9 @@ pub type ViewLoader<'a> = dyn Fn(DateTime<Utc>) -> Result<Box<dyn HistoryView>, 
 /// Stores the bundle of `session`, then per seed one model call per turn and one proposal
 /// (R-751). A reply with tool calls is answered with one `tool` message per call, in order; a
 /// reply that would take the seed past `agent.max_tool_calls` runs none and ends it `tool_limit`
-/// (R-752). The view is loaded once, before any row is written or any request is sent (R-894).
+/// (R-752). A refused final reply ends the seed `invalid`, and an HTTP status, a malformed reply
+/// or a timeout ends it `error`; the next seed still runs (R-753). The view is loaded once,
+/// before any row is written or any request is sent (R-894).
 pub fn propose(
     store: &Store,
     cfg: &Config,
@@ -129,9 +132,40 @@ pub fn propose(
                 seed,
                 max_tokens: cfg.model.max_tokens,
             };
-            let reply = model
-                .chat(&req)
-                .map_err(|e| AgentError::Model(e.to_string()))?;
+            let sent = request_json(&req);
+            let reply = match model.chat(&req) {
+                Ok(reply) => reply,
+                Err(e) => {
+                    // A failed call has no reply: it is logged with no response and
+                    // `latency_ms` 0 (D-270), and the seed ends `error` (R-753).
+                    let (call_status, reason) = match &e {
+                        ModelError::Http { status } => ("http_error", format!("http_{status}")),
+                        ModelError::Malformed(_) => ("malformed", "malformed".to_string()),
+                        ModelError::Timeout => ("timeout", "timeout".to_string()),
+                        ModelError::Transport(_) | ModelError::EndpointNotAllowed(_) => {
+                            return Err(AgentError::Model(e.to_string()));
+                        }
+                    };
+                    store
+                        .log_model_call(&NewModelCall {
+                            agent_id: &id,
+                            session,
+                            seed,
+                            turn,
+                            bundle_sha256: &bundle_sha256,
+                            prompt_sha256: &prompt_sha256,
+                            request_json: &sent,
+                            response_json: None,
+                            status: call_status,
+                            prompt_tokens: 0,
+                            completion_tokens: 0,
+                            latency_ms: 0,
+                            created_at: clock.now_utc(),
+                        })
+                        .map_err(|e| AgentError::Store(e.to_string()))?;
+                    break ("error", Some(reason), None);
+                }
+            };
             store
                 .log_model_call(&NewModelCall {
                     agent_id: &id,
@@ -140,7 +174,7 @@ pub fn propose(
                     turn,
                     bundle_sha256: &bundle_sha256,
                     prompt_sha256: &prompt_sha256,
-                    request_json: &request_json(&req),
+                    request_json: &sent,
                     response_json: Some(&reply.raw),
                     status: "ok",
                     prompt_tokens: reply.prompt_tokens,
@@ -151,11 +185,15 @@ pub fn propose(
                 .map_err(|e| AgentError::Store(e.to_string()))?;
             if reply.message.tool_calls.is_empty() {
                 let text = reply.message.content.unwrap_or_default();
-                let allocation_json = to_json(&parse(&text, &allocatable)?);
-                break ("valid", None, Some(allocation_json));
+                match parse(&text, &allocatable) {
+                    Ok(allocation) => break ("valid", None, Some(to_json(&allocation))),
+                    // A refused final reply is stored `invalid` with its reason (R-753).
+                    Err(AgentError::Proposal(reason)) => break ("invalid", Some(reason), None),
+                    Err(e) => return Err(e),
+                }
             }
             if executed + reply.message.tool_calls.len() > max_tool_calls {
-                break ("error", Some("tool_limit"), None);
+                break ("error", Some("tool_limit".to_string()), None);
             }
             let results: Vec<Message> = reply
                 .message
@@ -186,7 +224,7 @@ pub fn propose(
                 seed,
                 bundle_sha256: &bundle_sha256,
                 status,
-                reason,
+                reason: reason.as_deref(),
                 allocation_json: allocation_json.as_deref(),
                 allocatable_json: &allocatable_json,
                 created_at: clock.now_utc(),
