@@ -194,6 +194,8 @@ pub enum SignoffCmd {
 pub enum IngestCmd {
     /// Fetch every configured source once and print one line per source
     Tick,
+    /// Derive documents and features once and print one line of counts
+    Derive,
 }
 
 #[derive(Debug, Subcommand)]

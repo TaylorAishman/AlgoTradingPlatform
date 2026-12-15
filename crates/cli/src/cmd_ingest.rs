@@ -1,11 +1,13 @@
-//! `ingest` commands: fetch the configured data sources.
+//! `ingest` commands: fetch the configured data sources and derive from the
+//! stored records.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use pt_alpaca::limiter::{Sleeper, ThreadSleeper};
 use pt_config::config::Config;
-use pt_core::clock::SystemClock;
+use pt_core::clock::{Clock, SystemClock};
+use pt_data::derive::derive;
 use pt_sources::tick::{tick, Transports};
 use pt_sources::transport::HttpTransport;
 
@@ -16,7 +18,21 @@ use crate::wiring;
 pub fn ingest(action: &IngestCmd) -> anyhow::Result<i32> {
     match action {
         IngestCmd::Tick => ingest_tick(),
+        IngestCmd::Derive => ingest_derive(),
     }
+}
+
+/// Derive once from the stored records and print the line of Arch 6.10.
+/// Needs no key and no owner stage; it reads and writes the store only.
+fn ingest_derive() -> anyhow::Result<i32> {
+    let cfg = wiring::load_config()?;
+    let store = wiring::open_store(&cfg.run.db_path)?;
+    let report = derive(&store, &cfg, SystemClock.now_utc())?;
+    println!(
+        "documents={} duplicates={} features={} skipped={}",
+        report.documents, report.duplicates, report.features, report.skipped
+    );
+    Ok(0)
 }
 
 /// Fetch every source once and print one line per source, in config order.
