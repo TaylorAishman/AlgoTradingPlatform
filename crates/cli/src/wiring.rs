@@ -149,14 +149,28 @@ pub fn load_keys() -> anyhow::Result<ApiKeys> {
     })
 }
 
+/// Read the URL override `name`. An unset variable is `None`; a set value
+/// that is UTF-8 is returned as it is, the empty text included. A set value
+/// that is not UTF-8 is an error that names the variable and holds no part
+/// of the value (D-336).
+pub fn url_override(name: &str) -> anyhow::Result<Option<String>> {
+    match std::env::var_os(name) {
+        None => Ok(None),
+        Some(value) => match value.into_string() {
+            Ok(text) => Ok(Some(text)),
+            Err(_) => Err(anyhow!("{name} is set to a value that is not UTF-8")),
+        },
+    }
+}
+
 /// The hosts of the client: `Endpoints::production()` when neither
 /// `PT_ALPACA_TRADING_URL` nor `PT_ALPACA_DATA_URL` is set, else
 /// `Endpoints::with_overrides`, which refuses a host that is not loopback.
 /// Called by `dispatch` after `load_keys`, for a command with a minimum
 /// stage, and by `build_client`.
 pub fn endpoints() -> anyhow::Result<Endpoints> {
-    let trading = std::env::var("PT_ALPACA_TRADING_URL").ok();
-    let data = std::env::var("PT_ALPACA_DATA_URL").ok();
+    let trading = url_override("PT_ALPACA_TRADING_URL")?;
+    let data = url_override("PT_ALPACA_DATA_URL")?;
     if trading.is_some() || data.is_some() {
         Ok(Endpoints::with_overrides(
             trading.as_deref(),
