@@ -17,6 +17,7 @@ pt-config.workspace = true
 pt-core.workspace = true
 pt-model.workspace = true
 pt-store.workspace = true
+pt-strategy.workspace = true
 pt-text.workspace = true
 rust_decimal.workspace = true
 serde.workspace = true
