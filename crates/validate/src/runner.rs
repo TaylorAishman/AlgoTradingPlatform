@@ -54,9 +54,10 @@ fn dec(out: &mut String, key: &str, value: Decimal) {
 }
 
 /// The lowercase hex SHA-256 of everything that changes a backtest result: the request,
-/// the strategy parameters, the universe, the research costs, sizing, risk, and the data
-/// feed. Paths, signoff thresholds and the starting capital are left out: none of them
-/// changes which trial this is.
+/// the strategy parameters, the universe, the research costs, sizing, risk, the data
+/// feed, and the symbol and sic of each `[[stocks]]` entry when there is one. Paths,
+/// signoff thresholds, the starting capital and the cik of a stock are left out: none of
+/// them changes which trial this is.
 pub fn trial_hash(cfg: &Config, req: &BacktestRequest, params: &str) -> String {
     let mut o = String::new();
     text(&mut o, "strategy", &req.strategy);
@@ -102,6 +103,16 @@ pub fn trial_hash(cfg: &Config, req: &BacktestRequest, params: &str) -> String {
             format!("{:?}", inst.asset_class),
         );
         line(&mut o, &format!("universe.{i}.shortable"), inst.shortable);
+    }
+
+    // The stocks lines are written only when there is an entry, so a config without
+    // `[[stocks]]` keeps its registered hash (R-1012). The cik is not hashed (D-329).
+    if !cfg.stocks.is_empty() {
+        line(&mut o, "stocks.len", cfg.stocks.len());
+        for (i, stock) in cfg.stocks.iter().enumerate() {
+            text(&mut o, &format!("stocks.{i}.symbol"), &stock.symbol);
+            line(&mut o, &format!("stocks.{i}.sic"), stock.sic);
+        }
     }
 
     let digest = Sha256::digest(o.as_bytes());
