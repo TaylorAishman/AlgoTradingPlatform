@@ -1,6 +1,6 @@
 //! The propose loop and bundle verification.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use chrono::{DateTime, NaiveDate, SubsecRound, Utc};
 use pt_config::config::Config;
@@ -39,7 +39,9 @@ pub type ViewLoader<'a> = dyn Fn(DateTime<Utc>) -> Result<Box<dyn HistoryView>, 
 /// reply that would take the seed past `agent.max_tool_calls` runs none and ends it `tool_limit`
 /// (R-752). A refused final reply ends the seed `invalid`, and an HTTP status, a malformed reply
 /// or a timeout ends it `error`; the next seed still runs (R-753). The view is loaded once,
-/// before any row is written or any request is sent (R-894).
+/// before any row is written or any request is sent (R-894). A seed with a stored proposal for
+/// `session` is not sent again and reports its stored status; when every seed has one, nothing
+/// is loaded, built or sent. A stored bundle of `session` keeps its `created_at` (R-754).
 pub fn propose(
     store: &Store,
     cfg: &Config,
@@ -69,7 +71,36 @@ pub fn propose(
     });
     let allocatable: BTreeSet<String> = cfg.agent.tools.iter().cloned().collect();
     let allocatable_json = Value::from(Vec::from_iter(allocatable.iter().cloned())).to_string();
-    let created_at = clock.now_utc().trunc_subsecs(0);
+    let stored: BTreeMap<i64, String> = store
+        .proposals(&id)
+        .map_err(|e| AgentError::Store(e.to_string()))?
+        .into_iter()
+        .filter(|row| row.session == session)
+        .map(|row| (row.seed, row.status))
+        .collect();
+    let all_stored: Option<Vec<(i64, String)>> = seeds
+        .iter()
+        .map(|seed| stored.get(seed).map(|status| (*seed, status.clone())))
+        .collect();
+    if let Some(outcomes) = all_stored {
+        return Ok(ProposeReport {
+            agent_id: id,
+            session,
+            outcomes,
+        });
+    }
+    // The first run of the session fixes `created_at`; a later run reuses it (6.9).
+    let first_created_at = store
+        .bundles(Some(&id))
+        .map_err(|e| AgentError::Store(e.to_string()))?
+        .into_iter()
+        .filter(|bundle| bundle.session == session)
+        .map(|bundle| bundle.created_at)
+        .min();
+    let created_at = match first_created_at {
+        Some(at) => at,
+        None => clock.now_utc().trunc_subsecs(0),
+    };
     let view = views(created_at)?;
     let max_bytes = usize::try_from(cfg.agent.max_bundle_bytes)
         .map_err(|_| AgentError::Invalid("max_bundle_bytes exceeds usize".to_string()))?;
@@ -119,6 +150,10 @@ pub fn propose(
         .map_err(|_| AgentError::Invalid("max_tool_calls exceeds usize".to_string()))?;
     let mut outcomes = Vec::new();
     for seed in seeds {
+        if let Some(status) = stored.get(&seed) {
+            outcomes.push((seed, status.clone()));
+            continue;
+        }
         let mut messages = initial.clone();
         let mut executed: usize = 0;
         let mut turn: u32 = 0;
