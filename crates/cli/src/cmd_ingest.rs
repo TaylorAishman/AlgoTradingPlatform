@@ -165,7 +165,7 @@ fn http_transport(cfg: &Config) -> anyhow::Result<HttpTransport> {
         &cfg.ingest,
         source_secrets()?,
         sleeper,
-        source_base_urls(cfg),
+        source_base_urls(cfg)?,
     )?;
     Ok(http)
 }
@@ -215,14 +215,16 @@ fn source_secrets() -> anyhow::Result<BTreeMap<String, Secret>> {
 /// The test hook of Arch 6.10: `PT_SOURCE_URL_<NAME>` (the source name in
 /// upper case) replaces `sources[].host` of that source. Every set value is
 /// passed on, an empty one included, so `HttpTransport::with_base_urls`
-/// refuses it with `is_loopback` (D-277).
-fn source_base_urls(cfg: &Config) -> BTreeMap<String, String> {
-    cfg.sources
-        .iter()
-        .filter_map(|source| {
-            let var = format!("PT_SOURCE_URL_{}", source.name.to_uppercase());
-            let url = std::env::var(&var).ok()?;
-            Some((source.name.clone(), url))
-        })
-        .collect()
+/// refuses it with `is_loopback` (D-277). Every variable is read, in config
+/// order, before that check; a value that is not UTF-8 is refused by
+/// `wiring::url_override` (D-336).
+fn source_base_urls(cfg: &Config) -> anyhow::Result<BTreeMap<String, String>> {
+    let mut urls = BTreeMap::new();
+    for source in &cfg.sources {
+        let var = format!("PT_SOURCE_URL_{}", source.name.to_uppercase());
+        if let Some(url) = wiring::url_override(&var)? {
+            urls.insert(source.name.clone(), url);
+        }
+    }
+    Ok(urls)
 }
