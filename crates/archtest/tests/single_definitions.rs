@@ -100,3 +100,27 @@ fn cli_sources_do_not_read_the_process_arguments() {
     let found = files_containing(&cli_src(), "env::args");
     assert!(found.is_empty(), "`env::args` found in {found:?}");
 }
+
+// R-1038, GR-60, ST-48: the text `AgentSpec {` occurs under crates/*/src only in
+// crates/agent/src/agent_id.rs.
+#[test]
+fn agent_spec_is_built_only_in_the_agent_id_file() {
+    let mut found = Vec::new();
+    for entry in fs::read_dir(crates_dir()).expect("crates dir") {
+        let src = entry.expect("dir entry").path().join("src");
+        if src.is_dir() {
+            for (path, text) in sources(&src) {
+                if text.contains("AgentSpec {") {
+                    let rel = path.strip_prefix(crates_dir()).expect("under crates dir");
+                    found.push(rel.display().to_string().replace('\\', "/"));
+                }
+            }
+        }
+    }
+    found.sort();
+    assert_eq!(
+        found,
+        vec!["agent/src/agent_id.rs".to_string()],
+        "`AgentSpec {{` must occur only in crates/agent/src/agent_id.rs"
+    );
+}
