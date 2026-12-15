@@ -10,7 +10,7 @@ use pt_config::config::Config;
 use pt_config::sources::{RecordKind as SourceKind, SourceCfg};
 use pt_core::clock::{Clock, SystemClock};
 use pt_data::derive::derive;
-use pt_sources::tick::{tick, Transports};
+use pt_sources::tick::{probe, tick, Transports};
 use pt_sources::transport::HttpTransport;
 use pt_store::db::Store;
 use pt_store::pit::{RecordKind, RecordQuery};
@@ -24,6 +24,7 @@ pub fn ingest(action: &IngestCmd) -> anyhow::Result<i32> {
         IngestCmd::Tick => ingest_tick(),
         IngestCmd::Derive => ingest_derive(),
         IngestCmd::Status => ingest_status(),
+        IngestCmd::Probe { source } => ingest_probe(source),
     }
 }
 
@@ -98,13 +99,7 @@ fn ingest_derive() -> anyhow::Result<i32> {
 /// error, else 0. A refused `PT_SOURCE_URL_<NAME>` exits 1 before any request.
 fn ingest_tick() -> anyhow::Result<i32> {
     let cfg = wiring::load_config()?;
-    let sleeper: Arc<dyn Sleeper> = Arc::new(ThreadSleeper);
-    let http = HttpTransport::with_base_urls(
-        &cfg.ingest,
-        BTreeMap::new(),
-        sleeper,
-        source_base_urls(&cfg),
-    )?;
+    let http = http_transport(&cfg)?;
     let store = wiring::open_store(&cfg.run.db_path)?;
     let transports = Transports {
         http: Some(&http),
@@ -130,6 +125,39 @@ fn ingest_tick() -> anyhow::Result<i32> {
         }
     }
     Ok(code)
+}
+
+/// Fetch the first request of `source` and print the shape of the response,
+/// one `path: type` per line (Arch 6.10). Opens no store, so nothing is
+/// stored and every run sends its request. An unknown source, a refused
+/// `PT_SOURCE_URL_<NAME>`, a failed request or a body that is not JSON exits 1
+/// with nothing on standard output.
+fn ingest_probe(source: &str) -> anyhow::Result<i32> {
+    let cfg = wiring::load_config()?;
+    let http = http_transport(&cfg)?;
+    let transports = Transports {
+        http: Some(&http),
+        alpaca: None,
+        file: None,
+    };
+    let text = probe(&cfg, &transports, source, &SystemClock)?;
+    if !text.is_empty() {
+        println!("{text}");
+    }
+    Ok(0)
+}
+
+/// The HTTP transport of the `ingest` commands, with the source overrides
+/// of `source_base_urls` and an empty secrets map.
+fn http_transport(cfg: &Config) -> anyhow::Result<HttpTransport> {
+    let sleeper: Arc<dyn Sleeper> = Arc::new(ThreadSleeper);
+    let http = HttpTransport::with_base_urls(
+        &cfg.ingest,
+        BTreeMap::new(),
+        sleeper,
+        source_base_urls(cfg),
+    )?;
+    Ok(http)
 }
 
 /// The test hook of Arch 6.10: `PT_SOURCE_URL_<NAME>` (the source name in

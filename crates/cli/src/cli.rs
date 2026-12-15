@@ -198,6 +198,12 @@ pub enum IngestCmd {
     Derive,
     /// Print the last successful fetch and the record counts of each source
     Status,
+    /// Fetch the first request of one source and print the shape of the response
+    Probe {
+        /// The configured source to probe
+        #[arg(long)]
+        source: String,
+    },
 }
 
 #[derive(Debug, Subcommand)]

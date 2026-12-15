@@ -44,6 +44,9 @@ fn minimum_stage(command: &Command) -> Option<(&'static str, Stage)> {
         Command::Ingest {
             action: IngestCmd::Tick,
         } => Some(("ingest tick", Stage::Ingest)),
+        Command::Ingest {
+            action: IngestCmd::Probe { .. },
+        } => Some(("ingest probe", Stage::Ingest)),
         Command::Agent {
             action: AgentCmd::Propose { .. },
         } => Some(("agent propose", Stage::DryRun)),
@@ -65,9 +68,10 @@ fn dispatch(cli: &Cli) -> anyhow::Result<i32> {
         // the endpoint overrides: a refused override is reported before the
         // command module loads the config or opens the store. Each command
         // module loads the config once and builds its own client.
-        // `ingest tick` talks to the configured sources, not to Alpaca, so it
-        // needs no Alpaca key; its source overrides are checked in
-        // `cmd_ingest` before any request. `agent propose` talks only to the
+        // `ingest tick` and `ingest probe` talk to the configured sources, so
+        // they need an Alpaca key only when an `alpaca` source is configured;
+        // `cmd_ingest` checks those keys and the source overrides before any
+        // request. `agent propose` talks only to the
         // loopback model endpoint, which `ModelClient::new` checks.
         let alpaca_command = !matches!(cli.command, Command::Ingest { .. } | Command::Agent { .. });
         if alpaca_command {
