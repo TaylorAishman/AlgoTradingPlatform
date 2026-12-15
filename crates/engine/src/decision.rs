@@ -3,7 +3,7 @@
 use crate::error::EngineError;
 use chrono::{DateTime, NaiveDate, Utc};
 use pt_config::config::Config;
-use pt_core::money::{Money, Price};
+use pt_core::money::{round6, Money, Price};
 use pt_core::signal::{RiskEstimates, SignalSet};
 use pt_core::types::{OrderIntent, Positions, Symbol, Weights};
 use pt_core::view::MarketView;
@@ -117,9 +117,35 @@ fn finish(
     })
 }
 
+/// The strategy's exposure at the signal date; a value below 0 or above 1
+/// is refused.
+pub(crate) fn checked_exposure(
+    strategy: &dyn Strategy,
+    signal_date: NaiveDate,
+) -> Result<Decimal, EngineError> {
+    let exposure = strategy.exposure(signal_date)?;
+    if exposure < Decimal::ZERO || exposure > Decimal::ONE {
+        return Err(EngineError::Invalid(format!(
+            "exposure {exposure} is outside 0 to 1"
+        )));
+    }
+    Ok(exposure)
+}
+
+/// Each weight times the exposure, rounded to six places with a tie away
+/// from zero.
+pub(crate) fn scale_weights(weights: Weights, exposure: Decimal) -> Weights {
+    weights
+        .into_iter()
+        .map(|(symbol, w)| (symbol, round6(w * exposure)))
+        .collect()
+}
+
 /// Reads signals, risk and reference closes from the view, then decides.
-/// A symbol with a nonzero weight or a current position must have a bar on
-/// the reference date; otherwise the data is not ready.
+/// The sized weights are scaled by the strategy's exposure at the signal
+/// date; an exposure below 0 or above 1 is refused before any sizing.
+/// A symbol with a nonzero scaled weight or a current position must
+/// have a bar on the reference date; otherwise the data is not ready.
 pub fn decide(
     inputs: &DecisionInputs,
     strategy: &dyn Strategy,
@@ -127,8 +153,10 @@ pub fn decide(
     p: &DecisionParams,
 ) -> Result<Decision, EngineError> {
     let signals = strategy.signals(&inputs.universe, inputs.signal_date, view)?;
+    let exposure = checked_exposure(strategy, inputs.signal_date)?;
     let risk = estimate_risk(&inputs.universe, inputs.signal_date, view, &p.vol);
-    let weights = target_weights(&signals.signals, &risk, &inputs.shortable, &p.sizing);
+    let sized = target_weights(&signals.signals, &risk, &inputs.shortable, &p.sizing);
+    let weights = scale_weights(sized, exposure);
     let mut ref_prices = BTreeMap::new();
     for symbol in &inputs.universe {
         let weighted = weights.get(symbol).is_some_and(|w| !w.is_zero());
