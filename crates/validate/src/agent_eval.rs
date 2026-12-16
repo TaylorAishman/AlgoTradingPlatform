@@ -19,6 +19,7 @@ use pt_engine::decision::params_from_config;
 use pt_engine::schedule::run_backtest;
 use pt_engine::simulate::SimConfig;
 use pt_stats::descriptive::returns_from_equity;
+use pt_stats::perf::sharpe;
 use pt_store::agent::ProposalRow;
 use pt_store::db::Store;
 use pt_strategy::benchmark;
@@ -28,6 +29,7 @@ use pt_strategy::strategy::Strategy;
 use rust_decimal::prelude::ToPrimitive;
 
 use crate::error::ValidateError;
+use crate::runner::risk_free_closes;
 
 /// Alpha and beta of the agent's returns regressed on a baseline's (R-850).
 #[derive(Debug, Clone, PartialEq)]
@@ -70,10 +72,14 @@ pub struct AgentEval {
 /// whose next session is not stored or lacks an execution bar of a universe
 /// symbol or of the risk-free symbol in the adjusted view of `data.feed`
 /// (R-1050, D-352). The cut is no error. `proposals`, `invalid` and `errors`
-/// count the primary-seed rows of the scored sessions. An agent without
-/// proposals returns `ValidateError::Invalid`; a store without a stored
-/// session returns `ValidateError::Store`; a failed load of the bars returns
-/// `ValidateError::Data`.
+/// count the primary-seed rows of the scored sessions. `sharpe` is the
+/// per-period Sharpe of the returns of `agent_returns` in excess of those of
+/// the adjusted close of `strategy.risk_free_symbol`, `None` when no session
+/// is scored (R-1056, D-356). An agent without proposals returns
+/// `ValidateError::Invalid`; a store without a stored session returns
+/// `ValidateError::Store`; a failed load of the bars returns
+/// `ValidateError::Data`; the other errors are those of `agent_returns`, and a
+/// missing risk-free close is `ValidateError::Invalid`.
 pub fn evaluate_agent(
     store: &Store,
     cfg: &Config,
@@ -81,6 +87,7 @@ pub fn evaluate_agent(
 ) -> Result<AgentEval, ValidateError> {
     let scored = Scored::load(store, cfg, agent_id)?;
     let counts = StatusCounts::of(&scored.rows, scored.primary_seed, &scored.sessions);
+    let sharpe = excess_sharpe(store, cfg, agent_id, &scored.sessions)?;
 
     Ok(AgentEval {
         agent_id: agent_id.to_string(),
@@ -89,7 +96,7 @@ pub fn evaluate_agent(
         proposals: counts.proposals,
         invalid: counts.invalid,
         errors: counts.errors,
-        sharpe: None,
+        sharpe,
         vs_static_blend: None,
         vs_benchmark: None,
         seed_l1_mean: None,
@@ -102,6 +109,39 @@ pub fn evaluate_agent(
         bundle_mismatches: 0,
         backfilled_records: 0,
     })
+}
+
+/// The per-period Sharpe of the returns of `agent_returns` in excess of the
+/// risk-free returns: `excess[i] = agent[i] - (c(d_i) / c(s_i) - 1)`, with
+/// `s_i` the scored session `sessions[i]`, `d_i` its next session and `c` the
+/// adjusted close of `strategy.risk_free_symbol` (6.12, D-356). No scored
+/// session gives `None`. A missing close is `ValidateError::Invalid`.
+fn excess_sharpe(
+    store: &Store,
+    cfg: &Config,
+    agent_id: &str,
+    sessions: &[NaiveDate],
+) -> Result<Option<f64>, ValidateError> {
+    if sessions.is_empty() {
+        return Ok(None);
+    }
+    let returns = agent_returns(store, cfg, agent_id)?;
+    let (Some(&from), Some(&to)) = (sessions.first(), returns.dates.last()) else {
+        return Ok(None);
+    };
+    let closes = risk_free_closes(store, cfg, from, to)?;
+    let close = |d: &NaiveDate| {
+        closes.get(d).copied().ok_or_else(|| {
+            ValidateError::Invalid(format!("no {} close on {d}", cfg.strategy.risk_free_symbol))
+        })
+    };
+    let excess = returns
+        .agent
+        .iter()
+        .zip(sessions.iter().zip(&returns.dates))
+        .map(|(agent, (session, date))| Ok(agent - (close(date)? / close(session)? - 1.0)))
+        .collect::<Result<Vec<f64>, ValidateError>>()?;
+    Ok(Some(sharpe(&excess)))
 }
 
 /// The dated raw daily returns of an agent over its scored sessions.
