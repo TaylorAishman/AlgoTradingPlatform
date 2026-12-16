@@ -134,7 +134,10 @@ pub struct AgentEval {
 /// `regress` of the raw `agent` series of `agent_returns` on its `benchmark`
 /// and `static_blend` series, `None` when no session is scored (R-850,
 /// D-357). `seed_l1_mean` and `seed_missing` are those of `seed_dispersion`
-/// (R-851). An agent without proposals returns
+/// (R-851). `prompt_tokens`, `completion_tokens`, `latency_ms_total`,
+/// `latency_ms_max` and `model_calls` total every row of
+/// `Store::model_calls(agent_id)`, scored or not, summed in `u64`; no row
+/// gives 0 (R-854, D-155). An agent without proposals returns
 /// `ValidateError::Invalid`; a store without a stored session returns
 /// `ValidateError::Store`; a failed load of the bars returns
 /// `ValidateError::Data`; the other errors are those of `agent_returns`, and a
@@ -163,6 +166,11 @@ pub fn evaluate_agent(
     let vs_static_blend = returns
         .as_ref()
         .and_then(|r| regress(&r.agent, &r.static_blend));
+    let calls = store.model_calls(agent_id)?;
+    let prompt_tokens = calls.iter().map(|c| u64::from(c.prompt_tokens)).sum();
+    let completion_tokens = calls.iter().map(|c| u64::from(c.completion_tokens)).sum();
+    let latency_ms_total = calls.iter().map(|c| c.latency_ms).sum();
+    let latency_ms_max = calls.iter().map(|c| c.latency_ms).max().unwrap_or(0);
 
     Ok(AgentEval {
         agent_id: agent_id.to_string(),
@@ -176,11 +184,11 @@ pub fn evaluate_agent(
         vs_benchmark,
         seed_l1_mean: dispersion.l1_mean,
         seed_missing: dispersion.missing,
-        prompt_tokens: 0,
-        completion_tokens: 0,
-        latency_ms_total: 0,
-        latency_ms_max: 0,
-        model_calls: 0,
+        prompt_tokens,
+        completion_tokens,
+        latency_ms_total,
+        latency_ms_max,
+        model_calls: calls.len(),
         bundle_mismatches: 0,
         backfilled_records: 0,
     })
