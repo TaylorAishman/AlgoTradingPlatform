@@ -1,5 +1,6 @@
 //! `agent` commands: the proposals of the local-model agent.
 
+use std::path::Path;
 use std::time::Duration;
 
 use anyhow::{anyhow, Context};
@@ -19,9 +20,11 @@ use pt_data::view::StoreView;
 use pt_model::client::ModelClient;
 use pt_model::error::ModelError;
 use pt_model::wire::{ChatReply, ChatRequest, Message, Role};
+use pt_store::agent::BundleRow;
 use pt_store::db::Store;
 use pt_store::error::StoreError;
 use pt_strategy::registry;
+use pt_validate::agent_eval::{evaluate_agent, write_agent_report};
 use serde_json::Value;
 
 use crate::cli::AgentCmd;
@@ -34,6 +37,7 @@ pub fn agent(action: &AgentCmd) -> anyhow::Result<i32> {
         AgentCmd::Id => agent_id(),
         AgentCmd::Doctor => agent_doctor(),
         AgentCmd::Verify => agent_verify(),
+        AgentCmd::Report => agent_report(),
     }
 }
 
@@ -56,6 +60,46 @@ fn agent_verify() -> anyhow::Result<i32> {
     } else {
         Ok(1)
     }
+}
+
+/// Evaluate the stored proposals of the agent ID of the config, set
+/// `bundle_mismatches` from `verify_bundles` and `backfilled_records` from
+/// the stored bundles, write the report into `run.output_dir` and print the
+/// path of its JSON (R-861, D-364, Arch 6.10 "`trader agent report`,
+/// exact"). Exits 0 whatever the verdict; a failed step is a refusal, and a
+/// failure before the write writes no file and registers no trial.
+fn agent_report() -> anyhow::Result<i32> {
+    let cfg = wiring::load_config()?;
+    let store = wiring::open_store(&cfg.run.db_path)?;
+    let id = config_agent_id(&cfg)?;
+    // `evaluate_agent` words this refusal differently; R-861 names this text.
+    if store.proposals(&id).context("proposals")?.is_empty() {
+        return Err(anyhow!("no proposals for {id}"));
+    }
+    let mut eval = evaluate_agent(&store, &cfg, &id)?;
+    eval.bundle_mismatches = verify_bundles(&store, &cfg)?.len();
+    let rows = store.bundles(Some(&id)).context("bundles")?;
+    eval.backfilled_records = backfilled_sum(&rows)?;
+    let path = write_agent_report(&store, &cfg, &eval, Path::new(&cfg.run.output_dir))?;
+    println!("{}", path.display());
+    Ok(0)
+}
+
+/// The sum of the top-level `backfilled` values of `rows`. A body that is no
+/// JSON object, or whose `backfilled` is absent or no integer from 0 to
+/// `u64::MAX`, adds 0. A sum above `u64::MAX` is an error.
+fn backfilled_sum(rows: &[BundleRow]) -> anyhow::Result<u64> {
+    let mut sum: u64 = 0;
+    for row in rows {
+        let backfilled = serde_json::from_slice::<Value>(&row.body)
+            .ok()
+            .and_then(|body| body.get("backfilled").and_then(Value::as_u64))
+            .unwrap_or(0);
+        sum = sum
+            .checked_add(backfilled)
+            .ok_or_else(|| anyhow!("backfilled_records exceeds u64"))?;
+    }
+    Ok(sum)
 }
 
 /// Print the agent ID of the config (`config_agent_id`), then one

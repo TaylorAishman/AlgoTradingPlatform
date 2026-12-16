@@ -224,4 +224,8 @@ pub enum AgentCmd {
     /// Rebuild every stored bundle of the agent ID and print the counts, then
     /// the hash of each bundle whose stored body differs
     Verify,
+    /// Evaluate the stored proposals of the agent ID, write
+    /// `agent-report.json` and `agent-report.md` into `run.output_dir` and
+    /// print the path of the JSON
+    Report,
 }
