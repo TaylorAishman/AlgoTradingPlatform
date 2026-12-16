@@ -62,12 +62,28 @@ pub fn run(args: &RunArgs) -> anyhow::Result<i32> {
     };
     let store = wiring::open_store(&cfg.run.db_path)?;
     // Arch 6.10 step (a): the ingest tick runs before the slot check. A failed
-    // tick is logged and the run goes on.
+    // tick, or a tick with a source that reports errors, is logged as one
+    // line and the run goes on (R-763).
     if cfg.ingest.enabled {
         let ticked = cmd_ingest::tick_transports(&cfg)
             .and_then(|transports| cmd_ingest::run_tick(&cfg, &transports, &store));
-        if let Err(e) = ticked {
-            wiring::log("error", &format!("the ingest tick failed: {e}"));
+        match ticked {
+            Ok(reports) => {
+                let failed: Vec<&str> = reports
+                    .iter()
+                    .filter(|r| r.errors > 0)
+                    .map(|r| r.name.as_str())
+                    .collect();
+                if !failed.is_empty() {
+                    wiring::log(
+                        "error",
+                        &format!("the ingest tick failed for sources: {}", failed.join(",")),
+                    );
+                }
+            }
+            Err(e) => {
+                wiring::log("error", &format!("the ingest tick failed: {e}"));
+            }
         }
     }
     if args.if_due {
@@ -132,30 +148,50 @@ pub fn run(args: &RunArgs) -> anyhow::Result<i32> {
         match &session {
             Ok(day) => {
                 if let Err(e) = snapshot_universe(&store, &cfg, *day) {
-                    wiring::log("error", &format!("snapshotting the universe failed: {e}"));
+                    wiring::log(
+                        "error",
+                        &format!("derive failed: snapshotting the universe: {e}"),
+                    );
                 }
             }
             Err(e) => {
-                wiring::log("error", &format!("snapshotting the universe failed: {e}"));
+                wiring::log(
+                    "error",
+                    &format!("derive failed: snapshotting the universe: {e}"),
+                );
             }
         }
         if let Err(e) = derive(&store, &cfg, now) {
-            wiring::log("error", &format!("deriving failed: {e}"));
+            wiring::log("error", &format!("derive failed: {e}"));
         }
         if let Ok(day) = session {
             if let Err(e) = fit_sestm_if_due(&store, &cfg, day, now) {
-                wiring::log("error", &format!("fitting the sestm model failed: {e}"));
+                wiring::log(
+                    "error",
+                    &format!("derive failed: fitting the sestm model: {e}"),
+                );
             }
         }
     }
     // Arch 6.10 step (c), D-160: after (b), record the proposals of the
     // decision session when the agent is enabled, the stage allows a dry run
     // and the cycle ended ok. A failure is logged and changes neither the
-    // phases line nor the exit code.
+    // phases line nor the exit code. D-348: a failure is an `Err` of
+    // `propose`, or a proposal of the primary seed stored by this run that is
+    // not `valid`; a run that only reads stored statuses logs nothing.
     let cycle_ok = matches!(&cycle, Ok(outcome) if outcome.status == RunStatus::Ok);
     if cfg.agent.enabled && cycle_ok && gate.allows(Capability::RecordDryRun).is_ok() {
-        if let Err(e) = propose_session(&store, &cfg, &allowlist, &clock) {
-            wiring::log("error", &format!("agent propose failed: {e}"));
+        match propose_session(&store, &cfg, &allowlist, &clock) {
+            Ok(Some(status)) if status != "valid" => {
+                wiring::log(
+                    "error",
+                    &format!("agent propose stored the primary seed as {status}"),
+                );
+            }
+            Ok(_) => {}
+            Err(e) => {
+                wiring::log("error", &format!("agent propose failed: {e}"));
+            }
         }
     }
     if let Err(e) = reporting::write_report(&store, &cfg, stage, signoff.as_deref()) {
@@ -185,13 +221,15 @@ pub fn run(args: &RunArgs) -> anyhow::Result<i32> {
 
 /// Step (c) of `trader run` (R-762): `propose` for `decision_session(calendar,
 /// now)` unless the primary seed (the first of `model.seeds`) has a stored
-/// proposal for that session.
+/// proposal for that session. Returns the status this run stored for the
+/// primary seed, or `None` when it called no `propose` or stored no proposal
+/// of that seed.
 fn propose_session(
     store: &Store,
     cfg: &Config,
     allowlist: &[String],
     clock: &dyn Clock,
-) -> anyhow::Result<()> {
+) -> anyhow::Result<Option<String>> {
     let calendar = store.calendar().context("calendar")?;
     let session = decision_session(&calendar, clock.now_utc())
         .ok_or_else(|| anyhow!("no completed session in the stored calendar"))?;
@@ -203,12 +241,17 @@ fn propose_session(
         .iter()
         .any(|p| p.session == session && Some(p.seed) == primary);
     if primary_stored {
-        return Ok(());
+        return Ok(None);
     }
     let timeout = Duration::from_secs(u64::from(cfg.model.timeout_secs));
     let model = ModelClient::new(&cfg.model.endpoint, &cfg.model.path, timeout)
         .context("model.endpoint")?;
     let views = cmd_agent::view_loader(store, cfg);
-    propose(store, cfg, &model, &views, allowlist, session, clock)?;
-    Ok(())
+    let report = propose(store, cfg, &model, &views, allowlist, session, clock)?;
+    let status = report
+        .outcomes
+        .into_iter()
+        .find(|(seed, _)| Some(*seed) == primary)
+        .map(|(_, status)| status);
+    Ok(status)
 }
