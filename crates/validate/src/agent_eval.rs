@@ -197,8 +197,8 @@ pub fn evaluate_agent(
     })
 }
 
-/// Writes `agent-report.json` of `eval` into `out_dir`, creating it when
-/// absent, and returns its path (R-853, D-166).
+/// Writes `agent-report.json` and `agent-report.md` of `eval` into `out_dir`,
+/// creating it when absent, and returns the path of the JSON (R-853, D-166).
 ///
 /// The JSON holds the identity of the agent (`agent_id`, `model.name` as
 /// `model_name`, `model.weights_sha256`, `model.training_cutoff`, `null` when
@@ -212,10 +212,13 @@ pub fn evaluate_agent(
 /// agent.signoff_max_invalid_fraction`, compared in `Decimal`), each an
 /// object of `value`, `limit` and `pass`, and `verdict`: `pass` when the
 /// three hold, else `fail`. No criterion reads a return. Dates are
-/// `YYYY-MM-DD`. The file is written to a `.tmp` file beside it and renamed
-/// over it, so a second write replaces it. `store` is not read; the trial is registered by a later step
-/// (R-852). More `proposals` than `scored_sessions`, a figure that does not
-/// fit in `f64` and a failed write are `ValidateError::Invalid`.
+/// `YYYY-MM-DD`. `agent-report.md` is read from the JSON: the verdict, the
+/// identity and counts, a table of both regressions and a table of the three
+/// criteria. Each file is written to a `.tmp` file beside it and renamed over
+/// it, the JSON first, so a second write replaces both. `store` is not read;
+/// the trial is registered by a later step (R-852). More `proposals` than
+/// `scored_sessions`, a figure that does not fit in `f64` and a failed write
+/// are `ValidateError::Invalid`.
 pub fn write_agent_report(
     _store: &Store,
     cfg: &Config,
@@ -228,7 +231,9 @@ pub fn write_agent_report(
     fs::create_dir_all(out_dir)
         .map_err(|e| ValidateError::Invalid(format!("create {}: {e}", out_dir.display())))?;
     let json_path = out_dir.join("agent-report.json");
+    let md_path = out_dir.join("agent-report.md");
     replace_file(&json_path, body.as_bytes())?;
+    replace_file(&md_path, report_md(&report).as_bytes())?;
     Ok(json_path)
 }
 
@@ -314,6 +319,82 @@ fn regression_json(r: &Regression) -> Value {
 fn decimal_f64(d: Decimal, name: &str) -> Result<f64, ValidateError> {
     d.to_f64()
         .ok_or_else(|| ValidateError::Invalid(format!("{name} {d} does not fit in f64")))
+}
+
+/// The value as report text: `-` for `null`, a string without its quotes.
+fn text(v: &Value) -> String {
+    match v {
+        Value::Null => "-".to_string(),
+        Value::String(s) => s.clone(),
+        other => other.to_string(),
+    }
+}
+
+/// The markdown of the agent report, read from its JSON.
+fn report_md(r: &Value) -> String {
+    let fields = [
+        "agent_id",
+        "model_name",
+        "weights_sha256",
+        "training_cutoff",
+        "first_session",
+        "scored_sessions",
+        "proposals",
+        "invalid",
+        "errors",
+        "invalid_fraction",
+        "bundle_mismatches",
+        "backfilled_records",
+        "sharpe",
+        "seed_l1_mean",
+        "seed_missing",
+        "prompt_tokens",
+        "completion_tokens",
+        "latency_ms_total",
+        "latency_ms_max",
+        "model_calls",
+    ];
+    let lines: String = fields
+        .iter()
+        .map(|f| format!("- {f}: {}\n", text(&r[*f])))
+        .collect();
+    let regressions: String = ["vs_benchmark", "vs_static_blend"]
+        .iter()
+        .map(|f| {
+            let g = &r[*f];
+            format!(
+                "| {f} | {} | {} | {} | {} |\n",
+                text(&g["alpha"]),
+                text(&g["beta"]),
+                text(&g["alpha_t"]),
+                text(&g["n"])
+            )
+        })
+        .collect();
+    let s = &r["signoff"];
+    let criteria: String = ["sessions", "fidelity", "validity"]
+        .iter()
+        .map(|c| {
+            let result = if s[*c]["pass"].as_bool() == Some(true) {
+                "PASS"
+            } else {
+                "FAIL"
+            };
+            format!(
+                "| {c} | {} | {} | {result} |\n",
+                text(&s[*c]["value"]),
+                text(&s[*c]["limit"])
+            )
+        })
+        .collect();
+    format!(
+        "# Agent report\n\nVerdict: {}\n\n{lines}\n## Regressions\n\n\
+         | Baseline | Alpha | Beta | Alpha t | n |\n| --- | --- | --- | --- | --- |\n\
+         {regressions}\n## Sign-off\n\n\
+         | Criterion | Value | Limit | Result |\n| --- | --- | --- | --- |\n{criteria}\n\
+         No criterion reads a return: the sign-off judges fidelity and leakage controls.\n",
+        text(&s["verdict"]).to_uppercase()
+    )
 }
 
 /// Writes `bytes` to a temporary file beside `path`, then renames it over
