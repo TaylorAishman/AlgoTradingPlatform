@@ -2,6 +2,8 @@
 //! statistics over them (architecture 6.12).
 
 use std::collections::BTreeSet;
+use std::fs;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use chrono::NaiveDate;
@@ -29,6 +31,7 @@ use pt_strategy::registry::{self, ToolContext};
 use pt_strategy::strategy::Strategy;
 use rust_decimal::prelude::ToPrimitive;
 use rust_decimal::Decimal;
+use serde_json::{json, Value};
 
 use crate::error::ValidateError;
 use crate::runner::risk_free_closes;
@@ -191,6 +194,107 @@ pub fn evaluate_agent(
         model_calls: calls.len(),
         bundle_mismatches: 0,
         backfilled_records: 0,
+    })
+}
+
+/// Writes `agent-report.json` of `eval` into `out_dir`, creating it when
+/// absent, and returns its path (R-853, D-166).
+///
+/// The JSON holds the identity of the agent (`agent_id`, `model.name` as
+/// `model_name`, `model.weights_sha256`, `model.training_cutoff`, `null` when
+/// unset), `first_session`, the counts, `invalid_fraction` and the statistics
+/// under the field names of `AgentEval` (a regression as an object of its four
+/// figures, `null` when absent). `invalid_fraction` is
+/// `(scored_sessions - proposals + invalid + errors) / scored_sessions`, 0
+/// when no session is scored (6.12). Dates are `YYYY-MM-DD`. The file is
+/// written to a `.tmp` file beside it and renamed over it, so a second write
+/// replaces it. `store` is not read; the trial is registered by a later step
+/// (R-852). More `proposals` than `scored_sessions`, a figure that does not
+/// fit in `f64` and a failed write are `ValidateError::Invalid`.
+pub fn write_agent_report(
+    _store: &Store,
+    cfg: &Config,
+    eval: &AgentEval,
+    out_dir: &Path,
+) -> Result<PathBuf, ValidateError> {
+    let report = report_json(cfg, eval)?;
+    let body = serde_json::to_string_pretty(&report)
+        .map_err(|e| ValidateError::Invalid(format!("agent report JSON: {e}")))?;
+    fs::create_dir_all(out_dir)
+        .map_err(|e| ValidateError::Invalid(format!("create {}: {e}", out_dir.display())))?;
+    let json_path = out_dir.join("agent-report.json");
+    replace_file(&json_path, body.as_bytes())?;
+    Ok(json_path)
+}
+
+/// The JSON of the agent report (R-853).
+fn report_json(cfg: &Config, eval: &AgentEval) -> Result<Value, ValidateError> {
+    let Some(valid) = eval.scored_sessions.checked_sub(eval.proposals) else {
+        return Err(ValidateError::Invalid(format!(
+            "{} proposals exceed {} scored sessions",
+            eval.proposals, eval.scored_sessions
+        )));
+    };
+    let not_valid = valid + eval.invalid + eval.errors;
+    let fraction = if eval.scored_sessions == 0 {
+        Decimal::ZERO
+    } else {
+        Decimal::from(not_valid) / Decimal::from(eval.scored_sessions)
+    };
+    let fraction = decimal_f64(fraction, "invalid_fraction")?;
+    Ok(json!({
+        "agent_id": eval.agent_id,
+        "model_name": cfg.model.name,
+        "weights_sha256": cfg.model.weights_sha256,
+        "training_cutoff": cfg.model.training_cutoff.map(|d| d.to_string()),
+        "first_session": eval.first_session.to_string(),
+        "scored_sessions": eval.scored_sessions,
+        "proposals": eval.proposals,
+        "invalid": eval.invalid,
+        "errors": eval.errors,
+        "invalid_fraction": fraction,
+        "bundle_mismatches": eval.bundle_mismatches,
+        "backfilled_records": eval.backfilled_records,
+        "sharpe": eval.sharpe,
+        "vs_static_blend": eval.vs_static_blend.as_ref().map(regression_json),
+        "vs_benchmark": eval.vs_benchmark.as_ref().map(regression_json),
+        "seed_l1_mean": eval.seed_l1_mean,
+        "seed_missing": eval.seed_missing,
+        "prompt_tokens": eval.prompt_tokens,
+        "completion_tokens": eval.completion_tokens,
+        "latency_ms_total": eval.latency_ms_total,
+        "latency_ms_max": eval.latency_ms_max,
+        "model_calls": eval.model_calls,
+    }))
+}
+
+fn regression_json(r: &Regression) -> Value {
+    json!({
+        "alpha": r.alpha,
+        "beta": r.beta,
+        "alpha_t": r.alpha_t,
+        "n": r.n,
+    })
+}
+
+fn decimal_f64(d: Decimal, name: &str) -> Result<f64, ValidateError> {
+    d.to_f64()
+        .ok_or_else(|| ValidateError::Invalid(format!("{name} {d} does not fit in f64")))
+}
+
+/// Writes `bytes` to a temporary file beside `path`, then renames it over
+/// `path`. On a failed rename the temporary file is removed.
+fn replace_file(path: &Path, bytes: &[u8]) -> Result<(), ValidateError> {
+    let mut tmp = path.as_os_str().to_owned();
+    tmp.push(".tmp");
+    let tmp = PathBuf::from(tmp);
+    let io = |e: std::io::Error| ValidateError::Invalid(format!("write {}: {e}", path.display()));
+    fs::write(&tmp, bytes).map_err(io)?;
+    fs::rename(&tmp, path).map_err(|e| {
+        // The rename error is the one reported; a temporary file that cannot be
+        // removed either adds nothing the caller can act on.
+        let _ = fs::remove_file(&tmp);
+        io(e)
     })
 }
 
