@@ -128,7 +128,10 @@ pub struct AgentEval {
 /// count the primary-seed rows of the scored sessions. `sharpe` is the
 /// per-period Sharpe of the returns of `agent_returns` in excess of those of
 /// the adjusted close of `strategy.risk_free_symbol`, `None` when no session
-/// is scored (R-1056, D-356). An agent without proposals returns
+/// is scored (R-1056, D-356). `vs_benchmark` and `vs_static_blend` are
+/// `regress` of the raw `agent` series of `agent_returns` on its `benchmark`
+/// and `static_blend` series, `None` when no session is scored (R-850,
+/// D-357). An agent without proposals returns
 /// `ValidateError::Invalid`; a store without a stored session returns
 /// `ValidateError::Store`; a failed load of the bars returns
 /// `ValidateError::Data`; the other errors are those of `agent_returns`, and a
@@ -140,7 +143,21 @@ pub fn evaluate_agent(
 ) -> Result<AgentEval, ValidateError> {
     let scored = Scored::load(store, cfg, agent_id)?;
     let counts = StatusCounts::of(&scored.rows, scored.primary_seed, &scored.sessions);
-    let sharpe = excess_sharpe(store, cfg, agent_id, &scored.sessions)?;
+    let returns = if scored.sessions.is_empty() {
+        None
+    } else {
+        Some(agent_returns(store, cfg, agent_id)?)
+    };
+    let sharpe = match &returns {
+        Some(returns) => excess_sharpe(store, cfg, returns, &scored.sessions)?,
+        None => None,
+    };
+    let vs_benchmark = returns
+        .as_ref()
+        .and_then(|r| regress(&r.agent, &r.benchmark));
+    let vs_static_blend = returns
+        .as_ref()
+        .and_then(|r| regress(&r.agent, &r.static_blend));
 
     Ok(AgentEval {
         agent_id: agent_id.to_string(),
@@ -150,8 +167,8 @@ pub fn evaluate_agent(
         invalid: counts.invalid,
         errors: counts.errors,
         sharpe,
-        vs_static_blend: None,
-        vs_benchmark: None,
+        vs_static_blend,
+        vs_benchmark,
         seed_l1_mean: None,
         seed_missing: 0,
         prompt_tokens: 0,
@@ -172,13 +189,12 @@ pub fn evaluate_agent(
 fn excess_sharpe(
     store: &Store,
     cfg: &Config,
-    agent_id: &str,
+    returns: &AgentReturns,
     sessions: &[NaiveDate],
 ) -> Result<Option<f64>, ValidateError> {
     if sessions.is_empty() {
         return Ok(None);
     }
-    let returns = agent_returns(store, cfg, agent_id)?;
     let (Some(&from), Some(&to)) = (sessions.first(), returns.dates.last()) else {
         return Ok(None);
     };
