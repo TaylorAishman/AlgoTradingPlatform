@@ -13,6 +13,7 @@ use pt_live::slots::slot_due;
 use pt_ops::alert::Alerter;
 use pt_shadow::{daily, slippage};
 
+use crate::cmd_ingest;
 use crate::reporting;
 use crate::strategies::running_strategy;
 use crate::wiring;
@@ -48,6 +49,15 @@ pub fn run(args: &RunArgs) -> anyhow::Result<i32> {
         Err(e) => return Err(e.into()),
     };
     let store = wiring::open_store(&cfg.run.db_path)?;
+    // Arch 6.10 step (a): the ingest tick runs before the slot check. A failed
+    // tick is logged and the run goes on.
+    if cfg.ingest.enabled {
+        let ticked = cmd_ingest::tick_transports(&cfg)
+            .and_then(|transports| cmd_ingest::run_tick(&cfg, &transports, &store));
+        if let Err(e) = ticked {
+            wiring::log("error", &format!("the ingest tick failed: {e}"));
+        }
+    }
     if args.if_due {
         let last = store.runs()?.iter().map(|r| r.started_at).max();
         if !slot_due(last, SystemClock.now_utc()) {

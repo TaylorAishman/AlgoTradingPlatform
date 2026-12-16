@@ -13,7 +13,7 @@ use pt_config::secrets::{load_source_secrets, Secret};
 use pt_config::sources::{RecordKind as SourceKind, SourceCfg, Transport as SourceTransport};
 use pt_core::clock::{Clock, SystemClock};
 use pt_data::derive::derive;
-use pt_sources::tick::{probe, tick, Transports};
+use pt_sources::tick::{probe, tick, SourceReport, Transports};
 use pt_sources::transport::{AlpacaTransport, FileTransport, HttpTransport, Transport};
 use pt_store::db::Store;
 use pt_store::pit::{RecordKind, RecordQuery};
@@ -103,17 +103,9 @@ fn ingest_derive() -> anyhow::Result<i32> {
 /// without a usable client, exits 1 before any request.
 fn ingest_tick() -> anyhow::Result<i32> {
     let cfg = wiring::load_config()?;
-    let http = http_transport(&cfg)?;
-    let client = alpaca_client(&cfg)?;
-    let alpaca = client.as_ref().map(AlpacaTransport::new);
-    let file = file_transport()?;
+    let transports = tick_transports(&cfg)?;
     let store = wiring::open_store(&cfg.run.db_path)?;
-    let transports = Transports {
-        http: Some(&http),
-        alpaca: alpaca.as_ref().map(|t| t as &dyn Transport),
-        file: Some(&file),
-    };
-    let reports = tick(&store, &cfg, &transports, &SystemClock)?;
+    let reports = run_tick(&cfg, &transports, &store)?;
     let mut code = 0;
     for r in &reports {
         println!(
@@ -132,6 +124,42 @@ fn ingest_tick() -> anyhow::Result<i32> {
         }
     }
     Ok(code)
+}
+
+/// The transports of one tick, built before the store is opened, so a refused
+/// `PT_SOURCE_URL_<NAME>`, a missing Alpaca key or an unloadable
+/// `PT_SECRETS_FILE` fails before the file of `run.db_path` exists.
+#[derive(Debug)]
+pub(crate) struct TickTransports {
+    http: HttpTransport,
+    client: Option<HttpClient>,
+    file: FileTransport,
+}
+
+/// Build the transports of one tick: `http_transport`, `alpaca_client` and
+/// `file_transport`, in that order.
+pub(crate) fn tick_transports(cfg: &Config) -> anyhow::Result<TickTransports> {
+    let http = http_transport(cfg)?;
+    let client = alpaca_client(cfg)?;
+    let file = file_transport()?;
+    Ok(TickTransports { http, client, file })
+}
+
+/// Fetch every source once with `transports` into `store` and return one
+/// report per source, in config order. Prints nothing.
+pub(crate) fn run_tick(
+    cfg: &Config,
+    transports: &TickTransports,
+    store: &Store,
+) -> anyhow::Result<Vec<SourceReport>> {
+    let alpaca = transports.client.as_ref().map(AlpacaTransport::new);
+    let tick_transports = Transports {
+        http: Some(&transports.http),
+        alpaca: alpaca.as_ref().map(|t| t as &dyn Transport),
+        file: Some(&transports.file),
+    };
+    let reports = tick(store, cfg, &tick_transports, &SystemClock)?;
+    Ok(reports)
 }
 
 /// Fetch the first request of `source` and print the shape of the response,
