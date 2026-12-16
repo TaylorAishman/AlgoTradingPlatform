@@ -1327,3 +1327,30 @@ The architect's assumptions A1 to A16 of the Revision 25 questions pass are adop
 - A14. R-853 and the Arch 6.12 rows that name V36 are restated per replan 12: V36 proves the JSON keys, the write, `invalid_fraction`, A10 and A11; V53 proves `signoff`; V54 proves the markdown and the second file.
 - A15. `conflicts.md` K1602 and K1605 are settled by D-161 and do not affect this revision.
 - A16. Numbering continues at Q-R54, D-362, R-1061 and standards section 4 row 99. No digest item is newly cited.
+
+## Revision 26: close the requirement gaps (2026-12-16)
+
+Source: the 10 lines of `.devteam/state/gaps/frontier-research.md` logged by steps V37 and V51 of chain `validate-agent-eval` (landed, main `d754b41`) and R90 to R93 of the active chain `cli-agent` (R90 `1fc7b3b`, R91 `00b9687`, R92 `4579678`, R93 `f35f3dd`). Questions pass by the architect; the answer by the owner through AskUserQuestion.
+
+### Q-R54. A complete `[model]` for `agent id`, `agent verify` and `agent report` with the agent disabled
+
+Question: config validation requires `model.name`, `model.weights_sha256` and `model.training_cutoff` only when `agent.enabled = true`. With the agent disabled, `trader agent id` prints an ID built from the empty name and weights (exit 0) and `trader agent verify` prints `bundles=0 mismatches=0` (exit 0). Ratify, refuse an incomplete model identity whatever `agent.enabled` is, or require `agent.enabled = true` as `propose` does?
+
+Answer: ratify as built (recommended). R-857 and Arch 6.10 say an incomplete `[model]` exits 1 when `agent.enabled = true`. `id`, `verify` and `report` read the config as given and need no `agent.enabled`; `report` keeps working after the agent is disabled at the end of a trial. Nothing is stored under an ID of empty fields, because `propose` refuses a disabled agent. Only test-only pins are added.
+
+### Assumptions
+
+The architect's assumptions A1 to A12 of the Revision 26 questions pass are adopted as written, in summary:
+
+- A1. Numbering continues at Q-R55, D-368, R-1070, V60, R121, standards section 4 row 101 and GR-61.
+- A2. No committed step row changes and no committed test is edited; no step is added to a landed chain or to `cli-agent` before R94. Ratified behaviour gets test-only pins: V37 and report pins appended to `validate-agent-report-pins`; the `regress` pin appended to `validate-agent-eval-pins`; CLI pins in a new chain `cli-agent-pins` (R121 onward), After `cli-agent`. A path no test can reach through the public API is stated in Arch 6.10 or 6.12 without a pin.
+- A3. Gap V37 baselines: `write_agent_report` registers one trial row, family `agent`; no baseline is registered under any family (D-154). R-852 restated. Pin: after one report `trials("agent")` has one row and `trials("bh-volscaled-v1")`, `trials("static-blend")`, `trials("benchmark")` are empty.
+- A4. Gap V37 failures: the trial is registered after both renames; a failed `register_trial` leaves both files and returns `ValidateError::Store`, and a retry rewrites both and registers one run; `scored_sessions` above `u32::MAX` gives `ValidateError::Invalid` `<n> scored sessions do not fit in u32` before any file action; `scored_sessions > 0` with `sharpe` None registers nothing (unreachable from `evaluate_agent`). D-362 and Arch 6.12 state these. Pin: the u32 overflow case. The failed-registration path gets no pin.
+- A5. Gap V51: the baseline has no variation when `sxx <= n * f64::EPSILON * sum(x_i^2)` or `sxx` is not finite; `regress` returns None. R-1057, D-357 and Arch 6.12 state the formula. Pin: a constant inexact-mean baseline gives None, and a baseline above the bound gives Some.
+- A6. Gap R90: an empty stored calendar and a calendar with no completed session both exit 1 with empty stdout and one JSON error log line `no completed session in the stored calendar`; any other `Store::calendar` error propagates with context `calendar`. R-876 restated. Pin: the full message for a store with no session.
+- A7. Gap R91 temperature and model: `temperature=` prints `Decimal::normalize` of the value (`0`, `0.7`, `2`); an incomplete `[model]` with `agent.enabled = true` exits 1 with empty stdout and one JSON error log line holding `model.<key>`. Pins: 0.7 and a missing `weights_sha256`.
+- A8. Gap R91 unknown tool: the refusal is one plain stderr line `agent.tools: unknown strategy "<id>"`, exit 1, empty stdout, no JSON log (precedent `backtest run --capital`); every other error of the `agent` commands is a JSON log line. Arch 6.10 states this. Pin: stderr equals exactly that line.
+- A9. Gaps R92: `trader agent doctor` as built; Arch 6.10 gains "`trader agent doctor`, exact": one stdout line among `ok`, `no tool call`, `no final reply`, `endpoint not allowed`, `timeout`, `http status <n>`, `malformed reply`, `transport error`; exit 0 only on `ok`; request 1 offers only `universe` with seed `model.seeds[0]` and the user message `Call the universe tool once, then reply with the text ok.`; request 2 appends the assistant message and one tool message per call holding the JSON array of the `[[universe]]` symbols; `agent.enabled` not required; minimum stage `ingest`, stage `backtest` exits 4 with no request; a config error exits 1 with empty stdout and a JSON log line. Pins as listed in the questions report.
+- A10. Gap R93: an empty store prints `bundles=0 mismatches=0`, exit 0 (R-860 gains the case); an unreadable or invalid config exits 1 with empty stdout and a JSON log line; no minimum stage, no request; the disabled or incomplete model follows Q-R54. Pin: a missing config file.
+- A11. The R94 plan row is unchanged.
+- A12. `## Defaults` unchanged; no digest item newly cited; no `conflicts.md` entry newly affected.
