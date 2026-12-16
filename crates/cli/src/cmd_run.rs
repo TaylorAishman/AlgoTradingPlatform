@@ -1,23 +1,30 @@
 //! The `run` command: build the live context and run one daily cycle.
 
 use std::path::Path;
+use std::time::Duration;
 
-use anyhow::anyhow;
+use anyhow::{anyhow, Context};
 use clap::Args;
+use pt_agent::agent_id::config_agent_id;
+use pt_agent::run::propose;
 use pt_calendar::cut::decision_session;
+use pt_config::config::Config;
 use pt_core::clock::{Clock, SystemClock};
 use pt_data::derive::derive;
 use pt_data::sestm_fit::fit_sestm_if_due;
 use pt_data::snapshot::snapshot_universe;
-use pt_gate::gate::Gate;
+use pt_gate::gate::{Capability, Gate};
 use pt_live::context::LiveContext;
 use pt_live::cycle::{run_cycle, RunStatus};
 use pt_live::error::LiveError;
 use pt_live::lock::acquire_run_lock;
 use pt_live::slots::slot_due;
+use pt_model::client::ModelClient;
 use pt_ops::alert::Alerter;
 use pt_shadow::{daily, slippage};
+use pt_store::db::Store;
 
+use crate::cmd_agent;
 use crate::cmd_ingest;
 use crate::reporting;
 use crate::strategies::running_strategy;
@@ -81,6 +88,7 @@ pub fn run(args: &RunArgs) -> anyhow::Result<i32> {
     );
     let stage = owner.stage.as_str();
     let signoff = owner.validation_signoff.clone();
+    let allowlist = owner.strategy_allowlist.clone();
     let gate = Gate::new(owner);
     let strategy = running_strategy(&store, &cfg)?;
     let clock = SystemClock;
@@ -140,6 +148,16 @@ pub fn run(args: &RunArgs) -> anyhow::Result<i32> {
             }
         }
     }
+    // Arch 6.10 step (c), D-160: after (b), record the proposals of the
+    // decision session when the agent is enabled, the stage allows a dry run
+    // and the cycle ended ok. A failure is logged and changes neither the
+    // phases line nor the exit code.
+    let cycle_ok = matches!(&cycle, Ok(outcome) if outcome.status == RunStatus::Ok);
+    if cfg.agent.enabled && cycle_ok && gate.allows(Capability::RecordDryRun).is_ok() {
+        if let Err(e) = propose_session(&store, &cfg, &allowlist, &clock) {
+            wiring::log("error", &format!("agent propose failed: {e}"));
+        }
+    }
     if let Err(e) = reporting::write_report(&store, &cfg, stage, signoff.as_deref()) {
         wiring::log("error", &format!("writing the report failed: {e}"));
     }
@@ -163,4 +181,34 @@ pub fn run(args: &RunArgs) -> anyhow::Result<i32> {
         RunStatus::Halted => Ok(2),
         _ => Ok(0),
     }
+}
+
+/// Step (c) of `trader run` (R-762): `propose` for `decision_session(calendar,
+/// now)` unless the primary seed (the first of `model.seeds`) has a stored
+/// proposal for that session.
+fn propose_session(
+    store: &Store,
+    cfg: &Config,
+    allowlist: &[String],
+    clock: &dyn Clock,
+) -> anyhow::Result<()> {
+    let calendar = store.calendar().context("calendar")?;
+    let session = decision_session(&calendar, clock.now_utc())
+        .ok_or_else(|| anyhow!("no completed session in the stored calendar"))?;
+    let id = config_agent_id(cfg)?;
+    let primary = cfg.model.seeds.first().and_then(|s| i64::try_from(*s).ok());
+    let primary_stored = store
+        .proposals(&id)
+        .context("proposals")?
+        .iter()
+        .any(|p| p.session == session && Some(p.seed) == primary);
+    if primary_stored {
+        return Ok(());
+    }
+    let timeout = Duration::from_secs(u64::from(cfg.model.timeout_secs));
+    let model = ModelClient::new(&cfg.model.endpoint, &cfg.model.path, timeout)
+        .context("model.endpoint")?;
+    let views = cmd_agent::view_loader(store, cfg);
+    propose(store, cfg, &model, &views, allowlist, session, clock)?;
+    Ok(())
 }
