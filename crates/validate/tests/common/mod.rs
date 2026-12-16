@@ -2,6 +2,7 @@
 //! bars for S1 to S5 and BIL on every weekday of 2024, and a matching config.
 #![allow(dead_code)]
 
+pub mod agent;
 pub mod prop;
 
 use chrono::{DateTime, Datelike, NaiveDate, TimeZone, Utc, Weekday};

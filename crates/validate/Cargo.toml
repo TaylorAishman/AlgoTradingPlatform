@@ -23,6 +23,7 @@ pt-store.workspace = true
 pt-strategy.workspace = true
 pt-vector.workspace = true
 rust_decimal.workspace = true
+serde_json.workspace = true
 sha2.workspace = true
 thiserror.workspace = true
 
