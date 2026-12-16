@@ -9,6 +9,7 @@ use pt_agent::bundle::{sha256_hex, BUNDLE_VERSION};
 use pt_agent::error::AgentError;
 use pt_agent::prompt::SYSTEM_PROMPT;
 use pt_agent::run::propose;
+use pt_agent::toolspec::definitions;
 use pt_calendar::cut::{decision_session, session_cut};
 use pt_config::config::Config;
 use pt_core::clock::{Clock, SystemClock};
@@ -16,9 +17,12 @@ use pt_core::types::{PriceBasis, Symbol};
 use pt_core::view::HistoryView;
 use pt_data::view::StoreView;
 use pt_model::client::ModelClient;
+use pt_model::error::ModelError;
+use pt_model::wire::{ChatReply, ChatRequest, Message, Role};
 use pt_store::db::Store;
 use pt_store::error::StoreError;
 use pt_strategy::registry;
+use serde_json::Value;
 
 use crate::cli::AgentCmd;
 use crate::wiring;
@@ -28,6 +32,7 @@ pub fn agent(action: &AgentCmd) -> anyhow::Result<i32> {
     match action {
         AgentCmd::Propose { session } => agent_propose(*session),
         AgentCmd::Id => agent_id(),
+        AgentCmd::Doctor => agent_doctor(),
     }
 }
 
@@ -56,6 +61,124 @@ fn agent_id() -> anyhow::Result<i32> {
     println!("max_tokens={}", cfg.model.max_tokens);
     println!("max_tool_calls={}", cfg.agent.max_tool_calls);
     Ok(0)
+}
+
+/// The tool that `agent doctor` offers: it takes no arguments.
+const DOCTOR_TOOL: &str = "universe";
+
+/// Test the configured model server against Arch 6.7 (R-858, D-131).
+/// Request 1 offers the one tool `universe` with the first configured seed
+/// and expects a call of it; request 2 answers every call and expects a
+/// final text reply. Prints `ok`, or the first failed check, on standard
+/// output. Needs no `agent.enabled`: the server is tested before the agent is
+/// enabled.
+fn agent_doctor() -> anyhow::Result<i32> {
+    let cfg = wiring::load_config()?;
+    let timeout = Duration::from_secs(u64::from(cfg.model.timeout_secs));
+    let model = match ModelClient::new(&cfg.model.endpoint, &cfg.model.path, timeout) {
+        Ok(model) => model,
+        Err(e) => return Ok(doctor_failed(&e)),
+    };
+    let seed = cfg
+        .model
+        .seeds
+        .first()
+        .and_then(|s| i64::try_from(*s).ok())
+        .ok_or_else(|| anyhow!("model.seeds: no seed that fits i64"))?;
+    let tool = definitions()
+        .as_array()
+        .and_then(|all| {
+            all.iter()
+                .find(|t| t["function"]["name"].as_str() == Some(DOCTOR_TOOL))
+        })
+        .cloned()
+        .ok_or_else(|| anyhow!("tool definition {DOCTOR_TOOL} not found"))?;
+    let tools = Value::Array(vec![tool]);
+    let mut messages = vec![Message {
+        role: Role::User,
+        content: Some(format!(
+            "Call the {DOCTOR_TOOL} tool once, then reply with the text ok."
+        )),
+        tool_calls: Vec::new(),
+        tool_call_id: None,
+    }];
+    let first = match doctor_chat(&model, &cfg, &messages, &tools, seed) {
+        Ok(reply) => reply,
+        Err(e) => return Ok(doctor_failed(&e)),
+    };
+    let called = first
+        .message
+        .tool_calls
+        .iter()
+        .any(|call| call.name == DOCTOR_TOOL);
+    if !called {
+        println!("no tool call");
+        return Ok(1);
+    }
+    let symbols: Vec<&str> = cfg.universe.iter().map(|i| i.symbol.as_str()).collect();
+    let result = serde_json::to_string(&symbols).context("tool result")?;
+    let answers: Vec<Message> = first
+        .message
+        .tool_calls
+        .iter()
+        .map(|call| Message {
+            role: Role::Tool,
+            content: Some(result.clone()),
+            tool_calls: Vec::new(),
+            tool_call_id: Some(call.id.clone()),
+        })
+        .collect();
+    messages.push(first.message);
+    messages.extend(answers);
+    let second = match doctor_chat(&model, &cfg, &messages, &tools, seed) {
+        Ok(reply) => reply,
+        Err(e) => return Ok(doctor_failed(&e)),
+    };
+    let is_final = second.message.tool_calls.is_empty()
+        && second
+            .message
+            .content
+            .as_deref()
+            .is_some_and(|c| !c.is_empty());
+    if !is_final {
+        println!("no final reply");
+        return Ok(1);
+    }
+    println!("ok");
+    Ok(0)
+}
+
+/// One chat request of `agent doctor`, with the configured model, temperature
+/// and token limit.
+fn doctor_chat(
+    model: &ModelClient,
+    cfg: &Config,
+    messages: &[Message],
+    tools: &Value,
+    seed: i64,
+) -> Result<ChatReply, ModelError> {
+    let req = ChatRequest {
+        model: &cfg.model.name,
+        messages,
+        tools,
+        temperature: cfg.model.temperature,
+        seed,
+        max_tokens: cfg.model.max_tokens,
+    };
+    model.chat(&req)
+}
+
+/// Print the short text of a failed `agent doctor` check and return exit 1.
+fn doctor_failed(e: &ModelError) -> i32 {
+    let text = match e {
+        ModelError::EndpointNotAllowed(_) => "endpoint not allowed".to_string(),
+        ModelError::Timeout => "timeout".to_string(),
+        ModelError::Http { status } => format!("http status {status}"),
+        ModelError::Malformed(_) => "malformed reply".to_string(),
+        ModelError::Transport(_) => "transport error".to_string(),
+    };
+    println!("{text}");
+    1
 }
 
 /// Record the proposals of `session`, or without it of the decision session

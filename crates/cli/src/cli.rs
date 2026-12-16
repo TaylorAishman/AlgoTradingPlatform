@@ -218,4 +218,7 @@ pub enum AgentCmd {
     /// Print the agent ID of the configured model, prompt and tools, then
     /// one `key=value` line per component
     Id,
+    /// Test the configured model server against the wire format: print `ok`
+    /// or the first failed check
+    Doctor,
 }
