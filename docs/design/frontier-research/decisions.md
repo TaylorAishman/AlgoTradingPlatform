@@ -1278,3 +1278,52 @@ Answer: Keep the private copies (recommended). `standards.md` section 4 gains a 
 - A12. The shortable set of the evaluation is `[[universe]].shortable` alone, the backtest runner's rule; broker flags of past sessions are not stored. D-353 states this.
 - A13. `## Defaults` gains two sentences: under "Error behaviour", "With two failing inputs, which error is returned is not an interface unless a requirement or Arch 6 states the order; a test provokes one failure at a time."; under "Limits and sizes", "How often a call reads the store or loads a view is not an interface unless a non-functional requirement names it."
 - A14. Gap V48 (an allocatable set with duplicate IDs, the text for a set that is not a JSON array of strings, `params_canonical` of the private static blend): stated as built in Arch 6.12 (each entry gets 1/n; Invalid `allocatable set of <session>: <serde error>`; `seed=<primary seed>`, which `run_backtest` does not read); no pin unless the design pass finds a reachable case no test asserts. No new digest item is cited, and no `conflicts.md` entry is newly affected.
+
+## Revision 25: close the requirement gaps (2026-12-15)
+
+Source: the 11 lines of `.devteam/state/gaps/frontier-research.md` logged by steps V50, V51, V34 and V36 of chain `validate-agent-eval` (V36 as first built at `abf8cc0`, undone for size and replanned as V36, V53 and V54 by replan 12), and two questions the architect found while reading R-853 against the code at `81b3625`. Questions pass by the architect; answers by the owner through AskUserQuestion.
+
+### Q-R50. The error of `write_agent_report` on an I/O failure
+
+Question: `ValidateError` has no I/O variant. When `write_agent_report` cannot create `out_dir` or write a report file, return `ValidateError::Invalid` as built, or add `ValidateError::Io(String)`?
+
+Answer: `ValidateError::Invalid` (recommended), with the texts `create <dir>: <io error>` and `write <path>: <io error>`, which are not an interface. Precedent: `crates/data/src/capture.rs#replace_file`. `crates/validate/src/error.rs` does not change.
+
+### Q-R51. The private copies `replace_file`, `text` and `decimal_f64` in `crates/validate/src/agent_eval.rs`
+
+Question: keep the three private copies (the fourth copy of the tmp-then-rename rule, a copy of `crates/ops/src/report.rs#text`, a copy of the private `to_f64` of `runner.rs`), or share them through one public helper in a new chain?
+
+Answer: keep the private copies (recommended). `standards.md` section 4 gains row 99 after rows 27, 69, 78 and 97, and accepts as a residual that no compiler check and no test ties the copies together. No step is added.
+
+### Q-R52. The source of `AgentEval.bundle_mismatches`
+
+Question: it is 0 as built, so the `fidelity` criterion of D-166 always passes. Set it in R94, in `evaluate_agent` through a new chain, or keep 0?
+
+Answer: set in R94 (recommended). Step R94 of chain `cli-agent` (`trader agent report`, not built) sets `eval.bundle_mismatches = verify_bundles(&store, &cfg)?.len()` before it calls `write_agent_report`; `crates/agent/src/run.rs#verify_bundles` joins R94's Uses. R-861 gains a case: one stored bundle body with a byte changed gives `signoff.fidelity.pass` false and verdict `fail`, and an error from `verify_bundles` gives exit 1. `evaluate_agent` keeps 0; `write_agent_report` judges the field as given.
+
+### Q-R53. The source of `AgentEval.backfilled_records`
+
+Question: it is 0 as built and no requirement defines it. Sum it in R94 from the stored bundles, or keep 0?
+
+Answer: sum in R94 (recommended). R94 sets it to the sum of the top-level `backfilled` counts of the stored bundles of the config's agent ID (`Store::bundles`), together with Q-R52; a body that cannot be read adds 0 (`verify_bundles` already counts it as a mismatch). R-861 gains a case.
+
+### Assumptions
+
+The architect's assumptions A1 to A16 of the Revision 25 questions pass are adopted as written in the questions report, in summary:
+
+- A1. Gap V50: D-356 is restated as built: `excess[i] = agent[i] - (c(d_i)/c(s_i) - 1)` from `runner::risk_free_closes`; `runner::excess_returns` is not called. No step.
+- A2. Gap V50: with no scored session `evaluate_agent` runs checks (1) to (7) of Arch 6.12 and returns `Ok` with the four statistics `None`, calling neither `agent_returns` nor `risk_free_closes`. Pinned per A13.
+- A3. Gap V51: standards section 4 row 92 reads "within 1e-9 (R-1057 case (4))". No step.
+- A4. Gap V34: the other seeds are those of the stored rows of the agent ID, any seed other than `model.seeds[0]` with a valid row on the session. Pinned per A13.
+- A5. Gap V34: a valid row with an absent or refused allocation gives `ValidateError::Invalid` and is not counted in `seed_missing`; reading rules as built. Pinned per A13.
+- A6. Gap V34: the L1 distance over the union of strategy IDs (absent = 0) plus the cash difference, in Decimal; mean per session over the valid other seeds, then over the sessions, each weighted 1; one conversion to f64. Pinned per A13.
+- A7. Gap V36: the JSON is one object written by `serde_json::to_string_pretty`, keys in byte order; 23 top-level keys named as the `AgentEval` fields plus `signoff`; counts as integers, fractions and statistics as numbers or null, a regression as `{alpha, beta, alpha_t, n}` or null, dates as `YYYY-MM-DD`, an unset `training_cutoff` as null.
+- A8. Gaps V36 and V53: `signoff` holds `sessions`, `fidelity`, `validity` (each `{value, limit, pass}` after `crates/shadow/src/signoff.rs`, validity compared in Decimal and passing at equality) and `verdict` (`pass` or `fail`; `fail` with 0 scored sessions).
+- A9. Gap V36: `agent-report.md` as the V54 plan row and the undone V36 describe (verdict line in upper case, 20 keys in a fixed order, the regression and sign-off tables, `-` for null, the closing line); the tests check the verdict line, the three criterion rows and `-` for an absent regression.
+- A10. Gap V36: a missing `out_dir` and its parents are created; the JSON is built and checked before any file action.
+- A11. Gap V36: `proposals > scored_sessions` gives `Invalid "<p> proposals exceed <n> scored sessions"` before any file action.
+- A12. Gap V36: each file is atomic on its own (tmp then rename); the JSON is renamed first, then the markdown; the pair is not atomic; V37 registers the trial after both renames.
+- A13. The as-built statements of A2, A4, A5 and A6 that no committed test proves get test-only pin steps from V55 and requirements from R-1061, appended to the unbuilt chain `validate-agent-eval-pins`. No step is added to `validate-agent-eval` or to a landed chain.
+- A14. R-853 and the Arch 6.12 rows that name V36 are restated per replan 12: V36 proves the JSON keys, the write, `invalid_fraction`, A10 and A11; V53 proves `signoff`; V54 proves the markdown and the second file.
+- A15. `conflicts.md` K1602 and K1605 are settled by D-161 and do not affect this revision.
+- A16. Numbering continues at Q-R54, D-362, R-1061 and standards section 4 row 99. No digest item is newly cited.
