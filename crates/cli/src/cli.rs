@@ -215,4 +215,7 @@ pub enum AgentCmd {
         #[arg(long, value_name = "DATE")]
         session: Option<NaiveDate>,
     },
+    /// Print the agent ID of the configured model, prompt and tools, then
+    /// one `key=value` line per component
+    Id,
 }
