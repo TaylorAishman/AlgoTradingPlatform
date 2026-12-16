@@ -204,11 +204,16 @@ pub fn evaluate_agent(
 /// `model_name`, `model.weights_sha256`, `model.training_cutoff`, `null` when
 /// unset), `first_session`, the counts, `invalid_fraction` and the statistics
 /// under the field names of `AgentEval` (a regression as an object of its four
-/// figures, `null` when absent). `invalid_fraction` is
+/// figures, `null` when absent) and `signoff`. `invalid_fraction` is
 /// `(scored_sessions - proposals + invalid + errors) / scored_sessions`, 0
-/// when no session is scored (6.12). Dates are `YYYY-MM-DD`. The file is
-/// written to a `.tmp` file beside it and renamed over it, so a second write
-/// replaces it. `store` is not read; the trial is registered by a later step
+/// when no session is scored (6.12). `signoff` holds the criteria `sessions`
+/// (`scored_sessions >= agent.signoff_min_sessions`), `fidelity`
+/// (`bundle_mismatches == 0`) and `validity` (`invalid_fraction <=
+/// agent.signoff_max_invalid_fraction`, compared in `Decimal`), each an
+/// object of `value`, `limit` and `pass`, and `verdict`: `pass` when the
+/// three hold, else `fail`. No criterion reads a return. Dates are
+/// `YYYY-MM-DD`. The file is written to a `.tmp` file beside it and renamed
+/// over it, so a second write replaces it. `store` is not read; the trial is registered by a later step
 /// (R-852). More `proposals` than `scored_sessions`, a figure that does not
 /// fit in `f64` and a failed write are `ValidateError::Invalid`.
 pub fn write_agent_report(
@@ -241,6 +246,17 @@ fn report_json(cfg: &Config, eval: &AgentEval) -> Result<Value, ValidateError> {
     } else {
         Decimal::from(not_valid) / Decimal::from(eval.scored_sessions)
     };
+    let max_invalid = cfg.agent.signoff_max_invalid_fraction;
+    let min_sessions = cfg.agent.signoff_min_sessions;
+    // A minimum beyond `usize` cannot be reached by any count.
+    let sessions_pass = usize::try_from(min_sessions).is_ok_and(|m| eval.scored_sessions >= m);
+    let fidelity_pass = eval.bundle_mismatches == 0;
+    let validity_pass = fraction <= max_invalid;
+    let verdict = if sessions_pass && fidelity_pass && validity_pass {
+        "pass"
+    } else {
+        "fail"
+    };
     let fraction = decimal_f64(fraction, "invalid_fraction")?;
     Ok(json!({
         "agent_id": eval.agent_id,
@@ -265,6 +281,24 @@ fn report_json(cfg: &Config, eval: &AgentEval) -> Result<Value, ValidateError> {
         "latency_ms_total": eval.latency_ms_total,
         "latency_ms_max": eval.latency_ms_max,
         "model_calls": eval.model_calls,
+        "signoff": {
+            "sessions": {
+                "value": eval.scored_sessions,
+                "limit": min_sessions,
+                "pass": sessions_pass,
+            },
+            "fidelity": {
+                "value": eval.bundle_mismatches,
+                "limit": 0,
+                "pass": fidelity_pass,
+            },
+            "validity": {
+                "value": fraction,
+                "limit": decimal_f64(max_invalid, "agent.signoff_max_invalid_fraction")?,
+                "pass": validity_pass,
+            },
+            "verdict": verdict,
+        },
     }))
 }
 
