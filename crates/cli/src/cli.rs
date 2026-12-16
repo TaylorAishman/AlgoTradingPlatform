@@ -221,4 +221,7 @@ pub enum AgentCmd {
     /// Test the configured model server against the wire format: print `ok`
     /// or the first failed check
     Doctor,
+    /// Rebuild every stored bundle of the agent ID and print the counts, then
+    /// the hash of each bundle whose stored body differs
+    Verify,
 }

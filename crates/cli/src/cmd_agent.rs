@@ -8,7 +8,7 @@ use pt_agent::agent_id::config_agent_id;
 use pt_agent::bundle::{sha256_hex, BUNDLE_VERSION};
 use pt_agent::error::AgentError;
 use pt_agent::prompt::SYSTEM_PROMPT;
-use pt_agent::run::propose;
+use pt_agent::run::{propose, verify_bundles};
 use pt_agent::toolspec::definitions;
 use pt_calendar::cut::{decision_session, session_cut};
 use pt_config::config::Config;
@@ -33,6 +33,28 @@ pub fn agent(action: &AgentCmd) -> anyhow::Result<i32> {
         AgentCmd::Propose { session } => agent_propose(*session),
         AgentCmd::Id => agent_id(),
         AgentCmd::Doctor => agent_doctor(),
+        AgentCmd::Verify => agent_verify(),
+    }
+}
+
+/// Rebuild each stored bundle of the agent ID of the config and print
+/// `bundles=<n> mismatches=<m>`, then the hash of each differing bundle in
+/// the order `verify_bundles` returns them (R-860, D-343). Exits 1 when any
+/// bundle differs, else 0.
+fn agent_verify() -> anyhow::Result<i32> {
+    let cfg = wiring::load_config()?;
+    let id = config_agent_id(&cfg)?;
+    let store = wiring::open_store(&cfg.run.db_path)?;
+    let bundles = store.bundles(Some(&id)).context("bundles")?.len();
+    let mismatches = verify_bundles(&store, &cfg)?;
+    println!("bundles={bundles} mismatches={}", mismatches.len());
+    for sha in &mismatches {
+        println!("{sha}");
+    }
+    if mismatches.is_empty() {
+        Ok(0)
+    } else {
+        Ok(1)
     }
 }
 
