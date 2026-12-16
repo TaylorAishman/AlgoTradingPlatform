@@ -210,8 +210,9 @@ pub enum IngestCmd {
 pub enum AgentCmd {
     /// Record the proposals of one session and print one line per seed
     Propose {
-        /// The session to propose for (YYYY-MM-DD)
+        /// The session to propose for (YYYY-MM-DD); default: the last
+        /// stored session whose cut lies in the past
         #[arg(long, value_name = "DATE")]
-        session: NaiveDate,
+        session: Option<NaiveDate>,
     },
 }

@@ -6,7 +6,7 @@ use anyhow::{anyhow, Context};
 use chrono::{DateTime, NaiveDate, Utc};
 use pt_agent::error::AgentError;
 use pt_agent::run::propose;
-use pt_calendar::cut::session_cut;
+use pt_calendar::cut::{decision_session, session_cut};
 use pt_config::config::Config;
 use pt_core::clock::{Clock, SystemClock};
 use pt_core::types::{PriceBasis, Symbol};
@@ -14,6 +14,7 @@ use pt_core::view::HistoryView;
 use pt_data::view::StoreView;
 use pt_model::client::ModelClient;
 use pt_store::db::Store;
+use pt_store::error::StoreError;
 
 use crate::cli::AgentCmd;
 use crate::wiring;
@@ -25,10 +26,11 @@ pub fn agent(action: &AgentCmd) -> anyhow::Result<i32> {
     }
 }
 
-/// Record the proposals of `session` and print one line per seed, in the
+/// Record the proposals of `session`, or without it of the decision session
+/// of the stored calendar (R-876), and print one line per seed, in the
 /// order `propose` returns them. Exits 1 when the primary seed (the first of
 /// `model.seeds`) is not `valid`, else 0 (D-129).
-fn agent_propose(session: NaiveDate) -> anyhow::Result<i32> {
+fn agent_propose(session: Option<NaiveDate>) -> anyhow::Result<i32> {
     let cfg = wiring::load_config()?;
     if !cfg.agent.enabled {
         return Err(anyhow!("agent is not enabled: set agent.enabled = true"));
@@ -39,7 +41,14 @@ fn agent_propose(session: NaiveDate) -> anyhow::Result<i32> {
     let owner = wiring::load_owner()?;
     let store = wiring::open_store(&cfg.run.db_path)?;
     let clock = SystemClock;
-    check_session(&store, session, clock.now_utc())?;
+    let now = clock.now_utc();
+    let session = match session {
+        Some(given) => {
+            check_session(&store, given, now)?;
+            given
+        }
+        None => default_session(&store, now)?,
+    };
     let views = view_loader(&store, &cfg);
     let report = propose(
         &store,
@@ -80,6 +89,18 @@ fn check_session(store: &Store, session: NaiveDate, now: DateTime<Utc>) -> anyho
         return Err(anyhow!("session not complete: {session}"));
     }
     Ok(())
+}
+
+/// The last stored session whose cut is at or before `now`
+/// (`decision_session`); refuses when there is none, including when no
+/// session is stored.
+fn default_session(store: &Store, now: DateTime<Utc>) -> anyhow::Result<NaiveDate> {
+    let chosen = match store.calendar() {
+        Ok(calendar) => decision_session(&calendar, now),
+        Err(StoreError::NotFound(_)) => None,
+        Err(e) => return Err(e).context("calendar"),
+    };
+    chosen.ok_or_else(|| anyhow!("no completed session in the stored calendar"))
 }
 
 /// The view loader of D-185: loads the adjusted bars of the `[[universe]]`
