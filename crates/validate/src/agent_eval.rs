@@ -25,6 +25,7 @@ use pt_stats::descriptive::{mean, returns_from_equity};
 use pt_stats::perf::sharpe;
 use pt_store::agent::ProposalRow;
 use pt_store::db::Store;
+use pt_store::ops::TrialRow;
 use pt_strategy::benchmark;
 use pt_strategy::error::StrategyError;
 use pt_strategy::registry::{self, ToolContext};
@@ -215,17 +216,23 @@ pub fn evaluate_agent(
 /// `YYYY-MM-DD`. `agent-report.md` is read from the JSON: the verdict, the
 /// identity and counts, a table of both regressions and a table of the three
 /// criteria. Each file is written to a `.tmp` file beside it and renamed over
-/// it, the JSON first, so a second write replaces both. `store` is not read;
-/// the trial is registered by a later step (R-852). More `proposals` than
-/// `scored_sessions`, a figure that does not fit in `f64` and a failed write
-/// are `ValidateError::Invalid`.
+/// it, the JSON first, so a second write replaces both. After both renames
+/// the agent is registered in `store` as one trial of family `agent`:
+/// `trial_hash` the agent ID, `n_obs` the scored sessions and `sharpe` the
+/// reported value; a repeat counts one more run of the same row. With no
+/// scored session no trial is registered (R-852, D-154). A failed write
+/// registers nothing. More `proposals` than `scored_sessions`, a figure that
+/// does not fit in `f64`, more scored sessions than `u32` holds and a failed
+/// write are `ValidateError::Invalid`; a failed registration is
+/// `ValidateError::Store`.
 pub fn write_agent_report(
-    _store: &Store,
+    store: &Store,
     cfg: &Config,
     eval: &AgentEval,
     out_dir: &Path,
 ) -> Result<PathBuf, ValidateError> {
     let report = report_json(cfg, eval)?;
+    let trial = agent_trial(eval)?;
     let body = serde_json::to_string_pretty(&report)
         .map_err(|e| ValidateError::Invalid(format!("agent report JSON: {e}")))?;
     fs::create_dir_all(out_dir)
@@ -234,7 +241,34 @@ pub fn write_agent_report(
     let md_path = out_dir.join("agent-report.md");
     replace_file(&json_path, body.as_bytes())?;
     replace_file(&md_path, report_md(&report).as_bytes())?;
+    // After both renames, so a failed write registers no run (decisions.md Revision 25 A12).
+    if let Some(trial) = trial {
+        store.register_trial(&trial)?;
+    }
     Ok(json_path)
+}
+
+/// The trial row of the agent (R-852, D-154); `None` when no session is scored.
+fn agent_trial(eval: &AgentEval) -> Result<Option<TrialRow>, ValidateError> {
+    if eval.scored_sessions == 0 {
+        return Ok(None);
+    }
+    let Some(sharpe) = eval.sharpe else {
+        return Ok(None);
+    };
+    let n_obs = u32::try_from(eval.scored_sessions).map_err(|_| {
+        ValidateError::Invalid(format!(
+            "{} scored sessions do not fit in u32",
+            eval.scored_sessions
+        ))
+    })?;
+    Ok(Some(TrialRow {
+        family: "agent".to_string(),
+        trial_hash: eval.agent_id.clone(),
+        sharpe,
+        n_obs,
+        runs: 1,
+    }))
 }
 
 /// The JSON of the agent report (R-853).
