@@ -7,6 +7,7 @@ use std::sync::Arc;
 use chrono::NaiveDate;
 use pt_agent::blend::Blend;
 use pt_agent::context::tool_context;
+use pt_agent::proposal::{from_json, Allocation};
 use pt_agent::stored::StoredAgent;
 use pt_calendar::calendar::TradingCalendar;
 use pt_calendar::schedule::Rebalance;
@@ -27,6 +28,7 @@ use pt_strategy::error::StrategyError;
 use pt_strategy::registry::{self, ToolContext};
 use pt_strategy::strategy::Strategy;
 use rust_decimal::prelude::ToPrimitive;
+use rust_decimal::Decimal;
 
 use crate::error::ValidateError;
 use crate::runner::risk_free_closes;
@@ -131,11 +133,13 @@ pub struct AgentEval {
 /// is scored (R-1056, D-356). `vs_benchmark` and `vs_static_blend` are
 /// `regress` of the raw `agent` series of `agent_returns` on its `benchmark`
 /// and `static_blend` series, `None` when no session is scored (R-850,
-/// D-357). An agent without proposals returns
+/// D-357). `seed_l1_mean` and `seed_missing` are those of `seed_dispersion`
+/// (R-851). An agent without proposals returns
 /// `ValidateError::Invalid`; a store without a stored session returns
 /// `ValidateError::Store`; a failed load of the bars returns
 /// `ValidateError::Data`; the other errors are those of `agent_returns`, and a
-/// missing risk-free close is `ValidateError::Invalid`.
+/// missing risk-free close is `ValidateError::Invalid`, as is a `valid` row
+/// whose allocation is absent or cannot be read.
 pub fn evaluate_agent(
     store: &Store,
     cfg: &Config,
@@ -143,6 +147,7 @@ pub fn evaluate_agent(
 ) -> Result<AgentEval, ValidateError> {
     let scored = Scored::load(store, cfg, agent_id)?;
     let counts = StatusCounts::of(&scored.rows, scored.primary_seed, &scored.sessions);
+    let dispersion = seed_dispersion(&scored.rows, scored.primary_seed, &scored.sessions)?;
     let returns = if scored.sessions.is_empty() {
         None
     } else {
@@ -169,8 +174,8 @@ pub fn evaluate_agent(
         sharpe,
         vs_static_blend,
         vs_benchmark,
-        seed_l1_mean: None,
-        seed_missing: 0,
+        seed_l1_mean: dispersion.l1_mean,
+        seed_missing: dispersion.missing,
         prompt_tokens: 0,
         completion_tokens: 0,
         latency_ms_total: 0,
@@ -587,4 +592,108 @@ impl StatusCounts {
         }
         counts
     }
+}
+
+/// The dispersion across seeds over the scored sessions (R-851, 6.12 "Seed
+/// dispersion").
+struct SeedDispersion {
+    /// The mean of `seed_l1` over the scored sessions where it is defined;
+    /// `None` when there is none.
+    l1_mean: Option<f64>,
+    /// The scored sessions where `seed_l1` is not defined.
+    missing: usize,
+}
+
+/// The dispersion of `rows` over the sessions of `scored`. `seed_l1` of a
+/// session is defined when the primary seed and at least one other stored
+/// seed hold a `valid` row on it. A `valid` row whose allocation is absent or
+/// cannot be read is `ValidateError::Invalid`.
+fn seed_dispersion(
+    rows: &[ProposalRow],
+    primary_seed: i64,
+    scored: &[NaiveDate],
+) -> Result<SeedDispersion, ValidateError> {
+    let per_session = scored
+        .iter()
+        .map(|&session| session_l1(rows, primary_seed, session))
+        .collect::<Result<Vec<Option<Decimal>>, ValidateError>>()?;
+    let defined: Vec<Decimal> = per_session.into_iter().flatten().collect();
+    let missing = scored.len() - defined.len();
+    if defined.is_empty() {
+        return Ok(SeedDispersion {
+            l1_mean: None,
+            missing,
+        });
+    }
+    let total: Decimal = defined.iter().sum();
+    let mean = total / Decimal::from(defined.len());
+    let Some(l1_mean) = mean.to_f64() else {
+        return Err(ValidateError::Invalid(format!(
+            "seed dispersion {mean} does not fit in f64"
+        )));
+    };
+    Ok(SeedDispersion {
+        l1_mean: Some(l1_mean),
+        missing,
+    })
+}
+
+/// `seed_l1` of `session`: the mean, over the other seeds with a `valid` row
+/// on it, of the L1 distance of their allocation to that of the `valid`
+/// primary-seed row. `None` without a `valid` primary-seed row or without a
+/// `valid` row of another seed.
+fn session_l1(
+    rows: &[ProposalRow],
+    primary_seed: i64,
+    session: NaiveDate,
+) -> Result<Option<Decimal>, ValidateError> {
+    let valid: Vec<&ProposalRow> = rows
+        .iter()
+        .filter(|r| r.session == session && r.status == "valid")
+        .collect();
+    let Some(primary) = valid.iter().find(|r| r.seed == primary_seed) else {
+        return Ok(None);
+    };
+    let primary = stored_allocation(primary)?;
+    let distances = valid
+        .iter()
+        .filter(|r| r.seed != primary_seed)
+        .map(|r| Ok(l1_distance(&primary, &stored_allocation(r)?)))
+        .collect::<Result<Vec<Decimal>, ValidateError>>()?;
+    if distances.is_empty() {
+        return Ok(None);
+    }
+    let total: Decimal = distances.iter().sum();
+    Ok(Some(total / Decimal::from(distances.len())))
+}
+
+/// The allocation of a `valid` row, read by `proposal::from_json`.
+fn stored_allocation(row: &ProposalRow) -> Result<Allocation, ValidateError> {
+    let Some(json) = &row.allocation_json else {
+        return Err(ValidateError::Invalid(format!(
+            "valid proposal of seed {} on {} has no allocation",
+            row.seed, row.session
+        )));
+    };
+    from_json(json).map_err(|e| {
+        ValidateError::Invalid(format!(
+            "allocation of seed {} on {}: {e}",
+            row.seed, row.session
+        ))
+    })
+}
+
+/// The sum of the absolute differences of `a` and `b` over the strategy
+/// fractions and the cash; a strategy absent from one side is 0 there.
+fn l1_distance(a: &Allocation, b: &Allocation) -> Decimal {
+    let ids: BTreeSet<&String> = a.weights.keys().chain(b.weights.keys()).collect();
+    let fractions: Decimal = ids
+        .into_iter()
+        .map(|id| {
+            let x = a.weights.get(id).copied().unwrap_or(Decimal::ZERO);
+            let y = b.weights.get(id).copied().unwrap_or(Decimal::ZERO);
+            (x - y).abs()
+        })
+        .sum();
+    fractions + (a.cash - b.cash).abs()
 }
