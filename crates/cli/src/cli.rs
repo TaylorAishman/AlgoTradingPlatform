@@ -210,8 +210,22 @@ pub enum IngestCmd {
 pub enum AgentCmd {
     /// Record the proposals of one session and print one line per seed
     Propose {
-        /// The session to propose for (YYYY-MM-DD)
+        /// The session to propose for (YYYY-MM-DD); default: the last
+        /// stored session whose cut lies in the past
         #[arg(long, value_name = "DATE")]
-        session: NaiveDate,
+        session: Option<NaiveDate>,
     },
+    /// Print the agent ID of the configured model, prompt and tools, then
+    /// one `key=value` line per component
+    Id,
+    /// Test the configured model server against the wire format: print `ok`
+    /// or the first failed check
+    Doctor,
+    /// Rebuild every stored bundle of the agent ID and print the counts, then
+    /// the hash of each bundle whose stored body differs
+    Verify,
+    /// Evaluate the stored proposals of the agent ID, write
+    /// `agent-report.json` and `agent-report.md` into `run.output_dir` and
+    /// print the path of the JSON
+    Report,
 }

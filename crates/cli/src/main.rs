@@ -50,6 +50,9 @@ fn minimum_stage(command: &Command) -> Option<(&'static str, Stage)> {
         Command::Agent {
             action: AgentCmd::Propose { .. },
         } => Some(("agent propose", Stage::DryRun)),
+        Command::Agent {
+            action: AgentCmd::Doctor,
+        } => Some(("agent doctor", Stage::Ingest)),
         _ => None,
     }
 }
@@ -71,7 +74,7 @@ fn dispatch(cli: &Cli) -> anyhow::Result<i32> {
         // `ingest tick` and `ingest probe` talk to the configured sources, so
         // they need an Alpaca key only when an `alpaca` source is configured;
         // `cmd_ingest` checks those keys and the source overrides before any
-        // request. `agent propose` talks only to the
+        // request. `agent propose` and `agent doctor` talk only to the
         // loopback model endpoint, which `ModelClient::new` checks.
         let alpaca_command = !matches!(cli.command, Command::Ingest { .. } | Command::Agent { .. });
         if alpaca_command {
