@@ -2,8 +2,13 @@
 
 use std::path::Path;
 
+use anyhow::anyhow;
 use clap::Args;
+use pt_calendar::cut::decision_session;
 use pt_core::clock::{Clock, SystemClock};
+use pt_data::derive::derive;
+use pt_data::sestm_fit::fit_sestm_if_due;
+use pt_data::snapshot::snapshot_universe;
 use pt_gate::gate::Gate;
 use pt_live::context::LiveContext;
 use pt_live::cycle::{run_cycle, RunStatus};
@@ -103,6 +108,37 @@ pub fn run(args: &RunArgs) -> anyhow::Result<i32> {
     }
     if let Err(e) = slippage::record_slippage(&store, &cfg) {
         wiring::log("error", &format!("recording slippage failed: {e}"));
+    }
+    // Arch 6.10 step (b), D-160: snapshot the universe of the last completed
+    // session, derive, then fit. A failure is logged and changes neither the
+    // phases line nor the exit code.
+    if cfg.ingest.enabled {
+        let now = clock.now_utc();
+        let session = store
+            .calendar()
+            .map_err(anyhow::Error::from)
+            .and_then(|calendar| {
+                decision_session(&calendar, now)
+                    .ok_or_else(|| anyhow!("no completed session in the stored calendar"))
+            });
+        match &session {
+            Ok(day) => {
+                if let Err(e) = snapshot_universe(&store, &cfg, *day) {
+                    wiring::log("error", &format!("snapshotting the universe failed: {e}"));
+                }
+            }
+            Err(e) => {
+                wiring::log("error", &format!("snapshotting the universe failed: {e}"));
+            }
+        }
+        if let Err(e) = derive(&store, &cfg, now) {
+            wiring::log("error", &format!("deriving failed: {e}"));
+        }
+        if let Ok(day) = session {
+            if let Err(e) = fit_sestm_if_due(&store, &cfg, day, now) {
+                wiring::log("error", &format!("fitting the sestm model failed: {e}"));
+            }
+        }
     }
     if let Err(e) = reporting::write_report(&store, &cfg, stage, signoff.as_deref()) {
         wiring::log("error", &format!("writing the report failed: {e}"));
