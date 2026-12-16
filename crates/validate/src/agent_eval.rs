@@ -18,7 +18,7 @@ use pt_data::view::StoreView;
 use pt_engine::decision::params_from_config;
 use pt_engine::schedule::run_backtest;
 use pt_engine::simulate::SimConfig;
-use pt_stats::descriptive::returns_from_equity;
+use pt_stats::descriptive::{mean, returns_from_equity};
 use pt_stats::perf::sharpe;
 use pt_store::agent::ProposalRow;
 use pt_store::db::Store;
@@ -38,6 +38,59 @@ pub struct Regression {
     pub beta: f64,
     pub alpha_t: f64,
     pub n: usize,
+}
+
+/// The least-squares fit `agent = alpha + beta * baseline + e` (6.12, D-357,
+/// R-1057). `None` when the lengths differ, when there are fewer than three
+/// points, when a value is not finite, when the baseline has no variation or
+/// when a figure of the result is not finite. `alpha_t` is 0.0 for a fit
+/// without residuals, which `pt_stats::ols::ols` refuses; for a fit with
+/// residuals the three figures are those of `ols`.
+pub fn regress(agent: &[f64], baseline: &[f64]) -> Option<Regression> {
+    let n = agent.len();
+    if n < 3 || baseline.len() != n {
+        return None;
+    }
+    if agent.iter().chain(baseline).any(|v| !v.is_finite()) {
+        return None;
+    }
+    let nf = n as f64;
+    let mean_agent = mean(agent);
+    let mean_baseline = mean(baseline);
+    let sxx: f64 = baseline.iter().map(|x| (x - mean_baseline).powi(2)).sum();
+    let sum_sq: f64 = baseline.iter().map(|x| x * x).sum();
+    // A constant baseline whose mean is not exact in binary leaves a rounding
+    // error in `sxx` instead of 0. A computed sum of `n` terms carries a
+    // relative error up to about `n * f64::EPSILON` (Higham, "Accuracy and
+    // Stability of Numerical Algorithms", 2nd ed., section 4.2), so an `sxx` no
+    // larger than that share of the sum of squares is no variation.
+    let no_variation = nf * f64::EPSILON * sum_sq;
+    if sxx <= no_variation || !sxx.is_finite() {
+        return None;
+    }
+    let sxy: f64 = baseline
+        .iter()
+        .zip(agent)
+        .map(|(x, y)| (x - mean_baseline) * (y - mean_agent))
+        .sum();
+    let beta = sxy / sxx;
+    let alpha = mean_agent - beta * mean_baseline;
+    let sse: f64 = baseline
+        .iter()
+        .zip(agent)
+        .map(|(x, y)| (y - alpha - beta * x).powi(2))
+        .sum();
+    let se = (sse / (nf - 2.0) * (1.0 / nf + mean_baseline * mean_baseline / sxx)).sqrt();
+    let alpha_t = if se > 0.0 { alpha / se } else { 0.0 };
+    if !(alpha.is_finite() && beta.is_finite() && alpha_t.is_finite()) {
+        return None;
+    }
+    Some(Regression {
+        alpha,
+        beta,
+        alpha_t,
+        n,
+    })
 }
 
 /// The evaluation of one agent over its scored sessions.
