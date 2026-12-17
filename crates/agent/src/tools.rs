@@ -21,7 +21,7 @@ use serde_json::{json, Map, Value};
 use crate::bundle::{instant_text, UniverseRow};
 use crate::context::tool_context;
 use crate::error::AgentError;
-use crate::store_view::load_inputs;
+use crate::store_view::{known_by, load_inputs};
 use crate::toolspec::ToolCall;
 
 /// The `kind` of a `list_strategies` entry, the text of a `universe` row (D-235).
@@ -183,14 +183,15 @@ fn bars(env: &ToolEnv, symbol: &Symbol, sessions: u32) -> Value {
 }
 
 /// The `features` result: of the stored rows of feature `name` of `symbol` available before the
-/// cut and computed at or before `created_at`, per stored `period` the row latest by
-/// `available_at`, then `id`; of those the latest `FEATURE_ROWS`; oldest first, each as
+/// cut and computed before `created_at` plus one second (R-1098), per stored `period` the row
+/// latest by `available_at`, then `id`; of those the latest `FEATURE_ROWS`; oldest first, each as
 /// `{available_at, period, value}` with the `period` cleaned. No row gives `[]` (R-1020, D-335).
 fn features(env: &ToolEnv, symbol: &Symbol, name: &FeatureName) -> Result<Value, AgentError> {
     let max_chars = env.cfg.agent.max_text_chars as usize;
+    let known_at = known_by(env.created_at)?;
     let known = env
         .store
-        .features_known(symbol.as_str(), name.as_str(), Some(env.created_at))
+        .features_known(symbol.as_str(), name.as_str(), Some(known_at))
         .map_err(|e| AgentError::Store(e.to_string()))?;
     // `features_known` returns the rows by `available_at`, then `id`, so the last row inserted
     // for a stored `period` is its latest.

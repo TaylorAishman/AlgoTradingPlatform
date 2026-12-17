@@ -39,8 +39,9 @@ const FIRST_PRICE_DATE: Option<NaiveDate> = NaiveDate::from_ymd_opt(1, 1, 1);
 /// Fills the identity, the universe, the strategies and `macro` of a bundle, reading records
 /// strictly before `session_cut(session)` (R-759), and `prices` as of `created_at` with the
 /// previous allocation (R-742), and `events`, `filings` and `fundamentals` from rows available
-/// before the cut and computed at or before `created_at` (R-736), and `headlines` from the
-/// non-duplicate documents of the counting session `session` known at `created_at` (R-827).
+/// before the cut and computed before `created_at` plus one second (R-736, R-1097), and
+/// `headlines` from the non-duplicate documents of the counting session `session` computed
+/// before `created_at` plus one second (R-827, R-1097).
 pub fn load_inputs(
     store: &Store,
     cfg: &Config,
@@ -52,6 +53,7 @@ pub fn load_inputs(
     let cut_at = session_cut(session)
         .ok_or_else(|| AgentError::Invalid(format!("no session cut on {session}")))?;
     let max_chars = cfg.agent.max_text_chars as usize;
+    let known_at = known_by(created_at)?;
 
     let mut universe = universe_rows(store, cfg, session)?;
     universe.sort_by(|a, b| a.symbol.cmp(&b.symbol));
@@ -121,7 +123,7 @@ pub fn load_inputs(
         .iter()
         .map(|record| {
             let known = store
-                .features_known(&record.entity, "sim_cosine", Some(created_at))
+                .features_known(&record.entity, "sim_cosine", Some(known_at))
                 .map_err(|e| AgentError::Store(e.to_string()))?;
             let sim_cosine = known
                 .iter()
@@ -145,7 +147,7 @@ pub fn load_inputs(
         .filter(|row| row.kind == STOCK_KIND)
         .map(|stock| {
             let known = store
-                .features_known(&stock.symbol, "gpa", Some(created_at))
+                .features_known(&stock.symbol, "gpa", Some(known_at))
                 .map_err(|e| AgentError::Store(e.to_string()))?;
             let latest = known.into_iter().rev().find(|f| f.available_at < cut_at);
             Ok(latest.map(|f| FundamentalRow {
@@ -174,6 +176,17 @@ pub fn load_inputs(
         fundamentals,
         headlines,
     })
+}
+
+/// The bound passed as `known_by` to `Store::documents_of` and `Store::features_known`:
+/// `created_at + 1 s - 1 ns`, so a row is read when `computed_at < created_at + 1 s`, the bound
+/// of D-285 (R-1097, R-1098, D-381, D-382). A `created_at + 1 s` that `chrono` cannot hold is
+/// `AgentError::Invalid`.
+pub(crate) fn known_by(created_at: DateTime<Utc>) -> Result<DateTime<Utc>, AgentError> {
+    created_at
+        .checked_add_signed(TimeDelta::seconds(1))
+        .and_then(|bound| bound.checked_sub_signed(TimeDelta::nanoseconds(1)))
+        .ok_or_else(|| AgentError::Invalid(format!("no bound one second after {created_at}")))
 }
 
 /// The `universe` of the bundle (R-828, D-287): the rows of the stored snapshot of `session`
@@ -236,10 +249,11 @@ fn window_start(store: &Store, session: NaiveDate) -> Result<Option<DateTime<Utc
     Ok(Some(cut))
 }
 
-/// The `headlines` rows: per record the document of the greatest sanitiser version known at
-/// `created_at` in the window of the counting session, without `duplicate_of` (Arch 6.8, D-237);
-/// `backfilled` from the record of the document (D-262); `sestm` the `sestm_score` feature of
-/// the entity for period `session`, known at `created_at` and available before the cut (R-827).
+/// The `headlines` rows: per record the document of the greatest sanitiser version computed
+/// before `created_at` plus one second in the window of the counting session, without
+/// `duplicate_of` (Arch 6.8, D-237); `backfilled` from the record of the document (D-262);
+/// `sestm` the `sestm_score` feature of the entity for period `session`, computed before
+/// `created_at` plus one second and available before the cut (R-827, R-1097).
 fn headline_rows(
     store: &Store,
     session: NaiveDate,
@@ -248,13 +262,14 @@ fn headline_rows(
     created_at: DateTime<Utc>,
 ) -> Result<Vec<HeadlineRow>, AgentError> {
     let available_from = window_start(store, session)?;
+    let known_at = known_by(created_at)?;
     let mut documents = store
         .documents_of(&DocumentScope {
             kind: RecordKind::Headline,
             entity: None,
             available_from,
             cut: cut_at,
-            known_by: Some(created_at),
+            known_by: Some(known_at),
         })
         .map_err(|e| AgentError::Store(e.to_string()))?;
     // Collected in version order, the map keeps the last, greatest, version of each record.
@@ -274,7 +289,7 @@ fn headline_rows(
         .filter(|d| d.document.duplicate_of.is_none())
         .map(|d| {
             let known = store
-                .features_known(&d.entity, "sestm_score", Some(created_at))
+                .features_known(&d.entity, "sestm_score", Some(known_at))
                 .map_err(|e| AgentError::Store(e.to_string()))?;
             let sestm = known
                 .iter()
