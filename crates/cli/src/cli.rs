@@ -96,6 +96,11 @@ pub enum Command {
         #[command(subcommand)]
         action: AgentCmd,
     },
+    /// Strategy registry commands
+    Tools {
+        #[command(subcommand)]
+        action: ToolsCmd,
+    },
 }
 
 #[derive(Debug, Args)]
@@ -228,4 +233,10 @@ pub enum AgentCmd {
     /// `agent-report.json` and `agent-report.md` into `run.output_dir` and
     /// print the path of the JSON
     Report,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum ToolsCmd {
+    /// Print every registry ID with its kind, one `<id> <kind>` line each
+    List,
 }

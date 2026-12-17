@@ -10,6 +10,7 @@ mod cmd_ingest;
 mod cmd_kill;
 mod cmd_ops;
 mod cmd_run;
+mod cmd_tools;
 mod cmd_validate;
 mod reporting;
 mod strategies;
@@ -101,6 +102,7 @@ fn dispatch(cli: &Cli) -> anyhow::Result<i32> {
         Command::Signoff { action } => cmd_ops::signoff(action),
         Command::Ingest { action } => cmd_ingest::ingest(action),
         Command::Agent { action } => cmd_agent::agent(action),
+        Command::Tools { action } => cmd_tools::tools(action),
     }
 }
 
