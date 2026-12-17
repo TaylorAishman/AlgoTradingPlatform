@@ -1354,3 +1354,37 @@ The architect's assumptions A1 to A12 of the Revision 26 questions pass are adop
 - A10. Gap R93: an empty store prints `bundles=0 mismatches=0`, exit 0 (R-860 gains the case); an unreadable or invalid config exits 1 with empty stdout and a JSON log line; no minimum stage, no request; the disabled or incomplete model follows Q-R54. Pin: a missing config file.
 - A11. The R94 plan row is unchanged.
 - A12. `## Defaults` unchanged; no digest item newly cited; no `conflicts.md` entry newly affected.
+
+## Revision 27: close the requirement gaps (2026-12-16)
+
+Source: the 10 lines of `.devteam/state/gaps/frontier-research.md` logged by steps R93 and R94 of chain `cli-agent` (landed, main `c207ddc`) and R96 to R98 of chain `cli-run` (reviewed, tip `698ab0b`, integrated on `integration/frontier-research` `5cf1d6c`, landing). The cli-run review round 1 fixes closed part of them (gap status G1 to G10 in the questions pass). Questions pass by the architect; the answers by the owner through AskUserQuestion.
+
+### Q-R55. The primary seed gate of `trader run` step (c)
+
+Question: step (c) skips `propose` when the primary seed (`model.seeds[0]`) already has a stored proposal for the decision session, so a secondary seed that an earlier `propose` error left missing is never filled by later runs. Keep this, or fill every configured seed with no stored proposal?
+
+Answer: keep as built (recommended). The gate is the primary seed only, as Arch 6.10 step (c) and R-762 say. An operator fills a missing secondary seed with `trader agent propose`, which sends only the seeds that are not stored; `seed_missing` in the report counts the gap. A pin test only, in a new chain `cli-run-pins`. `cli-run` is not changed.
+
+### Q-R56. `trader agent verify` on a missing store file
+
+Question: `trader agent verify` with a `run.db_path` that does not exist creates an empty store through `wiring::open_store`, prints `bundles=0 mismatches=0` and exits 0. Keep this, or refuse a missing store file?
+
+Answer: keep as built (recommended). Every command opens the store through `wiring::open_store`, which creates it when absent; `trader agent report` on that path refuses with `no proposals for <agent_id>`. A pin test only, in a new chain `cli-agent-store-pins`.
+
+### Assumptions
+
+The architect's assumptions A1 to A12 of the Revision 27 questions pass are adopted as written, in summary:
+
+- A1. Numbering continues at Q-R57, D-374, R-1084, step R127, standards section 4 row 106 and the next free GR number. No new guardrail.
+- A2. No step is added to `cli-agent`, `cli-agent-pins` or `cli-run`, and no committed test is edited. Amended rows of committed steps (R-761, R-762, R-763, R-860, R-861) state the behaviour as built.
+- A3. Pins go in two new chains, prefix R, sharing no files: `cli-agent-store-pins` After `cli-agent`; `cli-run-pins` After `cli-run`.
+- A4. G1(b) and G2 kept as built. Arch 6.10 "`trader agent report`, exact" Order gains step (3a), `Store::proposals(<agent ID>)`; an empty result is a refusal holding `no proposals for <agent_id>`. `report` and `verify` have no minimum stage. Pins in `cli-agent-store-pins`: verify with an unknown `agent.tools` entry gives `bundles=0 mismatches=0`, exit 0, empty stderr; report at stage `backtest` with stored proposals exits 0; `backfilled` summing above `u64::MAX` gives exit 1, empty stdout, no `agent-report.json`, no trial row. The overflow text is not an interface.
+- A5. G3 and G4 kept as built. Arch 6.10 step (b) is restated: `now` read once; the session is `decision_session(calendar, now)` for the snapshot and the fit; derive gets the same `now`; each of snapshot, derive and fit runs and logs its own failure; with no completed session one line `derive failed: snapshotting the universe: no completed session in the stored calendar`, derive still runs, the fit is skipped with no line; texts `derive failed: snapshotting the universe: <e>`, `derive failed: <e>`, `derive failed: fitting the sestm model: <e>`. R-761 gains the stored `sestm` model fitted through the decision session as its fit observable. Pins in `cli-run-pins`: a `text_models` trigger gives one `derive failed: fitting the sestm model: ` line with the same output line and exit code; the no-session case; triggers on `universe_snapshots` and `documents` together give two lines, snapshot first.
+- A6. G5 kept as built. R-762 states that step (c) does not read `ingest.enabled` and does not depend on step (b). No pin.
+- A7. G6: the recomputed session of step (c) is kept and stated in Arch 6.10 (c); which session (b) and (c) pick across a session cut is not an interface. No pin.
+- A8. G7: the private `ModelClient` construction in `cmd_run.rs` is kept; a new `standards.md` section 4 row records it against ST-15 as a residual copy (precedent Q-R49, Q-R51).
+- A9. G8, G9 and G10 kept as built. R-763 states the texts of A5 and `the ingest tick failed for sources: <names>` (one line per run naming every source with `errors > 0` in config order, joined by `,`), `the ingest tick failed: <e>` for a tick `Err`, `agent propose stored the primary seed as <status>`, `agent propose failed: <e>`. Pins in `cli-run-pins`: two failing sources give one line naming both; a not-due run with a failing source gives one line, empty stdout, exit 0; a non-loopback `PT_SOURCE_URL_WIRE` gives one line starting `the ingest tick failed: `, no source request, and the same output line and exit code. Empty `model.seeds` is unreachable (`pt-config` requires 1 to 8 seeds); stated with no pin.
+- A10. Q-R55 pin in `cli-run-pins`: a proposal of only the primary seed stored through `Store`, then a due run sends no model request.
+- A11. Q-R56 pin in `cli-agent-store-pins`: `verify` on a missing `run.db_path` prints `bundles=0 mismatches=0`, exit 0, and the file then exists.
+- A12. `## Defaults` unchanged; no digest item newly cited; no `conflicts.md` entry affected.
+- A13 (added by the orchestrator). The integration mutation report of `cli-run` (report-only, `crates/cli/src/**`) missed three mutants in `propose_session`: `crates/cli/src/cmd_run.rs:242:39` `&&` to `||`, `cmd_run.rs:242:55` `==` to `!=`, `cmd_run.rs:254:39` `==` to `!=`. `cli-run-pins` pins the conditions these lines decide, through the binary, so that each mutant fails a test.
