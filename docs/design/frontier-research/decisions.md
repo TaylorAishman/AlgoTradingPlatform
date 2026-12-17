@@ -1404,3 +1404,12 @@ Answer: A (recommended). Documents and features use the D-285 bound: a row is re
 - `cli-final` has R99 (`877c1c9`), R100 (`d4f3e03`) and R101 (`2c877aa`) committed; R102 and R103 are not started. The test written for R102 (`crates/cli/tests/e2e_agent_full.rs`, 179 lines) is kept as written and must pass once the fix lands.
 - The fix is one agent-crate step with a red test, in a new chain. R102 must not start before the fix has landed: re-cut `cli-final` so that R102 and R103 move to a chain After the fix chain (or another cut that keeps R99 to R101 as committed and keeps every commit passing CHECK_T0).
 - No step is added to a landed chain; no committed test is edited.
+
+## Revision 29: the R102 test reads the tool message through its data fence (2026-12-17)
+
+Source: the review of chain `cli-final-e2e` (tip `e0b384d`, changes-requested). R-877 (Revision 28) and D-385 say R102 commits the test saved for it (179 lines) unedited. The saved test parses the tool message content directly as JSON (lines 154-155). As built and as specified (Arch 6.9 "Prompt", R-744, R-752; `crates/agent/src/run.rs:275`), every tool result is wrapped in `data_block`: `<<<DATA tool>>>\n<json>\n<<<END tool>>>`. The saved test therefore cannot pass, and the Revision 28 claim that it passes once U72 lands is wrong. The committed R102 test (`aed15dd`, 183 lines) replaces those two lines with a strip of the exact fence and then parses the JSON; no other line differs. No owner question: this corrects a statement of fact, and the code is unchanged.
+
+### Correction
+
+- R-877 and D-385 are restated: R102 commits the saved test with one change, the tool message read through its data fence (strip `<<<DATA tool>>>\n` and `\n<<<END tool>>>`, each asserted, then parse the JSON), as committed in `aed15dd`. The plan row "Re-cut of R102, revision 28" says the same.
+- No step, chain or test changes. `cli-final-e2e` R102 and R103 stay as committed.
