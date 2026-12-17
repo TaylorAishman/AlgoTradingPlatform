@@ -1388,3 +1388,19 @@ The architect's assumptions A1 to A12 of the Revision 27 questions pass are adop
 - A11. Q-R56 pin in `cli-agent-store-pins`: `verify` on a missing `run.db_path` prints `bundles=0 mismatches=0`, exit 0, and the file then exists.
 - A12. `## Defaults` unchanged; no digest item newly cited; no `conflicts.md` entry affected.
 - A13 (added by the orchestrator). The integration mutation report of `cli-run` (report-only, `crates/cli/src/**`) missed three mutants in `propose_session`: `crates/cli/src/cmd_run.rs:242:39` `&&` to `||`, `cmd_run.rs:242:55` `==` to `!=`, `cmd_run.rs:254:39` `==` to `!=`. `cli-run-pins` pins the conditions these lines decide, through the binary, so that each mutant fails a test.
+
+## Revision 28: documents and features computed in the bundle's second (2026-12-17)
+
+Source: chain `cli-final`, step R102 (R-877). The end-to-end test found that `headline_rows` drops a document that `ingest derive` computed earlier in the same wall-clock second as the first `agent propose`. The bundle's `created_at` is cut to whole seconds (D-270, A14; `crates/agent/src/run.rs:122`); `computed_at` keeps nanoseconds (R-726, R-727); readers keep `computed_at <= created_at` (D-297; `crates/store/src/pit.rs` `documents_of`). In `trader run`, step (b) derive and step (c) propose run in one process, usually in the same second, so the session's bundle misses its fresh headlines for every seed (D-341 reuses the stored bundle). Replan 1 of `cli-final` reported CAUSE: architecture; the question went to the owner through AskUserQuestion.
+
+### Q-cli-final-1. Documents and features computed in the bundle's own second
+
+Question: how should a document or feature computed in the bundle's own second, before the bundle, be treated by `load_inputs` and the `features` tool? (A) read rows with `computed_at < created_at + 1 s`, the D-285 bound for proposals; (B) keep as built and make R-877's test wait for the next whole second; (C) store `created_at` untruncated; (D) cut `computed_at` to whole seconds in derive.
+
+Answer: A (recommended). Documents and features use the D-285 bound: a row is read when `computed_at < created_at + 1 s` (`known_by = created_at + 1 s - 1 ns`), in every reader of `crates/agent/src/store_view.rs` (`headline_rows`, the feature and filing readers) and in the `features` call of `crates/agent/src/tools.rs`. D-297 and Arch 6.9 "Knowledge axis, per reader" change; R-736, R-827, R-977, R-978 and R-980 (edge "`created_at` to the second") are restated. The D-285 residual is accepted: a row computed later in the bundle's second than the bundle itself is read on rebuild. R-980's "Late" draws at `created_at + 1 s` stay excluded; check that U52's generator draws no late row less than one second after `created_at`.
+
+### Plan constraints
+
+- `cli-final` has R99 (`877c1c9`), R100 (`d4f3e03`) and R101 (`2c877aa`) committed; R102 and R103 are not started. The test written for R102 (`crates/cli/tests/e2e_agent_full.rs`, 179 lines) is kept as written and must pass once the fix lands.
+- The fix is one agent-crate step with a red test, in a new chain. R102 must not start before the fix has landed: re-cut `cli-final` so that R102 and R103 move to a chain After the fix chain (or another cut that keeps R99 to R101 as committed and keeps every commit passing CHECK_T0).
+- No step is added to a landed chain; no committed test is edited.
