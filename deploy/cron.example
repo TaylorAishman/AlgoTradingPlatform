@@ -11,4 +11,8 @@ PT_SECRETS_FILE=/home/you/.config/paper-trader/secrets.toml
 # The schedule fires every fifteen minutes in the machine's time zone; `trader run --if-due`
 # decides whether a run is due, using America/New_York market time, so no time zone
 # variable is needed.
+# The same line drives ingestion and the agent; add no second line for either.
+# With `[ingest]` enabled, `trader run` ticks the ingest feeds before the slot check, so it
+# ingests on every fire, then derives after the run.
+# With `[agent]` enabled, `trader run` records the agent's proposals after a run that ends ok.
 */15 * * * * cd /home/you/paper-trader && mkdir -p var && /usr/local/bin/trader run --if-due >> var/run.log 2>&1
