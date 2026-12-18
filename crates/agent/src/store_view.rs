@@ -37,8 +37,8 @@ const FILING_DAYS: i64 = 30;
 const FIRST_PRICE_DATE: Option<NaiveDate> = NaiveDate::from_ymd_opt(1, 1, 1);
 
 /// Fills the identity, the universe, the strategies and `macro` of a bundle, reading records
-/// strictly before `session_cut(session)` (R-759), and `prices` as of `created_at` with the
-/// previous allocation (R-742), and `events`, `filings` and `fundamentals` from rows available
+/// strictly before `session_cut(session)` (R-759), and `prices` from bar versions fetched before
+/// `created_at` plus one second (R-742, R-1099) with the previous allocation (R-742), and `events`, `filings` and `fundamentals` from rows available
 /// before the cut and computed before `created_at` plus one second (R-736, R-1097), and
 /// `headlines` from the non-duplicate documents of the counting session `session` computed
 /// before `created_at` plus one second (R-827, R-1097).
@@ -97,7 +97,7 @@ pub fn load_inputs(
 
     let prices = universe
         .iter()
-        .map(|row| price_rows(store, cfg, &row.symbol, session, created_at))
+        .map(|row| price_rows(store, cfg, &row.symbol, session, known_at))
         .collect::<Result<Vec<Vec<PriceRow>>, AgentError>>()?
         .into_iter()
         .flatten()
@@ -180,9 +180,10 @@ pub fn load_inputs(
 
 /// The bound passed as `known_by` to `Store::documents_of` and `Store::features_known`:
 /// `created_at + 1 s - 1 ns`, so a row is read when `computed_at < created_at + 1 s`, the bound
-/// of D-285 (R-1097, R-1098, D-381, D-382). A `created_at + 1 s` that `chrono` cannot hold is
-/// `AgentError::Invalid`.
-pub(crate) fn known_by(created_at: DateTime<Utc>) -> Result<DateTime<Utc>, AgentError> {
+/// of D-285 (R-1097, R-1098, D-381, D-382), and as `as_of` to `Store::bars_asof` for `prices`
+/// (R-1099, D-386). A `created_at + 1 s` that `chrono` cannot hold is `AgentError::Invalid`.
+/// Public for the view of `trader agent propose` (R-1100).
+pub fn known_by(created_at: DateTime<Utc>) -> Result<DateTime<Utc>, AgentError> {
     created_at
         .checked_add_signed(TimeDelta::seconds(1))
         .and_then(|bound| bound.checked_sub_signed(TimeDelta::nanoseconds(1)))
@@ -378,13 +379,13 @@ fn event_row(record: &RecordRow, max_chars: usize) -> Result<Option<EventRow>, A
 }
 
 /// The last `agent.price_sessions` adjusted bars of `symbol` through `session`, each version
-/// fetched at or before `created_at` (R-742, D-263).
+/// fetched at or before `known_at`, the `known_by` of `created_at` (R-742, R-1099, D-263, D-386).
 fn price_rows(
     store: &Store,
     cfg: &Config,
     symbol: &str,
     session: NaiveDate,
-    created_at: DateTime<Utc>,
+    known_at: DateTime<Utc>,
 ) -> Result<Vec<PriceRow>, AgentError> {
     let parsed = Symbol::new(symbol).map_err(|e| AgentError::Invalid(format!("{symbol}: {e}")))?;
     let first =
@@ -398,7 +399,7 @@ fn price_rows(
             &cfg.data.feed,
             first,
             session,
-            Some(created_at),
+            Some(known_at),
         )
         .map_err(|e| AgentError::Store(e.to_string()))?;
     let skipped = bars.len().saturating_sub(count);

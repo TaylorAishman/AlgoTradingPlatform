@@ -94,7 +94,9 @@ fn proposed() -> AgentEnv {
     }
     let mut rows = bars("SPY", [100, 101, 103, 102, 105, 106]);
     rows.extend(bars("BIL", [100, 100, 101, 101, 103, 103]));
-    store.upsert_bars(&rows, Utc::now()).unwrap();
+    store
+        .upsert_bars(&rows, Utc::now() + Duration::seconds(2))
+        .unwrap();
     e
 }
 
