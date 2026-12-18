@@ -15,4 +15,5 @@ PT_SECRETS_FILE=/home/you/.config/paper-trader/secrets.toml
 # With `[ingest]` enabled, `trader run` ticks the ingest feeds before the slot check, so it
 # ingests on every fire, then derives after the run.
 # With `[agent]` enabled, `trader run` records the agent's proposals after a run that ends ok.
+# It records them only at stage `dry_run`, `first_order` or `paper`, and not when the primary seed already has a stored proposal for the session.
 */15 * * * * cd /home/you/paper-trader && mkdir -p var && /usr/local/bin/trader run --if-due >> var/run.log 2>&1
