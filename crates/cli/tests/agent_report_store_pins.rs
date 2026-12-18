@@ -7,7 +7,7 @@ mod common;
 use std::path::PathBuf;
 use std::process::{Command, Output};
 
-use chrono::{DateTime, NaiveDate, Utc};
+use chrono::{DateTime, Duration, NaiveDate, Utc};
 use common::agent::{setup, AgentEnv};
 use common::{stderr, stdout};
 use pt_agent::bundle::sha256_hex;
@@ -69,7 +69,9 @@ fn proposed() -> AgentEnv {
     }
     let mut rows = bars("SPY", [100, 101, 103, 102, 105, 106]);
     rows.extend(bars("BIL", [100, 100, 101, 101, 103, 103]));
-    store.upsert_bars(&rows, Utc::now()).unwrap();
+    store
+        .upsert_bars(&rows, Utc::now() + Duration::seconds(2))
+        .unwrap();
     e
 }
 
