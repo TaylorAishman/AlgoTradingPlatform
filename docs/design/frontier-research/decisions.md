@@ -1433,3 +1433,12 @@ Source: `.devteam/state/gaps/frontier-research.md` (5 lines, after Revision 29 c
 - Gap line 5 (U72, where `known_by` is computed): Arch 6.9 "Knowledge bound, exact" states it as built (once in `load_inputs`, once in `headline_rows`, once in `features`); no refactor step.
 - Gap line 5 (U72, overflow): pinned in a new test-only agent chain: `load_inputs` with `created_at = DateTime::<Utc>::MAX_UTC` returns `AgentError::Invalid` starting `no bound one second after `; the `features` tool with `ToolEnv.created_at = MAX_UTC` answers `{"error": ...}` with that text (D-274); `MAX_UTC - 1 s` does not overflow. The Arch 8.4 row for `known_by` is removed; the `previous_allocation` overflow becomes an equivalent mutant. A `view_loader` overflow is reachable only through a stored bundle within one second of chrono's maximum and is listed in 8.4 with no pin.
 - `BUNDLE_VERSION` stays 1. No committed test is edited. `## Defaults` unchanged; no digest item newly cited.
+
+## Revision 31: the bar fixtures of the agent report tests sit inside the bundle's second (2026-12-17)
+
+Source: CHECK_T1 of chain `agent-known-prices` at U73 (`0cd6849`). `crates/cli/tests/agent_report.rs` fails 4 of 6 tests: `bundle_mismatches` is 3 more than expected, one per stored bundle. Its fixture `proposed()` runs three `agent propose` calls, then stores the bars with `upsert_bars(.., Utc::now())` (line 97), on the premise "stored before the bars so no bundle holds a bar". All of it happens within the second of the bundles' `created_at`, so under the Q-R57 bound (`created_at + 1 s`, U73) the rebuild reads those bars and every stored bundle mismatches: the D-388 residual, now hit by a committed test. `agent_report_pins.rs:68` and `agent_report_store_pins.rs:72` have the same pattern and pass only by timing. Revision 30 checked only the fixed fetch instants and missed these wall-clock fixtures. No owner question: this follows from the Q-R57 answer.
+
+### Correction
+
+- The Revision 30 assumption "No committed test is edited" is narrowed: the bar fixtures of `crates/cli/tests/agent_report.rs`, `agent_report_pins.rs` and `agent_report_store_pins.rs` store their bars with a `fetched_at` at least one second after the last `created_at` of the stored bundles (for example `Utc::now() + Duration::seconds(2)`), so the premise "no bundle holds a bar" holds under the one-second bound. No assertion of those tests changes.
+- These three fixture edits belong to U73, the step that moves the bound, so that U73 leaves CHECK_T1 passing. U73's Files gain the three test files.
