@@ -1413,3 +1413,23 @@ Source: the review of chain `cli-final-e2e` (tip `e0b384d`, changes-requested). 
 
 - R-877 and D-385 are restated: R102 commits the saved test with one change, the tool message read through its data fence (strip `<<<DATA tool>>>\n` and `\n<<<END tool>>>`, each asserted, then parse the JSON), as committed in `aed15dd`. The plan row "Re-cut of R102, revision 28" says the same.
 - No step, chain or test changes. `cli-final-e2e` R102 and R103 stay as committed.
+
+## Revision 30: close the requirement gaps of 2026-12-17 (2026-12-17)
+
+Source: `.devteam/state/gaps/frontier-research.md` (5 lines, after Revision 29 closed the R102 line). Every chain has landed; new steps go in new chains only.
+
+### Questions
+
+- **Q-R57 (D-383): which bound do bar versions and the market view use?** `price_rows` (`crates/agent/src/store_view.rs:381-401`) and `view_loader` (`crates/cli/src/cmd_agent.rs:342`, one `asof` for `bars_asof` and the `features_known` rows of `gpa`, `sim_cosine`, `sestm_score`) read up to `created_at`, while documents and features read up to `created_at + 1 s` (Revision 28). Step (a) of `trader run` stores bars with `fetched_at = now` (`crates/live/src/cycle.rs:135`), and step (c) proposes with `created_at` cut to whole seconds, so the session bar fetched in that second is missed by the bundle and every seed.
+  - **Answer: A, one bound for everything.** `price_rows` and `view_loader` both pass `known_by(created_at)` (`created_at + 1 s - 1 ns`). `bars`, `vol_state`, `regime` and `strategy_signals` and the bundle `prices` read bar versions fetched before `created_at + 1 s`; `strategy_signals` reads the view's features to the same bound. `known_by` becomes `pub` in `pt-agent`. One agent chain (U73, `price_rows`), then one cli chain (R133, `view_loader`, After the agent chain). Stored bundles are neither migrated nor versioned (D-384 precedent); `trader agent verify` may now report a stored bundle whose second holds a later-fetched bar version. D-383 is replaced.
+- **Q-R58 (R101): does the cron.example comment state the step (c) conditions?**
+  - **Answer: add one comment line** naming both conditions (stage `dry_run`, `first_order` or `paper`; nothing proposed when the primary seed already has a stored proposal for the session), then pin the five comment lines verbatim. The line must not contain "source" in any case (R-666).
+
+### Assumptions
+
+- Numbering: D-386, R-1099, agent steps from U73, cli steps from R133, standards section 4 row 109.
+- Gap line 1 (R99, R-862) is settled by the built code: lines in `registry::IDS` order (the Arch 6.5 table order), each `<id> <kind>` with kind `etf` or `stock`. A new test-only pin asserts the literal 16 lines. The branch `registry ID <id> has no kind` is unreachable and goes into Arch 8.4.
+- Gap line 2 (R101 wording): R-863 is amended to fix the exact comment text (the four built lines plus the Q-R58 line), pinned verbatim in a new chain.
+- Gap line 5 (U72, where `known_by` is computed): Arch 6.9 "Knowledge bound, exact" states it as built (once in `load_inputs`, once in `headline_rows`, once in `features`); no refactor step.
+- Gap line 5 (U72, overflow): pinned in a new test-only agent chain: `load_inputs` with `created_at = DateTime::<Utc>::MAX_UTC` returns `AgentError::Invalid` starting `no bound one second after `; the `features` tool with `ToolEnv.created_at = MAX_UTC` answers `{"error": ...}` with that text (D-274); `MAX_UTC - 1 s` does not overflow. The Arch 8.4 row for `known_by` is removed; the `previous_allocation` overflow becomes an equivalent mutant. A `view_loader` overflow is reachable only through a stored bundle within one second of chrono's maximum and is listed in 8.4 with no pin.
+- `BUNDLE_VERSION` stays 1. No committed test is edited. `## Defaults` unchanged; no digest item newly cited.
